@@ -86,16 +86,22 @@ def _remove(path):
     _request("DELETE", f"/storage/v1/object/{quote(BUCKET, safe='')}", data={"prefixes": [path]}, storage=True)
 
 
-def list_created_cases():
-    return _request("GET", "/rest/v1/created_cases", params={"select": "id,title,accident_date,created_at", "order": "created_at.desc,id.desc"}) or []
+_CASE_FIELDS = ("id", "title", "accident_date", "created_at", "owner_id")
+
+
+def list_created_cases(owner_id):
+    """The owner's cases plus cases created before accounts existed (no owner)."""
+    return _request("GET", "/rest/v1/created_cases", params={
+        "select": ",".join(_CASE_FIELDS), "or": f"(owner_id.eq.{owner_id},owner_id.is.null)",
+        "order": "created_at.desc,id.desc"}) or []
 
 
 def get_created_case(case_id):
     row = _one("created_cases", id=case_id)
-    return {key: row[key] for key in ("id", "title", "accident_date", "created_at")} if row else None
+    return {key: row[key] for key in _CASE_FIELDS} if row else None
 
 
-def create_case(title, accident_date):
+def create_case(title, accident_date, owner_id):
     title = title.strip()
     if not 1 <= len(title) <= 100:
         raise ValueError("사건명은 1~100자로 입력해 주세요")
@@ -108,7 +114,7 @@ def create_case(title, accident_date):
     if parsed > date.today():
         raise ValueError("사고일은 미래일 수 없습니다")
     row = {"id": "CASE-" + secrets.token_hex(5).upper(), "title": title,
-           "accident_date": accident_date, "created_at": _now()}
+           "accident_date": accident_date, "created_at": _now(), "owner_id": owner_id}
     _insert("created_cases", row)
     return row
 

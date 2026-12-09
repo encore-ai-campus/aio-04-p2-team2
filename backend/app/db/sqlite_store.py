@@ -25,6 +25,8 @@ def _db():
             accident_date text not null,
             created_at text not null
         )""")
+        if "owner_id" not in {row[1] for row in connection.execute("pragma table_info(created_cases)")}:
+            connection.execute("alter table created_cases add column owner_id text")
         connection.execute("""create table if not exists share_links (
             token_hash text primary key, case_id text not null, created_at text not null)""")
         connection.execute("""create table if not exists case_inputs (
@@ -64,11 +66,13 @@ def _db():
         connection.close()
 
 
-def list_created_cases():
+def list_created_cases(owner_id: str):
+    """The owner's cases plus cases created before accounts existed (no owner)."""
     with _db() as connection:
         rows = connection.execute(
-            "select id, title, accident_date, created_at from created_cases "
-            "order by created_at desc, id desc"
+            "select id, title, accident_date, created_at, owner_id from created_cases "
+            "where owner_id = ? or owner_id is null order by created_at desc, id desc",
+            (owner_id,),
         ).fetchall()
     return [dict(row) for row in rows]
 
@@ -76,13 +80,13 @@ def list_created_cases():
 def get_created_case(case_id: str):
     with _db() as connection:
         row = connection.execute(
-            "select id, title, accident_date, created_at from created_cases where id = ?",
+            "select id, title, accident_date, created_at, owner_id from created_cases where id = ?",
             (case_id,),
         ).fetchone()
     return dict(row) if row else None
 
 
-def create_case(title: str, accident_date: str):
+def create_case(title: str, accident_date: str, owner_id: str | None):
     title = title.strip()
     if not 1 <= len(title) <= 100:
         raise ValueError("사건명은 1~100자로 입력해 주세요")
@@ -100,11 +104,12 @@ def create_case(title: str, accident_date: str):
         "title": title,
         "accident_date": accident_date,
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "owner_id": owner_id,
     }
     with _db() as connection:
         connection.execute(
-            "insert into created_cases(id, title, accident_date, created_at) values(?, ?, ?, ?)",
-            tuple(record[key] for key in ("id", "title", "accident_date", "created_at")),
+            "insert into created_cases(id, title, accident_date, created_at, owner_id) values(?, ?, ?, ?, ?)",
+            tuple(record[key] for key in ("id", "title", "accident_date", "created_at", "owner_id")),
         )
     return record
 
@@ -251,7 +256,7 @@ def create_share_link(case_id: str):
 def shared_case(token: str):
     digest = hashlib.sha256(token.encode()).hexdigest()
     with _db() as connection:
-        row = connection.execute("""select c.id, c.title, c.accident_date, c.created_at
+        row = connection.execute("""select c.id, c.title, c.accident_date, c.created_at, c.owner_id
             from share_links s join created_cases c on c.id = s.case_id where s.token_hash = ?""", (digest,)).fetchone()
     return dict(row) if row else None
 

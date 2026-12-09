@@ -6,8 +6,12 @@ create table if not exists accident.created_cases (
   id text primary key,
   title text not null,
   accident_date date not null,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  owner_id text
 );
+-- Existing projects: add the owner column (dev account id until real login). Null = shared legacy case.
+alter table accident.created_cases add column if not exists owner_id text;
+create index if not exists created_cases_owner_id_idx on accident.created_cases(owner_id);
 
 create table if not exists accident.case_inputs (
   case_id text primary key references accident.created_cases(id) on delete cascade,
@@ -67,3 +71,5 @@ revoke all on all tables in schema accident from anon, authenticated;
 insert into storage.buckets(id, name, public, file_size_limit)
 values ('case-originals', 'case-originals', false, 104857600)
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;
+
+notify pgrst, 'reload schema';

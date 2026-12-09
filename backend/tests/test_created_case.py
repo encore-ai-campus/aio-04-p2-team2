@@ -17,8 +17,51 @@ os.environ["DEMO_DB_PATH"] = str(Path(_tmp.name) / "cases.sqlite3")
 os.environ["DEMO_UPLOAD_DIR"] = str(Path(_tmp.name) / "uploads")
 
 from app.main import app  # noqa: E402
+from app.db import store  # noqa: E402
 from app.services import llm  # noqa: E402
 from app.services.estimate_analysis import extract_draft  # noqa: E402
+
+
+def _client(account_id="dev1"):
+    client = TestClient(app)
+    client.put("/api/session", json={"account_id": account_id})
+    return client
+
+
+class DevSessionTest(unittest.TestCase):
+    def test_session_required_and_unknown_account_rejected(self):
+        anonymous = TestClient(app)
+        self.assertEqual(anonymous.get("/api/session").json()["user"], None)
+        self.assertEqual(anonymous.get("/api/cases").status_code, 401)
+        self.assertEqual(anonymous.get("/api/cases/가상-001/dashboard").status_code, 401)
+        self.assertEqual(anonymous.put("/api/session", json={"account_id": "admin"}).status_code, 400)
+        self.assertEqual(len(anonymous.get("/api/dev/accounts").json()["accounts"]), 3)
+        started = anonymous.put("/api/session", json={"account_id": "dev2"})
+        self.assertEqual(started.json()["user"]["id"], "dev2")
+        self.assertEqual(anonymous.get("/api/session").json()["user"]["id"], "dev2")
+        self.assertEqual(anonymous.delete("/api/session").status_code, 204)
+        self.assertEqual(anonymous.get("/api/cases").status_code, 401)
+
+    def test_cases_are_separated_by_account(self):
+        owner, other = _client("dev1"), _client("dev2")
+        created = owner.post("/api/cases", json={"title": "계정 분리", "accident_date": "2026-11-17"}).json()
+        self.assertEqual(created["owner_id"], "dev1")
+        case_id = created["id"]
+        legacy = store.create_case("소유자 없는 기존 사건", "2026-11-17", None)
+
+        self.assertIn(case_id, [row["id"] for row in owner.get("/api/cases").json()["cases"]])
+        other_ids = [row["id"] for row in other.get("/api/cases").json()["cases"]]
+        self.assertNotIn(case_id, other_ids)
+        self.assertIn(legacy["id"], other_ids)
+        self.assertIn("가상-001", other_ids)
+
+        self.assertEqual(other.get(f"/api/cases/{case_id}/workspace").status_code, 403)
+        self.assertEqual(other.put(f"/api/cases/{case_id}/input", json={"statement": "변경"}).status_code, 403)
+        self.assertEqual(other.get(f"/api/cases/{legacy['id']}/workspace").status_code, 200)
+        self.assertEqual(owner.put(f"/api/cases/{case_id}/input", json={"statement": "직진 중 접촉했습니다."}).status_code, 200)
+
+        token = owner.post(f"/api/cases/{case_id}/share-links").json()["token"]
+        self.assertEqual(TestClient(app).get(f"/api/shared/{token}").status_code, 200)
 
 
 class CreatedCaseTest(unittest.TestCase):
@@ -40,7 +83,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(draft["items"], [{"name": "Bumper", "amount": 320000}])
 
     def test_existing_demo_case_still_has_analysis(self):
-        client = TestClient(app)
+        client = _client()
         dashboard = client.get("/api/cases/가상-001/dashboard")
         self.assertEqual(dashboard.status_code, 200)
         self.assertTrue(dashboard.json()["checks"])
@@ -48,7 +91,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertTrue(client.get("/api/cases/가상-001/timeline").json()["items"])
 
     def test_input_upload_and_derived_tabs(self):
-        client = TestClient(app)
+        client = _client()
         created = client.post("/api/cases", json={"title": "교차로 접촉 샘플", "accident_date": "2026-11-17"})
         self.assertEqual(created.status_code, 201)
         case_id = created.json()["id"]
@@ -88,7 +131,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(client.get(f"/api/cases/{case_id}/seal").json()["rows"][0]["hash"], uploaded.json()["sha256"])
 
     def test_reject_invalid_file_and_input(self):
-        client = TestClient(app)
+        client = _client()
         case_id = client.post("/api/cases", json={"title": "검증", "accident_date": "2026-11-17"}).json()["id"]
         self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement_time": "99:99"}).status_code, 400)
         self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"}).status_code, 409)
@@ -105,7 +148,7 @@ class CreatedCaseTest(unittest.TestCase):
                                      headers={"X-File-Name": "bad.mp4", "X-Evidence-Code": "E01"}).status_code, 400)
 
     def test_manual_statement_is_not_original_document(self):
-        client = TestClient(app)
+        client = _client()
         case_id = client.post("/api/cases", json={"title": "원본 미제출", "accident_date": "2026-11-17"}).json()["id"]
         client.put(f"/api/cases/{case_id}/input", json={"statement": "입력한 진술", "type_id": "교통-01"})
         view = client.get(f"/api/cases/{case_id}/workspace").json()
@@ -113,7 +156,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(view["causemap"]["nodes"][0]["evidence"][0]["status"], "확인 필요")
 
     def test_chart_recommendation_file_lifecycle_and_shared_read(self):
-        client = TestClient(app)
+        client = _client()
         case_id = client.post("/api/cases", json={"title": "신호 교차로", "accident_date": "2026-11-17"}).json()["id"]
         client.put(f"/api/cases/{case_id}/input", json={
             "place": "신호등 있는 교차로", "statement": "직진 중 좌회전 차량과 충돌했습니다."})
@@ -188,7 +231,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(changed["chart_analysis"]["status"], "담당자 검토 필요")
 
     def test_estimate_review_and_causemap_confirmation_follow_sources(self):
-        client = TestClient(app)
+        client = _client()
         case_id = client.post("/api/cases", json={"title": "견적 검증", "accident_date": "2026-11-17"}).json()["id"]
         statement = "교차로에서 직진했습니다. 상대 차량과 충돌했습니다. 앞 범퍼가 파손됐습니다."
         self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement": statement}).status_code, 200)

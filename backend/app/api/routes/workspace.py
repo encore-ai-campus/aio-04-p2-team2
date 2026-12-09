@@ -1,9 +1,10 @@
 """Workspace, demo and legacy AI endpoints."""
 import hashlib
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
+from ..session import current_user
 from ...services import calc, llm, saved_ai
 from ...data.ratio_data import find_ratio, RATIO_TABLE, SOURCE_NAME
 from ...db.repo import get_case, list_cases
@@ -37,8 +38,8 @@ def types():
     return [{"id": t[0], "name": t[1], "focus": t[2], "core": len(t[3])} for t in TYPES]
 
 @router.get("/api/cases")
-def cases():
-    return {"cases": list_cases()}
+def cases(request: Request):
+    return {"cases": list_cases(current_user(request)["id"])}
 
 
 @router.get("/api/cases/{case_id}/dashboard")

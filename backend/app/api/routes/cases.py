@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from ...db.repo import get_case
 from ...db.store import create_case, get_created_case, get_case_input, save_case_input
 from ...services.created_case import case_view, validate_input
 from ...services.chart_analysis import analyze
+from ..session import current_user, remember_owner
 
 router = APIRouter()
 
@@ -14,11 +15,14 @@ class CaseCreate(BaseModel):
 
 
 @router.post("/api/cases", status_code=201)
-def cases_create(body: CaseCreate):
+def cases_create(body: CaseCreate, request: Request):
+    owner_id = current_user(request)["id"]
     try:
-        return {**create_case(body.title, body.accident_date), "kind": "created"}
+        record = create_case(body.title, body.accident_date, owner_id)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
+    remember_owner(record["id"], owner_id)
+    return {**record, "kind": "created"}
 
 
 @router.get("/api/cases/{case_id}")

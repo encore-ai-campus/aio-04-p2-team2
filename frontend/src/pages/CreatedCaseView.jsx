@@ -58,7 +58,7 @@ export default function CreatedCaseView({ item, onHome, onList }) {
 
   if (!view) return <main><p>{error || '불러오는 중…'}</p></main>
   return <>
-    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 현재 로컬 시연판에는 로그인과 사건별 접근 제어가 없습니다.</div>
+    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 로그인 대신 비밀번호 없는 개발용 계정으로 사건을 구분합니다.</div>
     <header className="workspace-header"><div><h1>{item.title}</h1><span className="sub">{item.id} · 사고일 {item.accident_date} · 사용자 사건</span></div>
       <div className="workspace-actions"><button className="text-button" onClick={() => setTab('마방')}>사건 마방</button><button className="text-button" onClick={onList}>사건 목록</button><button className="text-button" onClick={onHome}>첫 화면</button></div></header>
     {tab !== '사건 입력' && <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => setTab(name)}>{name}</button>)}</nav>}

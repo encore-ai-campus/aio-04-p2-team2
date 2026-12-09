@@ -5,8 +5,8 @@ from .store import list_created_cases
 def get_case(case_id: str) -> dict:
     return CASES.get(case_id)
 
-def list_cases() -> list:
-    created = [{**c, "kind": "created"} for c in list_created_cases()]
+def list_cases(owner_id: str) -> list:
+    created = [{**c, "kind": "created"} for c in list_created_cases(owner_id)]
     demo = [{"id": c["id"], "title": c["title"], "accident_date": c["accident_date"],
              "default_type": c.get("default_type"), "kind": "demo"} for c in CASES.values()]
     return created + demo

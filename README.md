@@ -1,7 +1,15 @@
 # DMA 사고 자료 대시보드
 
 기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL·Storage(신규 사건 저장) / 선택적 외부 LLM API.
-현재 로컬 시연판에는 로그인·사건별 접근 제어가 없습니다. 실제 사건 자료나 개인정보를 입력하지 마세요. 이메일·비밀번호 로그인과 카카오·네이버·구글 간편가입은 추후 작업입니다.
+현재는 로그인 대신 비밀번호 없는 개발용 계정 3개(`테스트 사용자 1~3`)로 사건을 구분합니다. 실제 사건 자료나 개인정보를 입력하지 마세요. 이메일·비밀번호 로그인과 카카오·네이버·구글 간편가입은 추후 작업입니다.
+
+## 개발용 계정
+
+첫 화면에서 계정을 고르면 `dma_dev_user` 쿠키에 저장되어 새로고침해도 유지되고, 상단 표시줄의 [계정 바꾸기]로 바꿀 수 있습니다. 계정을 고르기 전에는 `/api/cases` 경로가 401을 돌려줍니다. 새 사건에는 만든 계정이 `owner_id`로 저장되고, 사건 목록에는 그 계정의 사건과 계정 기능 전에 만든 소유자 없는 사건(공용), 가상 시연 사건이 보입니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 계정 없이 열립니다.
+
+- 계정 목록: `backend/app/data/dev_accounts.py`
+- 현재 사용자와 사건 접근 검사: `backend/app/api/session.py` (로그인 구현 시 `current_user()`만 실제 인증으로 바꿉니다)
+- 계정 선택 화면과 상단 표시줄: `frontend/src/features/session/DevSession.jsx`
 
 첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. Supabase 연결값이 있으면 새 사건과 입력값·파일 메타데이터는 `accident` 스키마, 업로드 원본은 비공개 `case-originals` 버킷에 저장됩니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다. 가상 시연 사건의 기존 분류·비율 기능은 접힌 시연 영역에 유지합니다.
 
@@ -21,7 +29,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 
 도표 후보는 손해보험협회 공식 도표 중 수동으로 색인한 일부(현재 7건)를 대상으로 합니다. 문장에서 언급되지 않은 신호·차로·차량 상태는 미상이며, 후보가 나오더라도 적용 조건과 공식 원문을 확인해야 합니다. 추천 자료는 선택된 유형의 사실을 확인하기 위한 서비스 제안이며 공식 필수 제출 목록이 아닙니다. 공식 PDF·도표 원문은 저장하지 않고 도표 링크만 제공합니다. 이미지·스캔 PDF의 OCR은 아직 없고, 신규 사건의 추정 비율은 제시하지 않습니다.
 
-[사건 공유]에서 읽기 전용 링크를 만들면 공유 화면에서 모든 탭을 열람하고 자료를 다운로드할 수 있습니다. 공유 화면과 `/api/shared/{token}` 경로에는 수정 API가 없고 링크 취소가 가능합니다. 다만 개발 단계에는 로그인이 없으므로 기존 사건 수정 API에 대한 소유자 권한 차단은 아직 구현되지 않았습니다. 이 링크는 실제 개인정보 공유에 사용하지 마세요.
+[사건 공유]에서 읽기 전용 링크를 만들면 공유 화면에서 모든 탭을 열람하고 자료를 다운로드할 수 있습니다. 공유 화면과 `/api/shared/{token}` 경로에는 수정 API가 없고 링크 취소가 가능합니다. 이 링크는 실제 개인정보 공유에 사용하지 마세요.
 
 ## Git에서 받은 뒤 로컬 실행
 
@@ -30,7 +38,14 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 3. 루트 `.env`에 공유받은 Supabase 프로젝트 URL과 Secret key를 입력합니다. `LLM_API_KEY`는 AI 기능을 사용할 때만 설정합니다.
 4. `run.bat -SkipBuild`를 실행하고 `http://localhost:8000`에 접속합니다. 화면 파일을 수정했다면 `run.bat`으로 다시 빌드합니다.
 
-팀은 현재 설정된 Supabase DB를 함께 사용합니다. 스키마와 6개 사건 테이블은 이미 적용되어 있으므로, 받은 사람이 SQL을 다시 실행할 필요는 없습니다. 루트 `.env`의 `SUPABASE_URL`에는 `https://프로젝트ID.supabase.co` 형식의 **같은 프로젝트 URL**, `SUPABASE_SECRET_KEY`에는 서버 전용 Secret key(`sb_secret_...`)를 입력합니다. PostgreSQL 접속 문자열은 `SUPABASE_URL`에 넣지 않습니다. 두 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. Secret key는 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도 전달해야 합니다. 로그인 전 개발 단계에는 사건 수정 API에 사용자별 권한 검사가 없으므로 서버를 외부에 공개하지 마세요.
+팀은 현재 설정된 Supabase DB를 함께 사용합니다. 스키마와 6개 사건 테이블은 이미 적용되어 있으므로, 받은 사람이 SQL을 다시 실행할 필요는 없습니다. 개발용 계정 추가로 `created_cases.owner_id` 칸이 필요하며, 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행해야 합니다. 실행 전에는 Supabase 연결 상태에서 사건 목록과 사건 만들기가 실패합니다.
+
+```sql
+alter table accident.created_cases add column if not exists owner_id text;
+create index if not exists created_cases_owner_id_idx on accident.created_cases(owner_id);
+notify pgrst, 'reload schema';
+```
+ 루트 `.env`의 `SUPABASE_URL`에는 `https://프로젝트ID.supabase.co` 형식의 **같은 프로젝트 URL**, `SUPABASE_SECRET_KEY`에는 서버 전용 Secret key(`sb_secret_...`)를 입력합니다. PostgreSQL 접속 문자열은 `SUPABASE_URL`에 넣지 않습니다. 두 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. Secret key는 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도 전달해야 합니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
 
 새 Supabase 프로젝트를 만들 때에만 `supabase/accident_schema.sql`을 SQL Editor에서 실행하고, **Integrations → Data API → Settings**에서 `accident` 스키마와 6개 사건 테이블을 노출합니다.
 
@@ -64,7 +79,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 ## 확인한 것 / 못한 것
 - 확인: 서버 계산(12분, 5,000원, 5일), 화면 표시, 유형 고르기와 확인 버튼.
 - 개발 환경에서 확인: Supabase 사건 저장·입력·파일 업로드·교체·다운로드·삭제, 공유 링크, 로컬 사건 이전, 앱 API에서 목록·상세·파일 다운로드.
-- 미확인: 외부 LLM 호출, 사용자별 권한 정책(로그인 구현 전).
+- 미확인: 외부 LLM 호출, Supabase 연결 상태에서의 개발용 계정(`owner_id` 칸 추가 전), 실제 로그인과 사용자별 RLS 정책.
 - 키와 주소는 최상단 `.env`에만 적는다. `.env.sample` 참고. 코드는 환경변수만 읽으므로 직접 실행할 때 `--env-file ../.env`로 켜야 `.env`가 적용된다(python-dotenv 필요).
 
 ## 탭메뉴별 파일 매핑
