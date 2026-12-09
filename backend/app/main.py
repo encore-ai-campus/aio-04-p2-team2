@@ -1,0 +1,20 @@
+"""FastAPI entry point and SPA static files."""
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .api.routes import analysis, cases, materials, sharing, workspace
+
+app = FastAPI(title="DMA 대시보드 (가상 사건 시연)")
+for module in (cases, analysis, materials, sharing, workspace):
+    app.include_router(module.router)
+
+DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+if DIST.exists():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}")
+    def spa(path: str):
+        return FileResponse(DIST / "index.html")

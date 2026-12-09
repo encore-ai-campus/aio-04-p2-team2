@@ -1,0 +1,234 @@
+"""End-to-end local case persistence and upload checks."""
+
+import os
+import tempfile
+import unittest
+from io import BytesIO
+from unittest.mock import patch
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi.testclient import TestClient
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ["DEMO_DB_PATH"] = str(Path(_tmp.name) / "cases.sqlite3")
+os.environ["DEMO_UPLOAD_DIR"] = str(Path(_tmp.name) / "uploads")
+
+from app.main import app  # noqa: E402
+from app.services import llm  # noqa: E402
+from app.services.estimate_analysis import extract_draft  # noqa: E402
+
+
+class CreatedCaseTest(unittest.TestCase):
+    def test_text_pdf_estimate_draft(self):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=300, height=300)
+        font = DictionaryObject({NameObject("/Type"): NameObject("/Font"),
+                                 NameObject("/Subtype"): NameObject("/Type1"),
+                                 NameObject("/BaseFont"): NameObject("/Helvetica")})
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"):
+            DictionaryObject({NameObject("/F1"): writer._add_object(font)})})
+        stream = DecodedStreamObject()
+        stream.set_data(b"BT /F1 12 Tf 20 250 Td (Bumper 320000) Tj 0 -16 Td (Total 320000) Tj ET")
+        page[NameObject("/Contents")] = writer._add_object(stream)
+        output = BytesIO()
+        writer.write(output)
+        draft = extract_draft("estimate.pdf", output.getvalue())
+        self.assertEqual(draft["document_total"], 320000)
+        self.assertEqual(draft["items"], [{"name": "Bumper", "amount": 320000}])
+
+    def test_existing_demo_case_still_has_analysis(self):
+        client = TestClient(app)
+        dashboard = client.get("/api/cases/가상-001/dashboard")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertTrue(dashboard.json()["checks"])
+        self.assertIsNotNone(dashboard.json()["calc"])
+        self.assertTrue(client.get("/api/cases/가상-001/timeline").json()["items"])
+
+    def test_input_upload_and_derived_tabs(self):
+        client = TestClient(app)
+        created = client.post("/api/cases", json={"title": "교차로 접촉 샘플", "accident_date": "2026-11-17"})
+        self.assertEqual(created.status_code, 201)
+        case_id = created.json()["id"]
+        empty = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual(empty["files"], [])
+        self.assertEqual(empty["checks"], [])
+        self.assertIsNone(empty["calc"])
+
+        data = {
+            "place": "가상시 새솔동 교차로", "statement_time": "08:20", "video_time": "08:23",
+            "photo_date": "2026-11-16", "estimate_date": "2026-11-19",
+            "statement": "직진 중 좌회전 차량과 접촉했습니다.", "doc_total": 790000,
+            "items": [{"name": "범퍼", "amount": 320000}, {"name": "도장", "amount": 280000}, {"name": "공임", "amount": 140000}],
+            "type_id": "교통-01",
+        }
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json=data).status_code, 200)
+        self.assertEqual(client.post(f"/api/cases/{case_id}/files", content=b"x",
+                                     headers={"X-File-Name": "early.txt", "X-Evidence-Code": "E24"}).status_code, 409)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"}).status_code, 200)
+        body = "가상 사고경위 문서".encode("utf-8")
+        uploaded = client.post(f"/api/cases/{case_id}/files", content=body,
+                               headers={"X-File-Name": "sample.txt", "X-Evidence-Code": "E24"})
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        file_id = uploaded.json()["id"]
+        self.assertEqual(client.get(f"/api/cases/{case_id}/files/{file_id}").content, body)
+
+        view = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual(view["input"]["statement"], data["statement"])
+        self.assertEqual(view["calc"]["recount"], 740000)
+        self.assertEqual(view["calc"]["diff"], 50000)
+        self.assertEqual(len(view["timeline"]), 4)
+        self.assertEqual([gap["text"] for gap in view["timeline_gaps"]], ["1일", "3분"])
+        self.assertTrue(view["causemap"]["nodes"])
+        self.assertEqual(view["type_check"]["type"]["id"], "교통-01")
+        self.assertEqual(next(row["status"] for row in view["type_check"]["rows"] if row["no"] == "E24"), "있음")
+        self.assertEqual(client.get(f"/api/cases/{case_id}/dashboard").json()["case"]["documents"], 1)
+        self.assertEqual(client.get(f"/api/cases/{case_id}/seal").json()["rows"][0]["hash"], uploaded.json()["sha256"])
+
+    def test_reject_invalid_file_and_input(self):
+        client = TestClient(app)
+        case_id = client.post("/api/cases", json={"title": "검증", "accident_date": "2026-11-17"}).json()["id"]
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement_time": "99:99"}).status_code, 400)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"}).status_code, 409)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement": "사고 경위 미상"}).status_code, 200)
+        with patch.object(llm, "propose_charts", side_effect=llm.LlmNotConfigured("시험")):
+            no_match = client.post(f"/api/cases/{case_id}/ai/chart-type").json()
+        self.assertEqual(no_match["suggestions"], [])
+        self.assertIn("pattern", [row["fact"] for row in no_match["questions"]])
+        self.assertIn("other", [row["chart_no"] for row in no_match["selection_options"]])
+        self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"}).status_code, 200)
+        self.assertEqual(client.post(f"/api/cases/{case_id}/files", content=b"not a pdf",
+                                     headers={"X-File-Name": "bad.pdf", "X-Evidence-Code": "E24"}).status_code, 400)
+        self.assertEqual(client.post(f"/api/cases/{case_id}/files", content=b"not a video",
+                                     headers={"X-File-Name": "bad.mp4", "X-Evidence-Code": "E01"}).status_code, 400)
+
+    def test_manual_statement_is_not_original_document(self):
+        client = TestClient(app)
+        case_id = client.post("/api/cases", json={"title": "원본 미제출", "accident_date": "2026-11-17"}).json()["id"]
+        client.put(f"/api/cases/{case_id}/input", json={"statement": "입력한 진술", "type_id": "교통-01"})
+        view = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual(next(row["status"] for row in view["type_check"]["rows"] if row["no"] == "E24"), "확인 필요")
+        self.assertEqual(view["causemap"]["nodes"][0]["evidence"][0]["status"], "확인 필요")
+
+    def test_chart_recommendation_file_lifecycle_and_shared_read(self):
+        client = TestClient(app)
+        case_id = client.post("/api/cases", json={"title": "신호 교차로", "accident_date": "2026-11-17"}).json()["id"]
+        client.put(f"/api/cases/{case_id}/input", json={
+            "place": "신호등 있는 교차로", "statement": "직진 중 좌회전 차량과 충돌했습니다."})
+        view = client.get(f"/api/cases/{case_id}/workspace").json()
+        charts = view["chart_analysis"]
+        self.assertIn("차3-6", [row["chart_no"] for row in charts["candidates"]])
+        self.assertEqual(next(f["value"] for f in charts["facts"] if f["key"] == "straight_signal"), "unknown")
+        self.assertEqual(charts["recommendations"], [])
+        with patch.object(llm, "propose_charts", side_effect=llm.LlmNotConfigured("시험")):
+            suggestion = client.post(f"/api/cases/{case_id}/ai/chart-type").json()
+        self.assertEqual(suggestion["method"], "규칙 기반")
+        self.assertIn("차3-6", [row["chart_no"] for row in suggestion["suggestions"]])
+        self.assertIn("straight_signal", [row["fact"] for row in suggestion["questions"]])
+        self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "차3-6"}).status_code, 200)
+        charts = client.get(f"/api/cases/{case_id}/workspace").json()["chart_analysis"]
+        self.assertTrue(any(row["evidence_code"] == "E01" for row in charts["recommendations"]))
+        self.assertEqual(len({row["evidence_code"] for row in charts["recommendations"]}), len(charts["recommendations"]))
+        self.assertFalse(next(f["relevant"] for f in charts["facts"] if f["key"] == "lead_state"))
+
+        facts = client.put(f"/api/cases/{case_id}/chart-facts", json={"straight_signal": "green", "left_signal": "red"})
+        self.assertEqual(facts.status_code, 200, facts.text)
+        self.assertEqual(next(row["status"] for row in facts.json()["candidates"] if row["chart_no"] == "차3-6"), "조건상 후보")
+        self.assertEqual(client.put(f"/api/cases/{case_id}/chart-facts", json={"straight_signal": "invented"}).status_code, 400)
+
+        original = client.post(f"/api/cases/{case_id}/files", content=b"first", headers={
+            "X-File-Name": "first.txt", "X-Evidence-Code": "E01"})
+        self.assertEqual(original.status_code, 201, original.text)
+        file_id = original.json()["id"]
+        replaced = client.put(f"/api/cases/{case_id}/files/{file_id}", content=b"second", headers={"X-File-Name": "second.txt"})
+        self.assertEqual(replaced.status_code, 200, replaced.text)
+        self.assertEqual(replaced.json()["id"], file_id)
+        self.assertNotEqual(replaced.json()["sha256"], original.json()["sha256"])
+        self.assertEqual(client.get(f"/api/cases/{case_id}/files/{file_id}").content, b"second")
+        video_body = b"\x00\x00\x00\x18ftypisom" + b"video sample"
+        video = client.post(f"/api/cases/{case_id}/files", content=video_body, headers={
+            "X-File-Name": "front.mp4", "X-Evidence-Code": "E01"})
+        self.assertEqual(video.status_code, 201, video.text)
+        self.assertEqual(video.json()["mime"], "video/mp4")
+        self.assertEqual(client.get(f"/api/cases/{case_id}/files/{video.json()['id']}").content, video_body)
+
+        signal_file = client.post(f"/api/cases/{case_id}/files", content=b"signal", headers={
+            "X-File-Name": "signal.txt", "X-Evidence-Code": "E22"}).json()
+        preview = client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"})
+        self.assertEqual(preview.status_code, 409)
+        self.assertEqual(preview.json()["detail"]["excluded_files"][0]["id"], signal_file["id"])
+        self.assertEqual(client.get(f"/api/cases/{case_id}/workspace").json()["chart_analysis"]["selected_chart_no"], "차3-6")
+        self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={
+            "chart_no": "other", "confirm_excluded": True}).status_code, 200)
+        self.assertIn(signal_file["id"], [row["id"] for row in client.get(f"/api/cases/{case_id}/workspace").json()["chart_analysis"]["unrecommended_files"]])
+        extra = client.post(f"/api/cases/{case_id}/files", content=b"map", headers={
+            "X-File-Name": "map.txt", "X-Evidence-Code": "E99", "X-Document-Title": quote("현장 약도")})
+        self.assertEqual(extra.status_code, 201, extra.text)
+        self.assertEqual(extra.json()["title"], "현장 약도")
+        renamed = client.patch(f"/api/cases/{case_id}/files/{extra.json()['id']}", json={"title": "확인한 현장 약도"})
+        self.assertEqual(renamed.json()["title"], "확인한 현장 약도")
+
+        token = client.post(f"/api/cases/{case_id}/share-links").json()["token"]
+        shared = client.get(f"/api/shared/{token}")
+        self.assertEqual(shared.status_code, 200, shared.text)
+        self.assertEqual(shared.json()["case"]["id"], case_id)
+        self.assertEqual(client.get(f"/api/shared/{token}/files/{file_id}").content, b"second")
+        self.assertEqual(next(row["title"] for row in shared.json()["files"] if row["id"] == extra.json()["id"]), "확인한 현장 약도")
+        self.assertEqual(client.post(f"/api/shared/{token}/files", content=b"x").status_code, 405)
+        self.assertEqual(client.delete(f"/api/cases/{case_id}/files/{file_id}").status_code, 204)
+        self.assertEqual(client.get(f"/api/cases/{case_id}/files/{file_id}").status_code, 404)
+        self.assertEqual(client.delete(f"/api/cases/{case_id}/share-links/{token}").status_code, 204)
+        self.assertEqual(client.get(f"/api/shared/{token}").status_code, 404)
+
+        client.put(f"/api/cases/{case_id}/input", json={"statement": "앞차를 추돌했습니다.", "place": "일반도로"})
+        changed = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual(changed["input"]["fact_overrides"], {})
+        self.assertEqual(changed["chart_analysis"]["status"], "담당자 검토 필요")
+
+    def test_estimate_review_and_causemap_confirmation_follow_sources(self):
+        client = TestClient(app)
+        case_id = client.post("/api/cases", json={"title": "견적 검증", "accident_date": "2026-11-17"}).json()["id"]
+        statement = "교차로에서 직진했습니다. 상대 차량과 충돌했습니다. 앞 범퍼가 파손됐습니다."
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement": statement}).status_code, 200)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"}).status_code, 200)
+        initial = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertIsNone(initial["calc"])
+        self.assertGreaterEqual(len(initial["causemap"]["nodes"]), 3)
+        self.assertIn("E16", [row["evidence_code"] for row in initial["chart_analysis"]["recommendations"]])
+
+        body = "견적일 2026-11-19\n앞 범퍼 교체 320,000원\n도장 280,000원\n합계 600,000원".encode()
+        uploaded = client.post(f"/api/cases/{case_id}/files", content=body,
+                               headers={"X-File-Name": "estimate.txt", "X-Evidence-Code": "E16"})
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        file_id = uploaded.json()["id"]
+        draft = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertIsNone(draft["calc"])
+        self.assertEqual(draft["estimate_reviews"][0]["document_total"], 600000)
+        self.assertEqual(len(draft["estimate_reviews"][0]["items"]), 2)
+        self.assertIsNone(draft["estimate_reviews"][0]["confirmed_at"])
+        self.assertEqual(client.put(f"/api/cases/{case_id}/estimates/{file_id}", json={
+            "estimate_date": "2026-11-19", "document_total": 600000,
+            "items": [{"name": "앞 범퍼 교체", "amount": 320000}, {"name": "도장", "amount": 280000}]}).status_code, 200)
+        reviewed = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual(reviewed["calc"]["recount"], 600000)
+        self.assertEqual(reviewed["calc"]["source_file_id"], file_id)
+        self.assertTrue(any(node["branch"] == "사고 후 손해" and node["evidence"] for node in reviewed["causemap"]["nodes"]))
+        node_id = reviewed["causemap"]["nodes"][0]["id"]
+        self.assertEqual(client.put(f"/api/cases/{case_id}/causemap/nodes/{node_id}/confirm").status_code, 200)
+        persisted = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual(next(node["state"] for node in persisted["causemap"]["nodes"] if node["id"] == node_id), "사용자 확인")
+
+        client.put(f"/api/cases/{case_id}/input", json={"statement": "정차한 차량을 추돌했습니다."})
+        changed = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertTrue(all(node["state"] == "미확정" for node in changed["causemap"]["nodes"]))
+        self.assertEqual(client.put(f"/api/cases/{case_id}/files/{file_id}", content="새 견적 100원".encode(),
+                                    headers={"X-File-Name": "revised.txt"}).status_code, 200)
+        self.assertIsNone(client.get(f"/api/cases/{case_id}/workspace").json()["calc"])
+        self.assertEqual(client.delete(f"/api/cases/{case_id}/files/{file_id}").status_code, 204)
+        self.assertEqual(client.get(f"/api/cases/{case_id}/workspace").json()["estimate_reviews"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

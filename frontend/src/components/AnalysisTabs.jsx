@@ -1,0 +1,7 @@
+export const ANALYSIS_SECTIONS = ['타임밴드', '계산표·추정 손해액', '근인맵']
+
+export default function AnalysisTabs({ active, onChange }) {
+  return <nav className="analysis-tabs" aria-label="분석 결과 종류">{ANALYSIS_SECTIONS.map(name =>
+    <button key={name} type="button" className="analysis-tab" aria-current={active === name ? 'page' : undefined} onClick={() => onChange(name)}>{name}</button>
+  )}</nav>
+}

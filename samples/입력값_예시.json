@@ -1,0 +1,17 @@
+{
+  "case_title": "교차로 접촉 샘플",
+  "accident_date": "2026-11-17",
+  "place": "가상시 새솔동 신호등 있는 교차로",
+  "statement_time": "08:20",
+  "video_time": "08:23",
+  "photo_date": "2026-11-16",
+  "statement": "가상시 새솔동 교차로에서 직진하던 중 왼쪽 도로에서 좌회전하던 차량과 접촉했습니다. 제 차량의 앞 범퍼가 파손되었습니다.",
+  "estimate_date": "2026-11-19",
+  "doc_total": 790000,
+  "items": [
+    {"name": "앞 범퍼 교체", "amount": 320000},
+    {"name": "도장", "amount": 280000},
+    {"name": "공임", "amount": 140000}
+  ],
+  "type_id": "교통-01"
+}

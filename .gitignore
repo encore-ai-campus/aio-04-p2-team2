@@ -1,0 +1,30 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.sample
+
+# Python environment and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.uv-cache/
+.uv-cache-server/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+
+# Local case data and uploaded originals
+backend/.demo_state.sqlite3
+backend/.demo_state.sqlite3-*
+backend/.uploads/
+
+# Local Claude Code settings
+.claude/
+
+# OS files
+.DS_Store
+Thumbs.db
