@@ -33,7 +33,9 @@ if (-not (Test-Path -LiteralPath $python)) {
     Assert-CommandSuccess 'Python environment creation'
 }
 
+$ErrorActionPreference = 'Continue'
 & $python -c 'import fastapi, uvicorn, httpx, dotenv, pypdf' *> $null
+$ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Installing backend packages...'
     & $uv.Source pip install --python $python -r (Join-Path $backend 'requirements.txt')
