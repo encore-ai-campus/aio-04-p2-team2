@@ -2,6 +2,7 @@ param(
     [switch]$SkipBuild,
     [switch]$PrepareOnly,
     [switch]$ReleasePort,
+    [switch]$AskDbUrl,
     [ValidateRange(1, 65535)][int]$Port = 8000
 )
 
@@ -64,12 +65,22 @@ if (-not (Test-Path -LiteralPath $python)) {
 }
 
 $ErrorActionPreference = 'Continue'
-& $python -c 'import fastapi, uvicorn, httpx, dotenv, pypdf' *> $null
+& $python -c 'import fastapi, uvicorn, httpx, dotenv, pypdf, psycopg, psycopg_pool' *> $null
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Installing backend packages...'
     & $uv.Source pip install --python $python -r (Join-Path $backend 'requirements.txt')
     Assert-CommandSuccess 'Backend package installation'
+}
+
+# Storage check before the build: Supabase DB URL in .env (asks for it when only old keys exist) or local SQLite.
+$checkArgs = @((Join-Path $backend 'scripts\check_db.py'))
+if ($AskDbUrl) {
+    $checkArgs += '--ask'
+}
+& $python @checkArgs
+if ($LASTEXITCODE -ne 0) {
+    throw 'Storage check failed. See the message above.'
 }
 
 if (-not $SkipBuild) {
@@ -110,7 +121,7 @@ if (Test-Path -LiteralPath $envFile) {
     $serverArgs += @('--env-file', $envFile)
 }
 else {
-    Write-Host 'Root .env is missing; local SQLite and saved AI results will be used.'
+    Write-Host 'Root .env is missing; local SQLite will be used.'
 }
 
 Write-Host "Open http://localhost:$Port (stop with Ctrl+C)"

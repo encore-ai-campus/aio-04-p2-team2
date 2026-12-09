@@ -1,4 +1,4 @@
-"""Copy existing local cases and originals to Supabase without deleting local data.
+"""Copy existing local cases and originals to Supabase (SUPABASE_URL in .env) without deleting local data.
 
 Run from the project root: .venv/Scripts/python.exe backend/scripts/migrate_sqlite_to_supabase.py --apply
 Without --apply, print only a summary. Re-running skips records already in Supabase.
@@ -6,7 +6,7 @@ Without --apply, print only a summary. Re-running skips records already in Supab
 
 import argparse
 import json
-import secrets
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -16,12 +16,24 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 load_dotenv(ROOT / ".env")
+if not os.getenv("SUPABASE_URL", "").startswith(("postgresql://", "postgres://")):
+    raise SystemExit("Set SUPABASE_URL in .env to the PostgreSQL connection URL first")
 
-from app.db import supabase_store as remote  # noqa: E402
+from psycopg.types.json import Jsonb  # noqa: E402
 
-TABLES = ("created_cases", "case_inputs", "case_files", "case_estimates", "case_node_reviews", "share_links")
+from app.db import postgres_store as remote  # noqa: E402
+
 LOCAL_DB = ROOT / "backend" / ".demo_state.sqlite3"
 LOCAL_FILES = ROOT / "backend" / ".uploads"
+COLUMNS = {
+    "created_cases": ("id", "title", "accident_date", "created_at", "owner_id"),
+    "case_inputs": ("case_id", "data", "updated_at"),
+    "case_files": ("id", "case_id", "name", "title", "evidence_code", "mime", "size", "sha256", "created_at", "content"),
+    "case_estimates": ("file_id", "case_id", "data", "confirmed_at", "updated_at"),
+    "case_node_reviews": ("case_id", "node_id", "fingerprint", "confirmed_at"),
+    "share_links": ("token_hash", "case_id", "created_at"),
+}
+JSON_COLUMNS = {"data"}
 
 
 def rows(connection, table):
@@ -38,10 +50,10 @@ def migrate():
     connection = sqlite3.connect(LOCAL_DB)
     connection.row_factory = sqlite3.Row
     try:
-        source = {table: rows(connection, table) for table in TABLES}
+        source = {table: rows(connection, table) for table in COLUMNS}
     finally:
         connection.close()
-    print("Local records:", {table: len(source[table]) for table in TABLES})
+    print("Local records:", {table: len(source[table]) for table in COLUMNS})
     missing = [row for row in source["case_files"] if not (LOCAL_FILES / row["case_id"] / row["id"]).is_file()]
     if missing:
         raise SystemExit(f"Missing {len(missing)} original files; migration stopped")
@@ -49,41 +61,16 @@ def migrate():
         print("Dry run only. Add --apply to copy these records.")
         return
 
-    copied = {table: 0 for table in TABLES}
-    for row in source["created_cases"]:
-        if not remote.get_created_case(row["id"]):
-            remote._insert("created_cases", row)
-            copied["created_cases"] += 1
-    for row in source["case_inputs"]:
-        if not remote._one("case_inputs", case_id=row["case_id"]):
-            row["data"] = json.loads(row["data"])
-            remote._insert("case_inputs", row)
-            copied["case_inputs"] += 1
     for row in source["case_files"]:
-        if remote._one("case_files", id=row["id"]):
-            continue
-        content = (LOCAL_FILES / row["case_id"] / row["id"]).read_bytes()
-        path = f"{row['case_id']}/{row['id']}/migrated-{secrets.token_hex(8)}"
-        remote._upload(path, content, row["mime"])
-        try:
-            remote._insert("case_files", {**row, "storage_path": path})
-        except Exception:
-            remote._remove(path)
-            raise
-        copied["case_files"] += 1
-    for row in source["case_estimates"]:
-        if not remote._one("case_estimates", file_id=row["file_id"]):
-            row["data"] = json.loads(row["data"])
-            remote._insert("case_estimates", row)
-            copied["case_estimates"] += 1
-    for row in source["case_node_reviews"]:
-        if not remote._one("case_node_reviews", case_id=row["case_id"], node_id=row["node_id"]):
-            remote._insert("case_node_reviews", row)
-            copied["case_node_reviews"] += 1
-    for row in source["share_links"]:
-        if not remote._one("share_links", token_hash=row["token_hash"]):
-            remote._insert("share_links", row)
-            copied["share_links"] += 1
+        row["content"] = (LOCAL_FILES / row["case_id"] / row["id"]).read_bytes()
+    copied = {table: 0 for table in COLUMNS}
+    with remote._conn() as db, db.transaction():
+        for table, columns in COLUMNS.items():
+            sql = (f"insert into accident.{table}({', '.join(columns)}) "
+                   f"values ({', '.join(['%s'] * len(columns))}) on conflict do nothing")
+            for row in source[table]:
+                values = [Jsonb(json.loads(row[c])) if c in JSON_COLUMNS else row.get(c) for c in columns]
+                copied[table] += db.execute(sql, values).rowcount
     print("Copied records:", copied)
     print("Local SQLite database and files were kept.")
 

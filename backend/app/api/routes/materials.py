@@ -63,7 +63,8 @@ async def _file_payload(case_id: str, request: Request, require_code=True):
 
 @router.post("/api/cases/{case_id}/files", status_code=201)
 async def created_file_upload(case_id: str, request: Request):
-    view = case_view(get_created_case(case_id)) if get_created_case(case_id) else None
+    record = get_created_case(case_id)
+    view = case_view(record) if record else None
     if not view or not view["input"].get("statement") or not view["input"].get("selected_chart_no"):
         raise HTTPException(409, "사고유형을 선택한 뒤 자료를 업로드해 주세요")
     name, code, title, mime, content, sha256 = await _file_payload(case_id, request)

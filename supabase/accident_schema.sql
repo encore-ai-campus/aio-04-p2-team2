@@ -1,4 +1,5 @@
--- Run once in the Supabase SQL Editor. Keep this schema private to the backend
+-- Run once in the Supabase SQL Editor. The backend connects with the PostgreSQL URL
+-- (SUPABASE_URL in .env), not an API key. Keep this schema private to the backend
 -- until Supabase Auth and per-user RLS policies are implemented.
 create schema if not exists accident;
 
@@ -28,10 +29,14 @@ create table if not exists accident.case_files (
   mime text not null,
   size bigint not null,
   sha256 text not null,
-  storage_path text not null unique,
+  storage_path text unique,
+  content bytea,
   created_at timestamptz not null default now()
 );
 create index if not exists case_files_case_id_idx on accident.case_files(case_id);
+-- Existing projects: originals are stored in the table (no Storage API key needed).
+alter table accident.case_files add column if not exists content bytea;
+alter table accident.case_files alter column storage_path drop not null;
 
 create table if not exists accident.case_estimates (
   file_id text primary key references accident.case_files(id) on delete cascade,
@@ -63,13 +68,5 @@ alter table accident.case_estimates enable row level security;
 alter table accident.case_node_reviews enable row level security;
 alter table accident.share_links enable row level security;
 
-grant usage on schema accident to service_role;
-grant all on all tables in schema accident to service_role;
+-- The Data API (anon/authenticated keys) has no access; only the backend's database connection does.
 revoke all on all tables in schema accident from anon, authenticated;
-
--- Uploaded originals are private and are served only through the backend.
-insert into storage.buckets(id, name, public, file_size_limit)
-values ('case-originals', 'case-originals', false, 104857600)
-on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit;
-
-notify pgrst, 'reload schema';

@@ -14,11 +14,11 @@ if not exist "%ROOT%.env" (
     echo Created .env from .env.sample
 )
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%run.ps1" -PrepareOnly
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%run.ps1" -PrepareOnly -AskDbUrl
 if errorlevel 1 goto failed
 
 echo.
-echo Setup complete. Enter the shared Supabase URL and Secret key in .env.
+echo Setup complete. To change the Supabase DB URL later, edit SUPABASE_URL in .env.
 echo Then run run.bat to start the server.
 echo.
 pause

@@ -5,7 +5,7 @@ from datetime import date, datetime
 from . import calc
 from .chart_analysis import analyze, validate_chart_no, validate_facts
 from .causemap_analysis import build_nodes
-from ..db.store import get_case_input, list_case_files, list_case_estimates, get_node_reviews
+from ..db.store import case_snapshot
 from ..data.types_data import EVIDENCE, FRAGILE, TYPES, WHERE
 
 FIELDS = ("place", "statement_time", "video_time", "photo_date", "statement",
@@ -67,9 +67,8 @@ def validate_input(data):
 
 
 def case_view(record):
-    data = get_case_input(record["id"])
-    files = list_case_files(record["id"])
-    estimates = list_case_estimates(record["id"])
+    snapshot = case_snapshot(record["id"])
+    data, files, estimates = snapshot["input"], snapshot["files"], snapshot["estimates"]
     confirmed_estimate = next((row for row in estimates if row["confirmed_at"]), None)
     acc = record["accident_date"]
     checks = []
@@ -136,7 +135,7 @@ def case_view(record):
         type_check = {"type": {"id": chosen[0], "name": chosen[1], "focus": chosen[2]},
                       "rows": rows, "have": sum(row["status"] == "있음" for row in rows), "total": len(rows)}
     estimate_for_map = confirmed_estimate or ({"items": items, "estimate_date": estimate_date} if items else None)
-    nodes = build_nodes(data.get("statement", ""), acc, st, files, estimate_for_map, get_node_reviews(record["id"]))
+    nodes = build_nodes(data.get("statement", ""), acc, st, files, estimate_for_map, snapshot["reviews"])
     for node in nodes:
         if node["branch"] == "사고 후 손해" and node["said_by"] == "견적 확인값":
             node["tl_no"] = next((i["no"] for i in timeline if i["title"] == "수리 견적일"), None)

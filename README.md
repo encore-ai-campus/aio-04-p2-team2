@@ -1,6 +1,6 @@
 # DMA 사고 자료 대시보드
 
-기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL·Storage(신규 사건 저장) / 선택적 외부 LLM API.
+기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL(신규 사건·원본 파일 저장, 접속 URL로 직접 연결) / 선택적 외부 LLM API.
 현재는 로그인 대신 비밀번호 없는 개발용 계정 3개(`테스트 사용자 1~3`)로 사건을 구분합니다. 실제 사건 자료나 개인정보를 입력하지 마세요. 이메일·비밀번호 로그인과 카카오·네이버·구글 간편가입은 추후 작업입니다.
 
 ## 개발용 계정
@@ -11,7 +11,7 @@
 - 현재 사용자와 사건 접근 검사: `backend/app/api/session.py` (로그인 구현 시 `current_user()`만 실제 인증으로 바꿉니다)
 - 계정 선택 화면과 상단 표시줄: `frontend/src/features/session/DevSession.jsx`
 
-첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. Supabase 연결값이 있으면 새 사건과 입력값·파일 메타데이터는 `accident` 스키마, 업로드 원본은 비공개 `case-originals` 버킷에 저장됩니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
+첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 새 사건, 입력값, 파일과 업로드 원본을 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
 
 ## 신규 사건 시험
 
@@ -34,24 +34,30 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 ## Git에서 받은 뒤 로컬 실행
 
 1. Windows에 [Node.js](https://nodejs.org/)와 [uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치합니다. `uv`가 Python 3.12 실행 환경을 만듭니다.
-2. 프로젝트 루트의 `setup.bat`을 실행합니다. `.env.sample`을 `.env`로 복사하고, Python 3.12 가상환경·패키지 설치, `npm ci`, 프론트엔드 빌드를 처리합니다. 기존 `.env`는 덮어쓰지 않습니다.
-3. 루트 `.env`에 공유받은 Supabase 프로젝트 URL과 Secret key를 입력합니다. `LLM_API_KEY`는 AI 기능을 사용할 때만 설정합니다.
+2. 프로젝트 루트의 `setup.bat`을 실행합니다. `.env.sample`을 `.env`로 복사하고, Python 3.12 가상환경·패키지 설치, `npm ci`, 프론트엔드 빌드를 처리합니다. 기존 `.env`는 덮어쓰지 않습니다. 중간에 Supabase DB 접속 URL을 물으면 공유받은 값을 붙여넣습니다(화면에 보이지 않음). Enter만 누르면 로컬 SQLite를 씁니다.
+3. 접속 URL은 루트 `.env`의 `SUPABASE_URL`에 저장되며, 직접 고쳐도 됩니다. `LLM_API_KEY`는 AI 기능을 사용할 때만 설정합니다.
 4. `run.bat -SkipBuild`를 실행하고 `http://localhost:8000`에 접속합니다. 화면 파일을 수정했다면 `run.bat`으로 다시 빌드합니다.
 
-팀은 현재 설정된 Supabase DB를 함께 사용합니다. 스키마와 6개 사건 테이블은 이미 적용되어 있으므로, 받은 사람이 SQL을 다시 실행할 필요는 없습니다. 개발용 계정 추가로 `created_cases.owner_id` 칸이 필요하며, 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행해야 합니다. 실행 전에는 Supabase 연결 상태에서 사건 목록과 사건 만들기가 실패합니다.
+팀은 현재 설정된 Supabase DB를 함께 사용합니다. 서버는 API 키 없이 `.env`의 `SUPABASE_URL`에 넣은 **PostgreSQL 접속 URL 하나**로 DB에 직접 연결하고, 연결을 유지해 재사용합니다. 업로드 원본도 Storage 대신 `accident.case_files.content` 칸에 저장합니다.
+
+1. Supabase 대시보드 상단 **Connect** → **Session pooler**의 URI를 복사합니다. 직접 연결(Direct connection) 주소는 IPv6 전용이라 대부분의 PC에서 연결되지 않습니다.
+2. URI의 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿔 `setup.bat`/`run.bat`이 물을 때 붙여넣거나, 루트 `.env`에 `SUPABASE_URL=postgresql://...`로 직접 넣습니다. `run.bat`은 이 값을 그대로 읽어 실행합니다.
+3. `SUPABASE_URL`에 예전 `https://프로젝트ID.supabase.co` 주소가 남아 있으면 `run.bat`이 접속 URL을 물어봅니다. 붙여넣은 URL로 연결되면 `.env`에 저장하고, 쓰지 않는 `SUPABASE_SECRET_KEY` 줄은 지웁니다. 비밀번호의 특수문자는 자동으로 URL 인코딩합니다.
+
+이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git(`.env.sample` 포함)에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
+
+이미 쓰던 프로젝트는 원본 파일 칸 추가를 위해 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행합니다. 실행 전에는 파일 업로드·다운로드가 실패합니다.
 
 ```sql
-alter table accident.created_cases add column if not exists owner_id text;
-create index if not exists created_cases_owner_id_idx on accident.created_cases(owner_id);
-notify pgrst, 'reload schema';
+alter table accident.case_files add column if not exists content bytea;
+alter table accident.case_files alter column storage_path drop not null;
 ```
- 루트 `.env`의 `SUPABASE_URL`에는 `https://프로젝트ID.supabase.co` 형식의 **같은 프로젝트 URL**, `SUPABASE_SECRET_KEY`에는 서버 전용 Secret key(`sb_secret_...`)를 입력합니다. PostgreSQL 접속 문자열은 `SUPABASE_URL`에 넣지 않습니다. 두 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. Secret key는 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도 전달해야 합니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
 
-새 Supabase 프로젝트를 만들 때에만 `supabase/accident_schema.sql`을 SQL Editor에서 실행하고, **Integrations → Data API → Settings**에서 `accident` 스키마와 6개 사건 테이블을 노출합니다.
+새 Supabase 프로젝트를 만들 때에는 `supabase/accident_schema.sql` 전체를 SQL Editor에서 실행합니다. Data API 노출이나 Storage 버킷은 필요하지 않습니다.
 
 기존 로컬 SQLite 사건을 Supabase로 복사할 때는 `.venv/Scripts/python.exe backend/scripts/migrate_sqlite_to_supabase.py`로 대상 수를 확인하고 `--apply`를 붙여 복사합니다. 로컬 원본은 유지됩니다.
 
-`run.bat`의 서버는 `Ctrl+C` 또는 창을 닫으면 종료됩니다. 종료 후에는 키를 누를 때까지 로그 창이 남습니다. `run.bat -SkipBuild`로 화면 빌드를 생략하거나 `run.bat -Port 8001`로 포트를 바꿀 수 있습니다. 같은 포트에 이전 DMA 서버가 남아 있으면 그 서버를 종료하고 새로 켭니다. 다른 프로그램이 포트를 쓰고 있으면 종료하지 않고 안내만 표시합니다. `run.ps1`도 같은 기능을 제공합니다.
+`run.bat`의 서버는 `Ctrl+C` 또는 창을 닫으면 종료됩니다. 종료 후에는 키를 누를 때까지 로그 창이 남습니다. `run.bat -SkipBuild`로 화면 빌드를 생략하거나 `run.bat -Port 8001`로 포트를 바꿀 수 있습니다. 같은 포트에 이전 DMA 서버가 남아 있으면 그 서버를 종료하고 새로 켭니다. 다른 프로그램이 포트를 쓰고 있으면 종료하지 않고 안내만 표시합니다. 서버를 켜기 전에 `.env`의 Supabase DB에 연결해 보고 접속 호스트와 왕복 시간을 표시합니다. 연결이 안 되거나 `accident` 스키마가 없으면 서버를 켜지 않고 이유를 보여 주며, 원본 파일 칸(`content`)이 없으면 실행할 SQL을 안내합니다. `run.ps1`도 같은 기능을 제공합니다.
 
 이미 서버가 켜져 있으면 Python 코드 변경 사항은 서버를 다시 실행해야 반영된다. 새 화면에서 사건 등록 시 `이전 버전 서버` 오류가 나오면 기존 서버를 종료하고 위 명령을 다시 실행하거나 `-Port 8001`로 실행한 주소에 접속한다.
 
@@ -69,7 +75,7 @@ notify pgrst, 'reload schema';
 - `frontend/src/pages/`: 사용자 사건·공유 사건 화면
 - `frontend/src/features/cases/`: 사건 입력, 자료 추천과 탭별 화면
 - `frontend/src/components/`: 여러 화면에서 쓰는 UI 컴포넌트
-- `supabase/accident_schema.sql`: 신규 사건 테이블과 비공개 Storage 버킷
+- `supabase/accident_schema.sql`: 신규 사건 테이블(원본 파일 칸 포함)
 - `.env`, `.env.sample`: 루트 환경 설정과 예시
 - `setup.bat`: 로컬 설치와 `.env` 예시 생성
 - `run.bat`, `run.ps1`: 같은 `.venv`를 사용하는 Windows 실행 스크립트
@@ -79,7 +85,7 @@ notify pgrst, 'reload schema';
 ## 확인한 것 / 못한 것
 - 확인: 서버 계산(12분, 5,000원, 5일), 화면 표시, 유형 고르기와 확인 버튼.
 - 개발 환경에서 확인: Supabase 사건 저장·입력·파일 업로드·교체·다운로드·삭제, 공유 링크, 로컬 사건 이전, 앱 API에서 목록·상세·파일 다운로드.
-- 미확인: 외부 LLM 호출, Supabase 연결 상태에서의 개발용 계정(`owner_id` 칸 추가 전), 실제 로그인과 사용자별 RLS 정책.
+- 미확인: 외부 LLM 호출, 실제 로그인과 사용자별 RLS 정책.
 - 키와 주소는 최상단 `.env`에만 적는다. `.env.sample` 참고. 코드는 환경변수만 읽으므로 직접 실행할 때 `--env-file ../.env`로 켜야 `.env`가 적용된다(python-dotenv 필요).
 
 ## 탭메뉴별 파일 매핑
