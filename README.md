@@ -51,7 +51,7 @@ notify pgrst, 'reload schema';
 
 기존 로컬 SQLite 사건을 Supabase로 복사할 때는 `.venv/Scripts/python.exe backend/scripts/migrate_sqlite_to_supabase.py`로 대상 수를 확인하고 `--apply`를 붙여 복사합니다. 로컬 원본은 유지됩니다.
 
-`run.bat`의 서버는 `Ctrl+C` 또는 창을 닫으면 종료됩니다. 종료 후에는 키를 누를 때까지 로그 창이 남습니다. `run.bat -SkipBuild`로 화면 빌드를 생략하거나 `run.bat -Port 8001`로 포트를 바꿀 수 있습니다. `run.ps1`도 같은 기능을 제공합니다.
+`run.bat`의 서버는 `Ctrl+C` 또는 창을 닫으면 종료됩니다. 종료 후에는 키를 누를 때까지 로그 창이 남습니다. `run.bat -SkipBuild`로 화면 빌드를 생략하거나 `run.bat -Port 8001`로 포트를 바꿀 수 있습니다. 같은 포트에 이전 DMA 서버가 남아 있으면 그 서버를 종료하고 새로 켭니다. 다른 프로그램이 포트를 쓰고 있으면 종료하지 않고 안내만 표시합니다. `run.ps1`도 같은 기능을 제공합니다.
 
 이미 서버가 켜져 있으면 Python 코드 변경 사항은 서버를 다시 실행해야 반영된다. 새 화면에서 사건 등록 시 `이전 버전 서버` 오류가 나오면 기존 서버를 종료하고 위 명령을 다시 실행하거나 `-Port 8001`로 실행한 주소에 접속한다.
 

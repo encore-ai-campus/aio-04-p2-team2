@@ -1,6 +1,7 @@
 param(
     [switch]$SkipBuild,
     [switch]$PrepareOnly,
+    [switch]$ReleasePort,
     [ValidateRange(1, 65535)][int]$Port = 8000
 )
 
@@ -20,6 +21,35 @@ function Assert-CommandSuccess([string]$Step) {
     if ($LASTEXITCODE -ne 0) {
         throw "$Step failed (exit code: $LASTEXITCODE)"
     }
+}
+
+# Stop a DMA server left running on the port (e.g. an old window). Never stops other programs.
+function Stop-PreviousServer([int]$ServerPort) {
+    $owners = @(Get-NetTCPConnection -LocalPort $ServerPort -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty OwningProcess -Unique)
+    if ($owners.Count -eq 0) {
+        return
+    }
+    $title = $null
+    try {
+        $title = (Invoke-RestMethod -Uri "http://127.0.0.1:$ServerPort/openapi.json" -TimeoutSec 3).info.title
+    }
+    catch {}
+    foreach ($owner in $owners) {
+        $process = Get-CimInstance Win32_Process -Filter "ProcessId=$owner"
+        if ($process.CommandLine -notmatch 'uvicorn' -or "$title" -notlike 'DMA*') {
+            throw "Port $ServerPort is used by another program ($($process.Name), PID $owner). Close it or run with -Port 8001."
+        }
+        Write-Host "Stopping the previous DMA server on port $ServerPort (PID $owner)..."
+        Stop-Process -Id $owner -Force
+    }
+    foreach ($attempt in 1..20) {
+        if (-not (Get-NetTCPConnection -LocalPort $ServerPort -State Listen -ErrorAction SilentlyContinue)) {
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    throw "Port $ServerPort is still in use."
 }
 
 $uv = Get-Command uv -ErrorAction SilentlyContinue
@@ -64,6 +94,10 @@ if (-not $SkipBuild) {
 }
 elseif (-not (Test-Path -LiteralPath (Join-Path $frontend 'dist\index.html'))) {
     throw 'Frontend build is missing. Run again without -SkipBuild.'
+}
+
+if ($ReleasePort -or -not $PrepareOnly) {
+    Stop-PreviousServer $Port
 }
 
 if ($PrepareOnly) {

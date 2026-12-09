@@ -3,7 +3,7 @@ setlocal
 chcp 65001 >nul
 set "ROOT=%~dp0"
 cd /d "%ROOT%"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%run.ps1" -PrepareOnly %*
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%run.ps1" -PrepareOnly -ReleasePort %*
 if errorlevel 1 goto failed
 
 set "PORT=8000"
