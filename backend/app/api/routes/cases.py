@@ -1,9 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
-from ...db.repo import get_case
-from ...db.store import create_case, get_created_case, get_case_input, save_case_input
+from ...db.store import create_case, get_created_case, get_case_input, list_created_cases, save_case_input
 from ...services.created_case import case_view, validate_input
-from ...services.chart_analysis import analyze
 from ..session import current_user, remember_owner
 
 router = APIRouter()
@@ -22,18 +20,20 @@ def cases_create(body: CaseCreate, request: Request):
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
     remember_owner(record["id"], owner_id)
-    return {**record, "kind": "created"}
+    return record
+
+
+@router.get("/api/cases")
+def cases_list(request: Request):
+    return {"cases": list_created_cases(current_user(request)["id"])}
 
 
 @router.get("/api/cases/{case_id}")
 def case_detail(case_id: str):
     record = get_created_case(case_id)
-    if record:
-        return {**record, "kind": "created"}
-    c = get_case(case_id)
-    if c:
-        return {"id": c["id"], "title": c["title"], "accident_date": c["accident_date"], "kind": "demo"}
-    raise HTTPException(404, "사건이 없습니다")
+    if not record:
+        raise HTTPException(404, "사건이 없습니다")
+    return record
 
 
 @router.get("/api/cases/{case_id}/workspace")
@@ -42,17 +42,6 @@ def created_workspace(case_id: str):
     if not record:
         raise HTTPException(404, "저장된 신규 사건이 없습니다")
     return case_view(record)
-
-
-@router.get("/api/cases/{case_id}/chart-analysis")
-def case_chart_analysis(case_id: str):
-    record = get_created_case(case_id)
-    if record:
-        return case_view(record)["chart_analysis"]
-    demo = get_case(case_id)
-    if demo:
-        return analyze(demo.get("doc_texts", {}).get("01", ""))
-    raise HTTPException(404, "사건이 없습니다")
 
 
 @router.put("/api/cases/{case_id}/input")

@@ -5,13 +5,13 @@
 
 ## 개발용 계정
 
-첫 화면에서 계정을 고르면 `dma_dev_user` 쿠키에 저장되어 새로고침해도 유지되고, 상단 표시줄의 [계정 바꾸기]로 바꿀 수 있습니다. 계정을 고르기 전에는 `/api/cases` 경로가 401을 돌려줍니다. 새 사건에는 만든 계정이 `owner_id`로 저장되고, 사건 목록에는 그 계정의 사건과 계정 기능 전에 만든 소유자 없는 사건(공용), 가상 시연 사건이 보입니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 계정 없이 열립니다.
+첫 화면에서 계정을 고르면 `dma_dev_user` 쿠키에 저장되어 새로고침해도 유지되고, 상단 표시줄의 [계정 바꾸기]로 바꿀 수 있습니다. 계정을 고르기 전에는 `/api/cases` 경로가 401을 돌려줍니다. 새 사건에는 만든 계정이 `owner_id`로 저장되고, 사건 목록에는 그 계정으로 만든 사건만 보입니다. 소유자가 없는 사건(계정 기능 이전 코드로 만든 사건)이 있으면 모든 계정에 ‘공용’으로 보입니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 계정 없이 열립니다.
 
 - 계정 목록: `backend/app/data/dev_accounts.py`
 - 현재 사용자와 사건 접근 검사: `backend/app/api/session.py` (로그인 구현 시 `current_user()`만 실제 인증으로 바꿉니다)
 - 계정 선택 화면과 상단 표시줄: `frontend/src/features/session/DevSession.jsx`
 
-첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. Supabase 연결값이 있으면 새 사건과 입력값·파일 메타데이터는 `accident` 스키마, 업로드 원본은 비공개 `case-originals` 버킷에 저장됩니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다. 가상 시연 사건의 기존 분류·비율 기능은 접힌 시연 영역에 유지합니다.
+첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. Supabase 연결값이 있으면 새 사건과 입력값·파일 메타데이터는 `accident` 스키마, 업로드 원본은 비공개 `case-originals` 버킷에 저장됩니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
 
 ## 신규 사건 시험
 
@@ -59,13 +59,13 @@ notify pgrst, 'reload schema';
 
 ## 폴더
 
-- `backend/app/main.py`: FastAPI 진입점과 시연 사건 API
-- `backend/app/api/routes/`: 사건 화면, 신규 사건, 분석, 자료, 공유 API
+- `backend/app/main.py`: FastAPI 진입점
+- `backend/app/api/routes/`: 개발용 계정, 사건, 분석, 자료, 공유, 마방 API
 - `backend/app/services/`: 사건 화면 구성, 사고유형·근인맵·견적 분석, 계산, LLM
-- `backend/app/db/`: 저장소 선택, Supabase·SQLite 저장, 사건 목록 조회
-- `backend/app/data/`: 유형·과실비율 기준 데이터와 가상 시연 자료
+- `backend/app/db/`: 저장소 선택, Supabase·SQLite 저장
+- `backend/app/data/`: 사고유형·증거 기준 데이터, 개발용 계정
 - `backend/.uploads/`: SQLite 모드의 원본 파일(버전 관리 제외)
-- `frontend/src/App.jsx`: 첫 화면과 시연 사건 화면
+- `frontend/src/App.jsx`: 계정 선택, 첫 화면, 새 사건, 사건 목록
 - `frontend/src/pages/`: 사용자 사건·공유 사건 화면
 - `frontend/src/features/cases/`: 사건 입력, 자료 추천과 탭별 화면
 - `frontend/src/components/`: 여러 화면에서 쓰는 UI 컴포넌트

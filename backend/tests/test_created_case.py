@@ -33,7 +33,7 @@ class DevSessionTest(unittest.TestCase):
         anonymous = TestClient(app)
         self.assertEqual(anonymous.get("/api/session").json()["user"], None)
         self.assertEqual(anonymous.get("/api/cases").status_code, 401)
-        self.assertEqual(anonymous.get("/api/cases/가상-001/dashboard").status_code, 401)
+        self.assertEqual(anonymous.get("/api/cases/CASE-0000000000/workspace").status_code, 401)
         self.assertEqual(anonymous.put("/api/session", json={"account_id": "admin"}).status_code, 400)
         self.assertEqual(len(anonymous.get("/api/dev/accounts").json()["accounts"]), 3)
         started = anonymous.put("/api/session", json={"account_id": "dev2"})
@@ -53,7 +53,6 @@ class DevSessionTest(unittest.TestCase):
         other_ids = [row["id"] for row in other.get("/api/cases").json()["cases"]]
         self.assertNotIn(case_id, other_ids)
         self.assertIn(legacy["id"], other_ids)
-        self.assertIn("가상-001", other_ids)
 
         self.assertEqual(other.get(f"/api/cases/{case_id}/workspace").status_code, 403)
         self.assertEqual(other.put(f"/api/cases/{case_id}/input", json={"statement": "변경"}).status_code, 403)
@@ -81,14 +80,6 @@ class CreatedCaseTest(unittest.TestCase):
         draft = extract_draft("estimate.pdf", output.getvalue())
         self.assertEqual(draft["document_total"], 320000)
         self.assertEqual(draft["items"], [{"name": "Bumper", "amount": 320000}])
-
-    def test_existing_demo_case_still_has_analysis(self):
-        client = _client()
-        dashboard = client.get("/api/cases/가상-001/dashboard")
-        self.assertEqual(dashboard.status_code, 200)
-        self.assertTrue(dashboard.json()["checks"])
-        self.assertIsNotNone(dashboard.json()["calc"])
-        self.assertTrue(client.get("/api/cases/가상-001/timeline").json()["items"])
 
     def test_input_upload_and_derived_tabs(self):
         client = _client()
@@ -127,8 +118,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertTrue(view["causemap"]["nodes"])
         self.assertEqual(view["type_check"]["type"]["id"], "교통-01")
         self.assertEqual(next(row["status"] for row in view["type_check"]["rows"] if row["no"] == "E24"), "있음")
-        self.assertEqual(client.get(f"/api/cases/{case_id}/dashboard").json()["case"]["documents"], 1)
-        self.assertEqual(client.get(f"/api/cases/{case_id}/seal").json()["rows"][0]["hash"], uploaded.json()["sha256"])
+        self.assertEqual([row["sha256"] for row in view["files"]], [uploaded.json()["sha256"]])
 
     def test_reject_invalid_file_and_input(self):
         client = _client()

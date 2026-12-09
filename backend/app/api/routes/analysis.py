@@ -91,3 +91,12 @@ def created_node_confirm(case_id: str, node_id: str):
     return next(row for row in case_view(record)["causemap"]["nodes"] if row["id"] == node_id)
 
 
+
+
+@router.get("/api/ai/ping")
+def ai_ping():
+    """OpenAI 키 시험. 사건 자료를 보내지 않고, 키 값도 돌려주지 않는다."""
+    try:
+        return llm.check_key()
+    except llm.LlmNotConfigured as error:
+        raise HTTPException(503, str(error)) from error
