@@ -52,8 +52,9 @@ def score_case(client, case, gold):
 
     statement = case["statement"]
     cid = client.post("/api/cases", json={"title": case["title"], "accident_date": case["accident_date"]}).json()["id"]
-    client.put(f"/api/cases/{cid}/input", json={"statement": statement})
-    client.put(f"/api/cases/{cid}/selected-chart", json={"chart_no": case["chart_no"]})
+    client.put(f"/api/cases/{cid}/input", json=case.get("input") or {"statement": statement})
+    if case["chart_no"]:
+        client.put(f"/api/cases/{cid}/selected-chart", json={"chart_no": case["chart_no"]})
     if case.get("side"):
         client.put(f"/api/cases/{cid}/analysis/ratio/side", json={"side": case["side"]})
     steps = client.post(f"/api/cases/{cid}/analysis/draft-all").json()["steps"]
@@ -79,7 +80,8 @@ def score_case(client, case, gold):
         basis = (vehicles.get(party) or {}).get("basis") or {}
         sc_all += 2
         sc_ok += (basis.get("heading") in want["heading"]) + (basis.get("move") in want["move"])
-    ratio_ok = ratio.get("current_no") == gold["ratio"]["chart"] and (ratio.get("a"), ratio.get("b")) == (gold["ratio"]["a"], gold["ratio"]["b"])
+    gr = gold["ratio"]  # None이면 정답 비율을 정할 수 없는 사건(신호 색이 진술에 없음 등): 채점에서 뺀다
+    ratio_ok = None if gr is None else ratio.get("current_no") == gr["chart"] and (ratio.get("a"), ratio.get("b")) == (gr["a"], gr["b"])
 
     # 화면에 나온 인용 전부
     quotes = ([e["quote"] for e in tb.get("events", [])] + [s["quote"] for n in ai_cm for s in n["sources"]]
@@ -105,7 +107,7 @@ def score_case(client, case, gold):
             "chart": (int(bool(right)), 1), "quote": (len(quotes) - len(bad_quotes), len(quotes)),
             "ratio_ok": ratio_ok, "ratio": f"{ratio.get('current_no', '-')} {ratio.get('a', '-')}:{ratio.get('b', '-')}",
             "ai_ratio": draft_ratio.get("ai"), "ai_check_same": (draft_ratio.get("check") or {}).get("same"),
-            "to_reject": len(draft_ratio.get("adjustments", [])) - len(gold["ratio"]["accept_adjustments"]),
+            "to_reject": len(draft_ratio.get("adjustments", [])) - len((gr or {}).get("accept_adjustments", [])),
             "intent": [v1, v2, v3, len(bad_quotes), v5], "dropped": dropped, "traps": _traps(case.get("answers", {}))}
 
 
@@ -129,7 +131,7 @@ def evaluate(real=False):
         total[key] = {"ok": ok, "n": n, "pct": round(100 * ok / n) if n else 0, "target": TARGET[key]}
     intent = [sum(r["intent"][i] for r in results) for i in range(len(INTENT))]
     return {"mode": "실제 AI" if real else "가짜 AI", "cases": results, "total": total, "intent": intent,
-            "ratio_ok": sum(r["ratio_ok"] for r in results), "dropped": sum(r["dropped"] for r in results),
+            "ratio_ok": sum(bool(r["ratio_ok"]) for r in results), "ratio_n": sum(r["ratio_ok"] is not None for r in results), "dropped": sum(r["dropped"] for r in results),
             "traps": sum(r["traps"] for r in results)}
 
 
@@ -148,7 +150,7 @@ def report(result):
     for r in result["cases"]:
         same = {True: "같음", False: "다름(경고 표시)", None: "-"}[r["ai_check_same"]]
         lines.append(f"| {r['case']} | {r['timeband'][0]}/{r['timeband'][1]} | {r['causemap'][0]}/{r['causemap'][1]} | "
-                     f"{(str(r['scene'][0]) + '/' + str(r['scene'][1])) if r['scene'][1] else '그림 틀 없음'} | {'있음' if r['chart'][0] else '없음'} | {r['ratio']} {'정답' if r['ratio_ok'] else '오답'} | "
+                     f"{(str(r['scene'][0]) + '/' + str(r['scene'][1])) if r['scene'][1] else '그림 틀 없음'} | {'있음' if r['chart'][0] else '없음'} | {r['ratio']} {({True: '정답', False: '오답', None: '정답 없음(채점 제외)'})[r['ratio_ok']]} | "
                      f"{same} | {r['to_reject']}건 |")
     lines += ["", "사고 그림은 [자료 추천] 7건 도표에만 그림 틀이 있다. 틀이 없는 사건은 '그림 틀 없음'으로 적고 점수에서 뺐다.",
               "도표 후보는 사람이 정답 도표를 확인했다고 보고 [과실비율 추정] 숫자를 채점했다. 수정요소 후보는 하나도 확인하지 않았다."]

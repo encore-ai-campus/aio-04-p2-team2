@@ -15,10 +15,10 @@ class GoldenTest(unittest.TestCase):
     def test_fake_ai_scores(self):
         with mock.patch.dict(os.environ, {}):
             result = eval_analysis.evaluate(real=False)
-        self.assertEqual(len(result["cases"]), 3)
+        self.assertEqual(len(result["cases"]), 4)
         self.assertEqual(result["intent"], [0, 0, 0, 0, 0])
         self.assertEqual(result["dropped"], result["traps"])
-        self.assertEqual(result["ratio_ok"], 3)
+        self.assertEqual((result["ratio_ok"], result["ratio_n"]), (3, 3))  # 교통-01은 비율 정답 없음
         for key, total in result["total"].items():
             self.assertGreaterEqual(total["pct"], total["target"], key)
         self.assertIn("실제 AI의 정확도가 아니다", eval_analysis.report(result))
