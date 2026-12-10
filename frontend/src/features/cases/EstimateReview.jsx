@@ -92,7 +92,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   }
   const confirmed = Boolean(review?.confirmed_at)
   const manual = !confirmed && !items.length  // 글자 추출이 안 돼 초안이 비었다
-  const lead = aiFilled ? 'AI가 읽은 초안입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
+  const lead = aiFilled ? 'AI가 읽은 결과입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
   const blank = { margin: 0 }
   // 접어도 입력값은 이 컴포넌트에 남는다. 이름을 다시 누르기 전까지 열린 채로 둔다.
   const [open, setOpen] = useState(false)

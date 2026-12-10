@@ -5,12 +5,12 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api.routes import analysis, bang, cases, materials, session, sharing
+from .api.routes import analysis, analysis_result, bang, cases, chart_candidate, materials, session, sharing
 from .api.session import case_access_guard
 
 app = FastAPI(title="DMA 대시보드")
 app.middleware("http")(case_access_guard)
-for module in (session, cases, analysis, materials, sharing, bang):
+for module in (session, cases, analysis, analysis_result, chart_candidate, materials, sharing, bang):
     app.include_router(module.router)
 
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"

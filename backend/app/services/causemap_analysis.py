@@ -32,7 +32,7 @@ def build_nodes(statement, accident_date, statement_time, files, estimate=None, 
             if len(nodes) >= 24:
                 break
             counters[branch] += 1
-            key = {"사고 전": "PRE", "직접 행위": "ACT", "충돌": "HIT", "사고 후 손해": "LOSS"}[branch]
+            key = {"사고 전": "BEF", "직접 행위": "ACT", "충돌": "HIT", "사고 후 손해": "LOSS"}[branch]
             linked = [f for f in files if f["evidence_code"] in EVIDENCE_CODES[branch]]
             evidence = [{"no": f["evidence_code"], "name": f["title"] or f["name"],
                          "status": "업로드 · 내용 대조 전", "file_id": f["id"]} for f in linked]

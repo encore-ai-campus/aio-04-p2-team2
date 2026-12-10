@@ -1,5 +1,5 @@
 """외부 LLM(OpenAI) 호출 자리.
-AI는 정리·초안만 하고, 날짜와 금액 계산은 calc.py가 한다.
+AI는 정리·결과만 하고, 날짜와 금액 계산은 calc.py가 한다.
 키는 환경변수 LLM_API_KEY로만 읽고 코드·문서·화면·로그에 쓰지 않는다.
 키 확인(check_key), 도표 후보 제안(propose_charts), 견적서 읽기(read_estimate)만 둔다."""
 import os, json, re, base64
@@ -41,7 +41,7 @@ def _amount(value):
 
 
 def read_estimate(content: bytes, mime: str) -> dict:
-    """견적서 사진·PDF에서 초안을 만든다. 원본이 OpenAI로 전송되므로 사용자가 요청할 때만 부른다."""
+    """견적서 사진·PDF에서 결과를 만든다. 원본이 OpenAI로 전송되므로 사용자가 요청할 때만 부른다."""
     key = os.getenv("LLM_API_KEY")
     if not key:
         raise LlmNotConfigured("LLM_API_KEY가 없습니다.")
