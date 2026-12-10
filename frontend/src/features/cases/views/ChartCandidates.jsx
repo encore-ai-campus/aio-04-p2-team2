@@ -62,7 +62,7 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
         </tr>)}
       </tbody></table>}
       {draft.candidates.length > 1 && <p className="sub">고르는 조건: 후보끼리 서로 다른 점만 적었습니다. 이 조건이 사건 자료로 확인되면 도표가 하나로 정해집니다. [사건 자료에 있나]는 사고 경위 글에 그 낱말이 있는지만 찾은 것입니다.</p>}
-      {draft.candidates.length > 1 && new Set(draft.candidates.map(c => c.quote)).size === 1 && <p className="warn" role="status">후보 {draft.candidates.length}건의 근거가 같습니다. 고르는 조건이 사건 자료로 확인되어야 도표가 하나로 정해집니다.</p>}
+      {draft.candidates.length > 1 && new Set(draft.candidates.map(c => c.quote)).size === 1 && <p className="warn" role="status">후보 {draft.candidates.length}건의 근거가 같습니다. 사건 자료에서 신호 색 같은 고르는 조건을 확인해야 {draft.candidates.length}개 도표 중 하나를 고를 수 있습니다.</p>}
       {draft.result === '준용' && <p className="fixed" role="note">준용은 딱 맞는 도표가 아니라 비슷한 도표를 빌려 쓴 것입니다. 사람이 확인하기 전에는 비율 숫자를 보여 주지 않습니다.</p>}
     </>}
   </section>
