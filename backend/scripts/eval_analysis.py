@@ -26,6 +26,7 @@ def _setup(real):
     os.environ["DEMO_DB_PATH"] = str(Path(tmp) / "cases.sqlite3")
     os.environ["DEMO_UPLOAD_DIR"] = str(Path(tmp) / "uploads")
     os.environ["SUPABASE_URL"] = ""
+    os.environ["AUTH_DEV_MODE"] = "1"  # 채점은 개발용 계정(dev1)으로 사건을 만든다
     os.environ["DMA_FAKE_AI"] = "" if real else "1"
     if not real:
         os.environ["LLM_API_KEY"] = ""
