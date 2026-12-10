@@ -20,16 +20,22 @@ function PrivateApp() {
   const [caseId, setCaseId] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
-    fetch('/api/session').then(r => r.json()).then(j => setUser(j.user)).catch(() => setErr(SERVER_ERROR))
+    // 503: 로그인 확인 서버가 잠시 응답하지 않음(세션은 유지됨). 서버가 보낸 안내를 그대로 보여 준다.
+    fetch('/api/session').then(async r => {
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) { setErr(j.detail || SERVER_ERROR); return }
+      setUser(j.user)
+    }).catch(() => setErr(SERVER_ERROR))
   }, [])
   useEffect(() => {
     if (!user?.nickname) return
     setList(null)
-    fetch('/api/cases').then(r => {
+    fetch('/api/cases').then(async r => {
       if (r.status === 401) { setUser(null); return null }
-      if (!r.ok) throw new Error()
-      return r.json()
-    }).then(j => j && setList(j.cases)).catch(() => setErr(SERVER_ERROR))
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.detail || SERVER_ERROR)
+      return j
+    }).then(j => j && setList(j.cases)).catch(cause => setErr(cause instanceof TypeError ? SERVER_ERROR : cause.message))
   }, [user?.id, user?.nickname])
   const switchAccount = async () => {
     await fetch('/api/session', { method: 'DELETE' })

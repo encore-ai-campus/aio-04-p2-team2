@@ -36,7 +36,7 @@ def _db():
             token_hash text primary key, user_id text not null references auth_users(id),
             expires_at text not null)""")
         session_columns = {row[1] for row in connection.execute("pragma table_info(auth_sessions)")}
-        for column in ("access_ciphertext", "refresh_ciphertext", "access_expires_at"):
+        for column in ("access_ciphertext", "refresh_ciphertext", "access_expires_at", "last_seen_at"):
             if column not in session_columns:
                 connection.execute(f"alter table auth_sessions add column {column} text")
         connection.execute("""create table if not exists auth_social_links (

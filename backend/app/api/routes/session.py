@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Request, Response
 
-from ...db.auth_store import delete_session, supabase_session
+from ...db.auth_store import delete_session, stored_access
 from ...services import supabase_auth
 from ..session import AUTH_COOKIE, current_user
 
@@ -15,8 +15,8 @@ def session_get(request: Request):
 @router.delete("/api/session", status_code=204)
 def session_end(request: Request, response: Response):
     token = request.cookies.get(AUTH_COOKIE, "")
-    session = supabase_session(token)
-    if session:
-        supabase_auth.sign_out(session["access"])
+    access = stored_access(token)
+    if access:
+        supabase_auth.sign_out(access)  # never raises: logout works even while Supabase is down
     delete_session(token)
     response.delete_cookie(AUTH_COOKIE, path="/")

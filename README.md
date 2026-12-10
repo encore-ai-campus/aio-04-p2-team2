@@ -93,6 +93,16 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 - 테스트와 채점 도구(`scripts/eval_analysis.py`)는 임시 DB에 시험용 로그인 세션을 만들어 씁니다: `backend/tests/login_helper.py`
 - 시연용 가상 사건은 로그인해 닉네임을 정한 계정에 만듭니다: `backend/scripts/seed_fake_demo.py 닉네임 [팀샘플_닉네임]`
 
+### 세션 정책
+
+- 로그인은 최대 30일 유지되고, 7일 동안 쓰지 않으면 만료됩니다. 마지막 사용 시각은 10분에 한 번만 기록합니다.
+- 요청마다 Supabase Auth를 부르지 않습니다. 저장해 둔 access 토큰이 2분 안에 만료될 때만 refresh 토큰으로 갱신하고, 같은 세션의 갱신은 한 번만 일어납니다.
+- refresh 토큰이 거절되면(400·401 등) 세션을 지워 로그아웃합니다. 네트워크 오류·429·5xx처럼 일시적인 문제면 세션을 그대로 두고 그 요청만 503으로 답합니다.
+- 계정 확인·간편로그인 연결·해제·닉네임 확정처럼 계정을 바꾸는 요청은 항상 Supabase Auth에 다시 확인합니다.
+- 로그아웃은 Supabase를 확인하지 않고 지금 기기의 세션만 지웁니다. 만료된 세션은 로그인할 때와 하루 한 번 정리합니다.
+- 속도를 위해 세션은 60초, 사건 기본 정보(제목·사고일·소유자)는 60초 동안 서버 메모리에 둡니다. 사건 정보를 저장하거나 닉네임을 정하면 바로 지웁니다.
+- 설정값: `backend/app/db/auth_store.py`의 `SESSION_DAYS`, `IDLE_DAYS` 등
+
 첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 새 사건, 입력값, 파일과 업로드 원본을 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
 
 ## 신규 사건 시험
@@ -133,6 +143,12 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 ```sql
 alter table accident.case_files add column if not exists content bytea;
 alter table accident.case_files alter column storage_path drop not null;
+```
+
+로그인 세션의 7일 미사용 만료를 위해 아래도 한 번 실행합니다. 이 칸이 없으면 `run.bat`이 SQL을 안내하고 서버를 켜지 않습니다.
+
+```sql
+alter table accident.auth_sessions add column if not exists last_seen_at timestamptz;
 ```
 
 새 Supabase 프로젝트를 만들 때에는 `supabase/accident_schema.sql` 전체를 SQL Editor에서 실행합니다. Data API 노출이나 Storage 버킷은 필요하지 않습니다.

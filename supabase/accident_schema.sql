@@ -19,11 +19,14 @@ create table if not exists accident.auth_sessions (
   expires_at timestamptz not null,
   access_ciphertext bytea,
   refresh_ciphertext bytea,
-  access_expires_at timestamptz
+  access_expires_at timestamptz,
+  last_seen_at timestamptz
 );
 alter table accident.auth_sessions add column if not exists access_ciphertext bytea;
 alter table accident.auth_sessions add column if not exists refresh_ciphertext bytea;
 alter table accident.auth_sessions add column if not exists access_expires_at timestamptz;
+-- last use, for the 7-day idle expiry
+alter table accident.auth_sessions add column if not exists last_seen_at timestamptz;
 create index if not exists auth_sessions_user_id_idx on accident.auth_sessions(user_id);
 create table if not exists accident.auth_social_links (
   user_id text not null references accident.auth_users(id) on delete cascade,

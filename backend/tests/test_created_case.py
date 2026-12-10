@@ -2,9 +2,13 @@
 
 import os
 import base64
+import hashlib
 import secrets
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from unittest.mock import patch
 from pathlib import Path
@@ -524,6 +528,113 @@ class SupabaseAuthFlowTest(unittest.TestCase):
             denied = client.post("/api/auth/social/session", json={"provider": "google", "state": state,
                 **credentials})
             self.assertEqual(denied.status_code, 403)
+
+
+class SessionPolicyTest(unittest.TestCase):
+    """30-day login, 7-day idle expiry, Supabase asked only near access-token expiry, outages keep the session."""
+
+    def setUp(self):
+        from app.db import auth_store
+        self.auth_store = auth_store
+        self.client = TestClient(app)
+        self.user = login(self.client, "policy")
+        self.token = self.client.cookies.get("dma_session")
+        self.digest = hashlib.sha256(self.token.encode()).hexdigest()
+        self.renewed = {"access_token": "renewed", "refresh_token": "renewed-refresh", "expires_in": 3600,
+                        "user": {"id": self.user["id"], "email_confirmed_at": "2026-12-10T00:00:00Z"}}
+
+    def _set(self, **values):
+        with self.auth_store._connection() as connection:
+            for column, value in values.items():
+                connection.execute(f"update auth_sessions set {column} = ? where token_hash = ?", (value, self.digest))
+        self.auth_store._forget(self.digest)
+
+    def _row(self):
+        with self.auth_store._connection() as connection:
+            row = connection.execute("select * from auth_sessions where token_hash = ?", (self.digest,)).fetchone()
+        return dict(row) if row else None
+
+    @staticmethod
+    def _ago(**delta):
+        return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat()
+
+    def test_valid_access_token_skips_supabase(self):
+        with patch("app.services.supabase_auth.user", side_effect=AssertionError("Supabase was called")),              patch("app.services.supabase_auth.refresh", side_effect=AssertionError("Supabase was called")):
+            self.assertEqual(self.client.get("/api/cases").status_code, 200)
+            self.assertEqual(self.client.get("/api/session").json()["user"]["id"], self.user["id"])
+
+    def test_expiring_access_token_is_refreshed_once_for_concurrent_requests(self):
+        self._set(access_expires_at=self._ago(seconds=1))
+
+        def slow_refresh(_refresh_token):
+            time.sleep(0.2)
+            return self.renewed
+
+        with patch("app.services.supabase_auth.refresh", side_effect=slow_refresh) as refresh,              ThreadPoolExecutor(4) as pool:
+            users = list(pool.map(lambda _: self.auth_store.get_session_user(self.token), range(4)))
+        self.assertEqual(refresh.call_count, 1)
+        self.assertTrue(all(user and user["id"] == self.user["id"] for user in users))
+        self.assertEqual(self.auth_store.stored_access(self.token), "renewed")
+
+    def test_supabase_outage_keeps_the_session(self):
+        from app.services.supabase_auth import AuthError
+
+        self._set(access_expires_at=self._ago(seconds=1))
+        with patch("app.services.supabase_auth.refresh", side_effect=AuthError("down", 503)):
+            response = self.client.get("/api/cases")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn("잠시 후", response.json()["detail"])
+            self.assertEqual(self.client.get("/api/session").status_code, 503)
+        with patch("app.services.supabase_auth.refresh", side_effect=AuthError("slow down", 429)):
+            self.assertEqual(self.client.get("/api/cases").status_code, 503)
+        self.assertIsNotNone(self._row())
+        with patch("app.services.supabase_auth.refresh", return_value=self.renewed):
+            self.assertEqual(self.client.get("/api/cases").status_code, 200)
+
+    def test_rejected_refresh_token_logs_out(self):
+        from app.services.supabase_auth import AuthError
+
+        self._set(access_expires_at=self._ago(seconds=1))
+        with patch("app.services.supabase_auth.refresh", side_effect=AuthError("invalid", 400)):
+            self.assertEqual(self.client.get("/api/cases").status_code, 401)
+        self.assertIsNone(self._row())
+
+    def test_unused_for_seven_days_ends_and_is_cleaned_up(self):
+        self._set(last_seen_at=self._ago(days=7, minutes=1))
+        self.assertEqual(self.client.get("/api/cases").status_code, 401)
+        self.assertIsNotNone(self._row())
+        self.auth_store.purge_expired_sessions()
+        self.assertIsNone(self._row())
+
+    def test_thirty_days_after_login_ends_even_when_used(self):
+        self._set(expires_at=self._ago(seconds=1), last_seen_at=self._ago(minutes=1))
+        self.assertEqual(self.client.get("/api/cases").status_code, 401)
+
+    def test_last_use_is_written_at_most_every_ten_minutes(self):
+        self._set(last_seen_at=self._ago(minutes=11))
+        self.client.get("/api/cases")
+        first = self._row()["last_seen_at"]
+        self.assertGreater(first, self._ago(minutes=1))
+        self.client.get("/api/cases")
+        self.assertEqual(self._row()["last_seen_at"], first)
+
+    def test_account_requests_always_ask_supabase(self):
+        from app.services.supabase_auth import AuthError
+
+        with patch("app.services.supabase_auth.user", side_effect=AuthError("down", 503)):
+            self.assertEqual(self.client.get("/api/auth/identity").status_code, 503)
+        self.assertIsNotNone(self._row())
+        # Signed out on Supabase: the access token and then the refresh token are rejected.
+        with patch("app.services.supabase_auth.user", side_effect=AuthError("bad token", 401)),              patch("app.services.supabase_auth.refresh", side_effect=AuthError("revoked", 400)):
+            self.assertEqual(self.client.get("/api/auth/identity").status_code, 401)
+        self.assertIsNone(self._row())
+
+    def test_logout_does_not_wait_for_supabase(self):
+        with patch("app.services.supabase_auth.user", side_effect=AssertionError("Supabase was called")),              patch("app.services.supabase_auth.sign_out") as sign_out:
+            self.assertEqual(self.client.delete("/api/session").status_code, 204)
+        sign_out.assert_called_once()
+        self.assertIsNone(self._row())
+        self.assertEqual(self.client.get("/api/cases").status_code, 401)
 
 
 if __name__ == "__main__":

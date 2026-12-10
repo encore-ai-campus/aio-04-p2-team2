@@ -6,17 +6,23 @@ from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from ..db.auth_store import get_session_user
+from ..db.auth_store import AuthUnavailable, get_session_user
 from ..db.store import get_created_case
 
 AUTH_COOKIE = "dma_session"
 _CASE_PATH = re.compile(r"^/api/cases/([^/]+)")
 # A case's owner never changes, so one lookup per case is enough.
 _owners = {}
+_UNSET = object()
 
 
 def current_user(request: Request):
-    return get_session_user(request.cookies.get(AUTH_COOKIE, ""))
+    """The logged-in user, looked up once per request (the guard and the route share it)."""
+    user = request.scope.get("dma_user", _UNSET)
+    if user is _UNSET:
+        user = get_session_user(request.cookies.get(AUTH_COOKIE, ""))
+        request.scope["dma_user"] = user
+    return user
 
 
 def remember_owner(case_id: str, owner_id):
@@ -36,7 +42,10 @@ async def _owner(case_id: str):
 async def case_access_guard(request: Request, call_next):
     path = request.scope["path"]
     if path == "/api/cases" or path.startswith("/api/cases/"):
-        user = await run_in_threadpool(current_user, request)
+        try:
+            user = await run_in_threadpool(current_user, request)
+        except AuthUnavailable as error:
+            return JSONResponse({"detail": str(error)}, status_code=503)
         if not user:
             return JSONResponse({"detail": "로그인이 필요합니다"}, status_code=401)
         if not user.get("nickname"):

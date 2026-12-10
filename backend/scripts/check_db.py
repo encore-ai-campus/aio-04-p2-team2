@@ -25,6 +25,9 @@ from app.db.db_url import ENV_KEY, is_postgres_url, normalize  # noqa: E402
 OLD_KEY = "SUPABASE_SECRET_KEY"
 ADD_CONTENT_SQL = ("  alter table accident.case_files add column if not exists content bytea;\n"
                    "  alter table accident.case_files alter column storage_path drop not null;")
+ADD_LAST_SEEN_SQL = "  alter table accident.auth_sessions add column if not exists last_seen_at timestamptz;"
+# Columns added after the first schema: (table, column)
+NEWER_COLUMNS = (("case_files", "content"), ("auth_sessions", "last_seen_at"))
 
 
 def check(url):
@@ -39,14 +42,15 @@ def check(url):
                 connection.execute("select 1").fetchone()
                 times.append((time.perf_counter() - start) * 1000)
             has_schema = connection.execute("select to_regclass('accident.created_cases') is not null").fetchone()[0]
-            has_content = connection.execute("""select exists(select 1 from information_schema.columns
-                where table_schema = 'accident' and table_name = 'case_files' and column_name = 'content')""").fetchone()[0]
+            found = {tuple(row) for row in connection.execute("""select table_name::text, column_name::text
+                from information_schema.columns where table_schema = 'accident'""")}
+            missing = {column for column in NEWER_COLUMNS if column not in found}
     except psycopg.Error as error:
         message = (str(error).strip().splitlines() or [type(error).__name__])[0][:200]
         if len(password) >= 4:  # shorter strings would also mask unrelated text
             message = message.replace(password, "***").replace(quote(password, safe=""), "***")
         raise ValueError(f"연결 실패: {message}") from None
-    return statistics.median(times), has_schema, has_content
+    return statistics.median(times), has_schema, missing
 
 
 def save(env_file, url):
@@ -117,7 +121,7 @@ def main(argv=None):
     while True:
         try:
             url = normalize(url)
-            ms, has_schema, has_content = check(url)
+            ms, has_schema, missing = check(url)
             break
         except ValueError as error:
             print(f"[저장소] Supabase DB {error}")
@@ -136,7 +140,11 @@ def main(argv=None):
     if not has_schema:
         print("[저장소] accident 스키마가 없습니다. supabase/accident_schema.sql을 SQL Editor에서 실행해 주세요.")
         return 1
-    if not has_content:
+    if ("auth_sessions", "last_seen_at") in missing:
+        print("[저장소] 로그인 세션의 마지막 사용 시각 칸이 없어 로그인할 수 없습니다. SQL Editor에서 한 번 실행해 주세요:")
+        print(ADD_LAST_SEEN_SQL)
+        return 1
+    if ("case_files", "content") in missing:
         print("[저장소] 주의: 원본 파일 칸이 없어 파일 업로드와 다운로드가 실패합니다. SQL Editor에서 한 번 실행해 주세요:")
         print(ADD_CONTENT_SQL)
     return 0
