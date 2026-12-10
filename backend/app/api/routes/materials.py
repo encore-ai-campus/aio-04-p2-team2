@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from ...db.store import (read_case_file, add_case_file, replace_case_file, update_case_file_title,
                      delete_case_file, get_case_file, get_case_input, get_created_case,
                      list_case_files, save_case_estimate)
+from ...services import llm
 from ...services.created_case import case_view
 from ...services.estimate_analysis import extract_draft, validate_review
 from ...data.types_data import EVIDENCE
@@ -104,6 +105,22 @@ def created_estimate_review(case_id: str, file_id: str, body: dict):
         raise HTTPException(400, str(error)) from error
     save_case_estimate(case_id, file_id, {**reviewed, "extraction_note": "원본 대조 후 사용자 확인"}, True)
     return case_view(get_created_case(case_id))["calc"]
+
+
+@router.post("/api/cases/{case_id}/estimates/{file_id}/ai-read")
+def created_estimate_ai_read(case_id: str, file_id: str):
+    """초안만 돌려주고 저장하지 않는다. 사용자가 확인 저장해야 계산에 반영된다."""
+    file = get_case_file(case_id, file_id)
+    if not file or file["evidence_code"] != "E16":
+        raise HTTPException(404, "수리 견적서 파일이 없습니다")
+    if file["mime"] not in {"application/pdf", "image/png", "image/jpeg"}:
+        raise HTTPException(400, "AI 읽기는 사진과 PDF만 지원합니다")
+    try:
+        return llm.read_estimate(read_case_file(case_id, file_id), file["mime"])
+    except llm.LlmNotConfigured as error:
+        raise HTTPException(503, "AI 키가 설정되지 않아 읽을 수 없습니다. 직접 입력해 주세요.") from error
+    except llm.LlmError as error:
+        raise HTTPException(502, f"{error}. 잠시 후 다시 시도하거나 직접 입력해 주세요.") from error
 
 
 class FileTitleReq(BaseModel):

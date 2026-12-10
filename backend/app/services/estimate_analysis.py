@@ -19,10 +19,10 @@ def extract_draft(name: str, content: bytes):
             text = ""
         source = "PDF"
     else:
-        draft["extraction_note"] = "이미지 자동 문자 추출은 지원하지 않습니다. 원본을 보며 아래 값을 직접 확인해 주세요."
+        draft["extraction_note"] = "사진은 자동으로 읽지 않습니다. 'AI로 읽기'를 누르거나 원본을 보며 직접 입력해 주세요."
         return draft
     if not text.strip():
-        draft["extraction_note"] = f"{source}에서 문자를 읽지 못했습니다. 스캔본이면 원본을 보며 직접 입력해 주세요."
+        draft["extraction_note"] = f"{source}에서 문자를 읽지 못했습니다. 스캔본이면 'AI로 읽기'를 누르거나 직접 입력해 주세요."
         return draft
     date_match = re.search(r"\b(20\d{2})[-./](\d{1,2})[-./](\d{1,2})\b", text)
     if date_match:
