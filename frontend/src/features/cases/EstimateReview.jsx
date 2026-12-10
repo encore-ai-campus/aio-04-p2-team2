@@ -30,7 +30,7 @@ function Original({ file, url }) {
   </div>
 }
 
-function ReviewForm({ file, review, caseId, onChanged }) {
+function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   const [date, setDate] = useState(review?.estimate_date || '')
   const [total, setTotal] = useState(review?.document_total ?? '')
   const [items, setItems] = useState(review?.items || [])
@@ -44,6 +44,10 @@ function ReviewForm({ file, review, caseId, onChanged }) {
     setItems(review?.items || [])
     setAiFilled(false)
   }, [review?.updated_at, file.sha256])
+  // 입력칸 값(글자)과 저장된 값(숫자)을 같은 모양으로 맞춰 비교한다
+  const shape = (d, t, rows) => JSON.stringify([d, String(t), rows.map(row => [row.name, String(row.amount)])])
+  const dirty = shape(date, total, items) !== shape(review?.estimate_date || '', review?.document_total ?? '', review?.items || [])
+  useEffect(() => { onDirty(file.id, dirty); return () => onDirty(file.id, false) }, [dirty])
   const readable = /\.(pdf|png|jpe?g)$/i.test(file.name)
   const readByAi = async () => {
     if (!window.confirm('견적서 원본이 OpenAI로 전송됩니다. 원본에 있는 이름·차량번호·전화번호도 함께 전송됩니다.\n읽은 값으로 아래 입력칸이 바뀝니다. 계속할까요?')) return
@@ -109,8 +113,10 @@ function ReviewForm({ file, review, caseId, onChanged }) {
   </div>
 }
 
-export default function EstimateReview({ files, reviews, caseId, onChanged, focusKey = 0 }) {
+export default function EstimateReview({ files, reviews, caseId, onChanged, focusKey = 0, onDirtyChange }) {
   const ref = useRef(null)
+  const dirtyIds = useRef(new Set())  // 견적서가 여러 건이면 하나라도 안 저장했는지 모은다
+  const onDirty = (id, value) => { dirtyIds.current[value ? 'add' : 'delete'](id); onDirtyChange?.(dirtyIds.current.size > 0) }
   const [flash, setFlash] = useState(false)
   useEffect(() => { // 견적서를 올리거나 교체한 직후 확인 입력칸으로 이동해 잠깐 강조한다
     if (!focusKey) return undefined
@@ -120,6 +126,6 @@ export default function EstimateReview({ files, reviews, caseId, onChanged, focu
     return () => clearTimeout(timer)
   }, [focusKey])
   return <section ref={ref} className="card" style={flash ? { outline: '3px solid #f5a623', transition: 'outline-color .4s' } : undefined}><h2>견적서 확인</h2><p className="sub">위의 ‘수리견적서·수리내역서·영수증’에 파일을 올린 뒤 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
-    {files.length ? files.map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} />) : <p>수리 견적서 파일을 올리면 확인 입력이 열립니다.</p>}
+    {files.length ? files.map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} onDirty={onDirty} />) : <p>수리 견적서 파일을 올리면 확인 입력이 열립니다.</p>}
   </section>
 }

@@ -49,19 +49,22 @@ function MaterialRow({ row, caseId, onChanged, readOnly, fileBase, confirmedFile
   </div>
 }
 
-export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, onChanged, onEditType, readOnly = false, fileBase = `/api/cases/${caseId}/files` }) {
+export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, onChanged, onEditType, readOnly = false, fileBase = `/api/cases/${caseId}/files`, onDirtyChange }) {
   const [facts, setFacts] = useState({})
   const [focusKey, setFocusKey] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => { setFacts(Object.fromEntries(analysis.facts.map(f => [f.key, f.value]))) }, [analysis])
   const dirty = analysis.facts.some(f => f.relevant && (facts[f.key] ?? f.value) !== f.value)
-  useEffect(() => { // 저장하지 않은 확인 사실이 있으면 탭을 닫거나 새로고침할 때 경고한다
-    if (!dirty) return undefined
+  const [estimateDirty, setEstimateDirty] = useState(false)
+  const unsaved = dirty || estimateDirty  // 확인 사실이나 견적서 입력값을 아직 저장하지 않았다
+  useEffect(() => { onDirtyChange?.(unsaved); return () => onDirtyChange?.(false) }, [unsaved])  // 앱 안에서 화면을 옮길 때 묻는 데 쓴다
+  useEffect(() => { // 저장하지 않은 값이 있으면 탭을 닫거나 새로고침할 때 경고한다
+    if (!unsaved) return undefined
     const warn = e => { e.preventDefault(); e.returnValue = '' }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  }, [unsaved])
   const save = async () => {
     setBusy(true); setError('')
     try {
@@ -86,7 +89,7 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
       {shownCandidates.length ? shownCandidates.map(c => <article className="chart-candidate" key={c.chart_no}><div className="row"><strong>{c.chart_no} · {c.name}</strong><span className="badge">{c.status}</span></div><ul>{c.conditions.map(item => <li key={item.label}>{item.label}: <strong>{item.status}</strong></li>)}</ul><a href={c.source_url} target="_blank" rel="noreferrer">공식 도표 확인</a></article>) : <p>{analysis.selected_chart_no === 'other' ? '공식 색인에 해당하는 도표가 없어 담당자 검토가 필요합니다.' : '현재 입력 내용과 선택 유형의 조건을 다시 확인해 주세요.'}</p>}</section>
     {analysis.selected_chart && <><section className="card"><h2>추천 자료</h2><p className="sub">선택한 유형의 사실을 확인하기 위한 추천입니다. 공식 필수 제출 목록은 아닙니다. TXT·PDF·PNG·JPG는 10MB, MP4·MOV 영상은 100MB까지 저장됩니다.</p>
       {analysis.recommendations.length ? <div className="material-list">{analysis.recommendations.map(row => <MaterialRow key={row.id} row={row} caseId={caseId} onChanged={onChanged} readOnly={readOnly} fileBase={fileBase} confirmedFileIds={estimateReviews.filter(r => r.confirmed_at).map(r => r.file_id)} onEstimateSaved={() => setFocusKey(k => k + 1)} />)}</div> : <p>이 유형에 연결된 추천 자료가 없습니다.</p>}</section>
-      {!readOnly && <EstimateReview files={analysis.recommendations.find(row => row.evidence_code === 'E16')?.files || []} reviews={estimateReviews} caseId={caseId} onChanged={onChanged} focusKey={focusKey} />}
+      {!readOnly && <EstimateReview files={analysis.recommendations.find(row => row.evidence_code === 'E16')?.files || []} reviews={estimateReviews} caseId={caseId} onChanged={onChanged} focusKey={focusKey} onDirtyChange={setEstimateDirty} />}
       <ExtraMaterial files={analysis.extra_files || []} unrecommendedFiles={analysis.unrecommended_files || []} caseId={caseId} fileBase={fileBase} onChanged={onChanged} readOnly={readOnly} /></>}
   </div>
 }
