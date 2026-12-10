@@ -24,6 +24,7 @@ const Compass = ({ c, HEAD }) => (
     <text x="578" y="354" fontSize="11" fill="#C9DBF5" textAnchor="end">90°</text>
     <text x="422" y="354" fontSize="11" fill="#C9DBF5">270°</text>
     <text x="500" y="445" textAnchor="middle" fontSize="14" fontWeight="700" fill="#fff">사고(충돌)</text>
+    {!HEAD.length && <text x="500" y="418" textAnchor="middle" fontSize="12" fontWeight="700" fill="#FDE68A">차량 진행 방위 미확인</text>}
     {HEAD.map(h => <g key={h.n}>
       <line x1={h.x} y1={h.y} x2={h.x} y2={h.y - 52} stroke="#C9DBF5" strokeWidth="1.2" strokeDasharray="2 3" />
       <g transform={`translate(${h.x} ${h.y}) rotate(${h.a})`}>
