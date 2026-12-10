@@ -88,7 +88,7 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
       setForm(current => {
         const next = { ...current }
         for (const [key, value] of Object.entries(input)) {
-          if (!current[key]?.trim()) next[key] = value
+          next[key] = value
         }
         return next
       })
