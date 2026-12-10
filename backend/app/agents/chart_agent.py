@@ -31,10 +31,33 @@ SYSTEM = (
     'JSON: {"result":"있음","candidates":[{"chart":"차43-2","quote":"","differs":""}],"reason_kind":"","quote":""}'
 )
 
-# 좁히기에 쓰는 낱말. 사고 경위와 도표 제목·분류·역할에 함께 있으면 점수를 준다.
-KEYWORDS = ["신호", "녹색", "황색", "적색", "좌회전", "우회전", "직진", "유턴", "추돌", "진로변경", "진로 변경", "차로",
-            "교차로", "중앙선", "고속도로", "주차", "출차", "후진", "정차", "주정차", "문", "낙하", "회전교차로",
-            "일시정지", "양보", "합류", "비보호", "횡단", "역주행", "끼어들", "선행", "후행", "동시", "도로 외"]
+# 좁히기에 쓰는 낱말 묶음: (사고 경위에서 찾을 말, 도표 제목·분류·역할에서 찾을 말, 점수).
+# 진술서는 "차선을 바꾸다", 기준표는 "진로변경"처럼 같은 일을 다른 말로 쓰므로 묶어서 맞춘다.
+CONCEPTS = [
+    (r"차선을?\s*바꾸|차로를?\s*바꾸|진로\s*변경|끼어들|(?:차로|차선)로\s*들어", r"진로\s*변경|차로\s*변경|끼어들", 3),
+    (r"추돌|뒤를\s*들이받|뒤에서\s*(?:들이받|부딪)", r"추돌", 3),
+    (r"유턴", r"유턴", 3),
+    (r"좌회전", r"좌회전", 2),
+    (r"우회전", r"우회전", 2),
+    (r"녹색|황색|적색|신호", r"녹색|황색|적색|신호", 2),
+    (r"중앙선", r"중앙선", 2),
+    (r"주차장|주차|출차", r"주차|출차", 2),
+    (r"문을?\s*열", r"문\s*열림", 3),
+    (r"회전\s*교차로", r"회전", 3),
+    (r"고속도로|자동차\s*전용", r"고속도로", 2),
+    (r"갓길", r"갓길", 1),
+    (r"낙하|떨어진|떨어져", r"낙하", 3),
+    (r"합류|차로가?\s*줄", r"합류|차로\s*감소", 3),
+    (r"앞지르|추월", r"앞지르기|추월", 3),
+    (r"일시\s*정지", r"일시정지", 2),
+    (r"비보호", r"비보호", 2),
+    (r"긴급|구급차|소방차|순찰차", r"긴급", 3),
+    (r"횡단보도", r"횡단보도", 2),
+    (r"직진", r"직진", 1),
+    (r"정차|멈추|멈춰|정지", r"정차|정지", 1),
+    (r"선두|앞차|앞에\s*있던", r"선행|앞차", 1),
+    (r"뒤따르|뒤차|뒤에서", r"후행|뒤차", 1),
+]
 BIKE = re.compile(r"자전거|킥보드|개인형\s*이동장치|전동\s*휠|PM\b")
 
 
@@ -59,15 +82,15 @@ def current_no(app_chart_no):
 
 
 def narrow(statement, selected=""):
-    """기준표 전체 표에서 사고 경위와 낱말이 많이 겹치는 도표를 30건 이내로 고른다(프로그램)."""
+    """기준표 전체 표에서 사고 경위와 낱말 묶음이 많이 겹치는 도표를 30건 이내로 고른다(프로그램, AI 아님)."""
     rows = list(book_rows().values())
     kind = "자전거" if BIKE.search(statement) else "자동차"
     pool = [r for r in rows if r["kind"] == kind and r["a"] is not None]
-    words = [w for w in KEYWORDS if w in statement]
+    found = [(re.compile(chart_words), weight) for said, chart_words, weight in CONCEPTS if re.search(said, statement)]
 
     def score(row):
         text = " ".join((row["title"], row["group"], row["a_role"], row["b_role"], row.get("variant", "")))
-        return sum(w in text for w in words)
+        return sum(weight for pattern, weight in found if pattern.search(text))
 
     ranked = sorted(pool, key=lambda r: -score(r))  # sorted는 같은 점수끼리 책 순서를 지킨다
     picked = [r for r in ranked if score(r) > 0][:MAX_LIST] or ranked[:MAX_LIST]

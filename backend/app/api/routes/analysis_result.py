@@ -10,9 +10,10 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from ...agents import causemap_agent, ratio_agent, scene_agent, timeband_agent
+from . import chart_candidate
 from ...db.store import case_snapshot, get_created_case, read_case_file, shared_case
 from ...services import analysis_memory as memory
-from ...services import estimate_check, ratio_table, scene_layout
+from ...services import estimate_check, fake_ai, ratio_table, scene_layout
 from ...services.analysis_view import build_analysis
 
 router = APIRouter()
@@ -78,7 +79,7 @@ def timeband_confirm(case_id: str, event_id: str):
     return _timeband_view(case_id, record, snapshot)
 
 
-# ---------- [근인맵] A3 근인 후보 에이전트 ----------
+# ---------- [사고 경위 맵] A3 근인 후보 에이전트 ----------
 
 def _causemap_view(case_id, record, snapshot):
     draft = memory.get_draft(case_id, CAUSEMAP)
@@ -147,7 +148,17 @@ def _fingerprint(record, snapshot):
 
 
 def _base(case_id, snapshot):
-    return ratio_table.base_ratio(snapshot["input"].get("selected_chart_no", ""), memory.get_draft(case_id, RATIO_SIDE) or "")
+    """기준표 기본 비율. 도표는 [도표 후보]에서 사람이 확인한 도표를 먼저 쓰고, 없으면 [자료 추천]에서 고른 도표를 쓴다.
+    도표 후보 답이 "기준표 해당 없음"이고 사람이 도표를 확인하지 않았으면 숫자를 내지 않는다."""
+    side = memory.get_draft(case_id, RATIO_SIDE) or ""
+    pick = chart_candidate.picked_chart(case_id)
+    if pick:
+        return ratio_table.base_ratio(pick, side)
+    if chart_candidate.says_none(case_id):
+        return {"status": "기준표 해당 없음", "chart_no": "",
+                "message": "[도표 후보]가 '기준표 해당 없음'이라 비율 숫자를 보여 주지 않습니다. 담당자가 검토해 주세요. "
+                           "[자료 추천]에서 고른 도표가 맞다면 [도표 후보]에서 그 도표로 확인해 주세요."}
+    return ratio_table.base_ratio(snapshot["input"].get("selected_chart_no", ""), side)
 
 
 def _with_side(a, side):
@@ -181,8 +192,10 @@ def _ratio(case_id, record, snapshot):
 
 
 def _make_ratio(case_id, record, snapshot):
-    """A4를 돌려 초안을 저장한다. 도표나 사고 경위가 없으면 ValueError."""
+    """A4를 돌려 초안을 저장한다. 도표나 사고 경위가 없거나 도표 후보가 "기준표 해당 없음"이면 ValueError."""
     base = _base(case_id, snapshot)
+    if base["status"] == "기준표 해당 없음":
+        raise ValueError("[도표 후보]가 '기준표 해당 없음'이라 AI 추정 숫자를 만들지 않았습니다.")
     result = ratio_agent.run(base, snapshot["input"].get("statement", ""))
     result["fingerprint"], result["chart_no"] = _fingerprint(record, snapshot), base["chart_no"]
     memory.save_draft(case_id, RATIO_AI, result)
@@ -236,7 +249,7 @@ def ratio_confirm(case_id: str, adjustment_id: str):
     return _ratio(case_id, record, snapshot)
 
 
-# ---------- [근인맵] 가운데 원반의 사고 그림 ----------
+# ---------- [사고 경위 맵] 가운데 원반의 사고 그림 ----------
 
 SCENE = "scene"
 
@@ -275,14 +288,16 @@ def scene_draft(case_id: str):
 
 # ---------- [AI 초안 만들기] 한 번에 실행 (오케스트레이터) ----------
 
-STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("근인맵", CAUSEMAP, _make_causemap, _causemap_view),
-         ("사고 그림", SCENE, _make_scene, _scene_step_view), ("과실비율 추정", RATIO_AI, _make_ratio, _ratio_step_view)]
+STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("사고 경위 맵", CAUSEMAP, _make_causemap, _causemap_view),
+         ("사고 그림", SCENE, _make_scene, _scene_step_view),
+         ("도표 후보", chart_candidate.CHART, chart_candidate.make_chart, chart_candidate.step_view),
+         ("과실비율 추정", RATIO_AI, _make_ratio, _ratio_step_view)]
 METHOD_TEXT = {"AI": "AI 초안", "규칙 기반": "규칙 기반"}
 
 
 @router.post("/api/cases/{case_id}/analysis/draft-all")
 def draft_all(case_id: str):
-    """하부 버튼 순서대로 A1(타임밴드) → A3(근인맵) → 사고 그림 → A4(과실비율 추정)를 차례로 돌린다.
+    """하부 버튼 순서대로 A1(타임밴드) → A3(사고 경위 맵) → 사고 그림 → 도표 후보 → A4(과실비율 추정)를 차례로 돌린다.
     한쪽이 실패해도 다른 쪽은 계속한다. 결과는 순서가 아니라 이름(key)으로 짝짓는다. [계산표]는 AI가 없어 돌리지 않는다."""
     record, snapshot = _case(case_id)
     steps = []
@@ -301,5 +316,11 @@ def draft_all(case_id: str):
                           "message": "AI 키가 없어 AI 추정 숫자를 만들지 않았습니다. 기준표 기본 비율만 보여 줍니다."})
             continue
         steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
-                      "message": f"{METHOD_TEXT[result['method']]} {result['total']}건 · 모두 미확정"})
-    return {"steps": steps}
+                      "message": result.get("message") or f"{METHOD_TEXT[result['method']]} {result['total']}건 · 모두 미확정"})
+    return {"steps": steps, "fake_ai": fake_ai.on()}
+
+
+@router.get("/api/analysis/mode")
+def analysis_mode():
+    """화면 맨 위에 가짜 AI 모드 표시를 띄우려고 쓴다. 사건 자료는 돌려주지 않는다."""
+    return {"fake_ai": fake_ai.on()}

@@ -122,6 +122,55 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(guest.post(f"{base}/draft").status_code, 401)
         self.assertEqual(client.delete(f"{base}/pick").json()["pick"], "")
 
+    def _case(self, client, statement, app_chart=""):
+        case_id = client.post("/api/cases", json={"title": "연결", "accident_date": "2026-12-05"}).json()["id"]
+        client.put(f"/api/cases/{case_id}/input", json={"statement": statement})
+        if app_chart:
+            client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": app_chart})
+        return case_id
+
+    def test_picked_chart_drives_ratio(self):
+        analysis_memory.clear()
+        client = TestClient(app)
+        client.put("/api/session", json={"account_id": "dev1"})
+        case_id = self._case(client, LANE, "253")
+        ratio = f"/api/cases/{case_id}/analysis/ratio"
+        self.assertEqual(client.get(ratio).json()["current_no"], "차41-1")  # 확인 전: [자료 추천] 선택
+        with _fake({"result": "있음", "candidates": [{"chart": "차43-2", "quote": "뒤에서 오던 차가 제 앞으로 진로변경하다가 부딪쳤습니다."}]}):
+            client.post(f"/api/cases/{case_id}/analysis/chart/draft")
+        client.put(f"/api/cases/{case_id}/analysis/chart/pick/차43-2")
+        view = client.get(ratio).json()
+        self.assertEqual((view["current_no"], view["a"], view["b"]), ("차43-2", 30, 70))  # 확인 뒤: 확인한 도표
+        client.put(f"/api/cases/{case_id}/analysis/chart/pick/차41-1")  # [자료 추천] 도표로도 확인할 수 있다
+        self.assertEqual(client.get(ratio).json()["current_no"], "차41-1")
+
+    def test_none_hides_numbers_and_skips_ai_ratio(self):
+        analysis_memory.clear()
+        client = TestClient(app)
+        client.put("/api/session", json={"account_id": "dev1"})
+        case_id = self._case(client, DEER, "253")
+        with _fake({"result": "없음", "reason_kind": "동물 충돌", "quote": "갑자기 뛰어든 고라니와 부딪쳤습니다."}):
+            client.post(f"/api/cases/{case_id}/analysis/chart/draft")
+            self.assertEqual(client.post(f"/api/cases/{case_id}/analysis/ratio/draft").status_code, 409)
+        view = client.get(f"/api/cases/{case_id}/analysis/ratio").json()
+        self.assertEqual(view["status"], "기준표 해당 없음")
+        self.assertNotIn("a", view)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/analysis/chart/pick/차41-1").json()["pick"], "차41-1")  # 사람이 [자료 추천] 도표로 확인
+        self.assertEqual(client.get(f"/api/cases/{case_id}/analysis/ratio").json()["status"], "기본 비율")
+
+    def test_draft_all_has_chart_step_before_ratio(self):
+        analysis_memory.clear()
+        client = TestClient(app)
+        client.put("/api/session", json={"account_id": "dev1"})
+        case_id = self._case(client, DEER, "253")
+        with _fake({"result": "없음", "reason_kind": "동물 충돌", "quote": "갑자기 뛰어든 고라니와 부딪쳤습니다."}):
+            steps = client.post(f"/api/cases/{case_id}/analysis/draft-all").json()["steps"]
+        names = [step["name"] for step in steps]
+        self.assertLess(names.index("도표 후보"), names.index("과실비율 추정"))
+        by = {step["name"]: step for step in steps}
+        self.assertIn("기준표 해당 없음", by["도표 후보"]["message"])
+        self.assertEqual(by["과실비율 추정"]["status"], "건너뜀")
+
 
 if __name__ == "__main__":
     unittest.main()

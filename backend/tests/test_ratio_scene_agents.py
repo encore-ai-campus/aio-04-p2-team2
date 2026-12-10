@@ -82,11 +82,11 @@ class SceneTest(unittest.TestCase):
         self.assertEqual((scene["rotation"], scene["north_known"]), (90, True))
         a = scene["vehicles"][0]
         self.assertEqual((a["label"], a["face"]), ("갑(A)", 90))
-        self.assertEqual(scene["vehicles"][1]["face"], 270)  # 을은 맞은편(서쪽으로 진행)
+        self.assertEqual(scene["vehicles"][1]["face"], 180)  # 을은 왼쪽 옆 도로에서 진입(도표 구도에서 동쪽 -> 돌린 뒤 남쪽)
 
     def test_heading_of_b_also_rotates(self):
-        draft = {"vehicles": [{"party": "갑", "heading": "남", "move": "좌회전", "quote": "q", "doc": "d"}]}
-        scene = scene_layout.compose("차3-6", "B", draft)  # 갑 = B(도표에서 남쪽으로 진행하는 차)
+        draft = {"vehicles": [{"party": "갑", "heading": "동", "move": "좌회전", "quote": "q", "doc": "d"}]}
+        scene = scene_layout.compose("차3-6", "B", draft)  # 갑 = B(도표에서 옆 도로로 동쪽으로 들어오는 차)
         self.assertEqual(scene["rotation"], 0)
         self.assertTrue(scene["north_known"])
 

@@ -33,6 +33,22 @@ def picked_chart(case_id):
     return memory.get_draft(case_id, PICK) or ""
 
 
+def says_none(case_id):
+    """도표 후보 답이 "없음"(기준표 해당 없음)인가."""
+    draft = memory.get_draft(case_id, CHART)
+    return bool(draft) and draft["result"] == "없음"
+
+
+def step_view(case_id, record, snapshot):
+    """[AI 초안 만들기] 한 줄 요약."""
+    draft = memory.get_draft(case_id, CHART)
+    text = {"있음": f"도표 후보 {len(draft['candidates'])}건 · 미확정", "준용": f"준용 후보 {len(draft['candidates'])}건 · 확인 필요",
+            "없음": "기준표 해당 없음 · 담당자 검토", "확인 필요": "검사에서 모두 걸러짐 · 확인 필요",
+            "도표 미선택": "도표 후보 없음 · [자료 추천]에서 사고 유형을 골라 주세요"}[draft["result"]]
+    prefix = "AI 초안" if draft["method"] == "AI" else "규칙 기반"
+    return {"method": draft["method"], "total": len(draft["candidates"]), "message": f"{prefix} · {text}"}
+
+
 def chart_view(case_id, record, snapshot):
     draft = memory.get_draft(case_id, CHART)
     selected = chart_agent.current_no(snapshot["input"].get("selected_chart_no", ""))
@@ -81,10 +97,12 @@ def chart_draft(case_id: str):
 
 @router.put("/api/cases/{case_id}/analysis/chart/pick/{chart}")
 def chart_pick(case_id: str, chart: str):
-    """사람이 후보 가운데 도표 하나를 확인한다. 초안 후보에 있는 번호만 받는다."""
+    """사람이 도표 하나를 확인한다. 초안 후보에 있는 번호나 [자료 추천]에서 고른 도표만 받는다."""
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, CHART)
-    if not draft or chart not in [c["chart"] for c in draft["candidates"]] or chart not in book_rows():
+    selected = chart_agent.current_no(snapshot["input"].get("selected_chart_no", ""))
+    allowed = ([c["chart"] for c in draft["candidates"]] if draft else []) + ([selected] if selected else [])
+    if chart not in allowed or chart not in book_rows():
         raise HTTPException(404, "도표 후보에 이 번호가 없습니다. 후보를 다시 만들어 주세요.")
     memory.save_draft(case_id, PICK, chart)
     return chart_view(case_id, record, snapshot)

@@ -11,6 +11,7 @@ import os
 import httpx
 
 from .llm import MODEL, OPENAI_BASE, LlmError, LlmNotConfigured
+from . import fake_ai
 
 __all__ = ["ask_json", "LlmError", "LlmNotConfigured", "COMMON_RULES"]
 
@@ -30,6 +31,8 @@ def ask_json(system, user, timeout=60, rules=COMMON_RULES):
 
     키가 없으면 LlmNotConfigured, 연결·상태 코드·JSON 형식 문제는 LlmError.
     """
+    if fake_ai.on():  # 시험 서버의 가짜 AI 모드: 미리 써 둔 답을 돌려준다. 키를 쓰지 않는다.
+        return fake_ai.answer(system, user)
     key = os.getenv("LLM_API_KEY")
     if not key:
         raise LlmNotConfigured("LLM_API_KEY가 없습니다.")

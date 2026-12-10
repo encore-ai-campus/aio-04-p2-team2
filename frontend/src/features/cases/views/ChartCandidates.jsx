@@ -3,10 +3,11 @@ import { useEffect, useState } from 'react'
 // [과실비율 추정] 맨 위 "도표 후보" 칸 (분석 담당 파일). 설계: 팀미팅용_new/DMA_도표후보에이전트_설계_2026-12-10.md
 // 도표 후보 에이전트가 세 가지 답(있음 / 준용 / 없음) 중 하나를 낸다. 숫자는 쓰지 않는다.
 // 사람이 [이 도표로 확인]을 눌러야 그 도표가 [과실비율 추정]의 기준표 숫자로 쓰인다. 공유 화면은 읽기만 한다.
+// 답이 "없음"이면 [과실비율 추정]은 숫자를 보여 주지 않는다. 사람이 [자료 추천] 도표로 확인하면 그 도표를 쓴다.
 const RESULT_BADGE = { '있음': ['도표 있음', 'conf'], '준용': ['준용 · 확인 필요', 'diff'], '없음': ['기준표 해당 없음 · 담당자 검토', 'diff'],
   '확인 필요': ['확인 필요', 'diff'], '도표 미선택': ['도표 미선택', ''] }
 
-export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseId}`, readOnly = false, onPicked = () => {} }) {
+export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseId}`, readOnly = false, onChange = () => {} }) {
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -26,7 +27,7 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
       const result = await response.json()
       if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다.')
       setData(result)
-      if (path.startsWith('/pick')) onPicked()
+      onChange()
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
@@ -39,7 +40,8 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
     {!readOnly && <p><button className="pick cmbtn" disabled={busy} onClick={() => send('/draft', 'POST')}>{busy ? '고르는 중…' : draft ? '도표 후보 다시 만들기' : '도표 후보 만들기'}</button></p>}
     {error && <p role="alert" className="warn">{error}</p>}
     <p className="sub">[자료 추천]에서 고른 도표: {data.selected || '없음'} · 확인한 도표: <span className="fixed">{data.pick || '없음'}</span>
-      {data.pick && !readOnly && <> <button className="pick cmbtn" disabled={busy} onClick={() => send('/pick', 'DELETE')}>확인 취소</button></>}</p>
+      {data.pick && !readOnly && <> <button className="pick cmbtn" disabled={busy} onClick={() => send('/pick', 'DELETE')}>확인 취소</button></>}
+      {data.selected && data.pick !== data.selected && !readOnly && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <> <button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>[자료 추천] 도표({data.selected})로 확인</button></>}</p>
     {draft && <>
       {draft.stale && <p className="warn" role="status">후보를 만든 뒤 사고 경위나 자료가 바뀌었습니다. [도표 후보 다시 만들기]를 눌러 주세요.</p>}
       <p className="sub">{draft.note} (살펴본 도표 {draft.narrowed}건 · {draft.kind}{draft.dropped > 0 ? ` · 검사에서 버린 답 ${draft.dropped}건` : ''})</p>
