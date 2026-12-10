@@ -4,8 +4,10 @@ import AnalysisResultTab from '../features/cases/views/AnalysisResultTab.jsx'
 import CaseInfoTab from '../features/cases/views/CaseInfoTab.jsx'
 import DashboardTab from '../features/cases/views/DashboardTab.jsx'
 import ShareTab from '../features/cases/views/ShareTab.jsx'
+import CaseHeader from '../features/cases/views/CaseHeader.jsx'
 import SharedBangTab from '../features/cases/views/SharedBangTab.jsx'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
+import CarLoader from '../components/CarLoader.jsx'
 
 export default function SharedCaseView({ token }) {
   const [view, setView] = useState(null)
@@ -22,13 +24,14 @@ export default function SharedCaseView({ token }) {
     }).catch(cause => setError(cause.message))
   }, [token])
   if (error) return <main><p role="alert" className="warn">{error}</p></main>
-  if (!view) return <main>공유 사건을 불러오는 중…</main>
+  if (!view) return <CarLoader label="공유 사건을 불러오는 중" />
   const item = view.case
   const fileBase = `/api/shared/${encodeURIComponent(token)}/files`
   const goTimeline = number => { setSelectedTimeline(number); setAnalysisSection('타임밴드') }
   return <>
     <div className="notice">공유받은 사건 · 읽기 전용입니다. 입력·업로드·교체·삭제·게시글 작성은 할 수 없습니다.</div>
-    <header className="workspace-header"><div><h1>{item.title}</h1><span className="sub">사고일 {item.accident_date} · 공유 열람</span></div><div className="workspace-actions"><button className="text-button" onClick={() => setTab('마방')}>사건 마방</button><span className="badge">읽기 전용</span></div></header>
+    <CaseHeader title={item.title} meta={`사고일 ${item.accident_date} · 공유 열람`} badge={<span className="badge">읽기 전용</span>}
+      bangOpen={tab === '마방'} onBang={() => setTab(tab === '마방' ? '대시보드' : '마방')} />
     <nav className="tabs" role="tablist" aria-label="공유 사건 탭">{CASE_TABS.map(name => <button key={name} className="tab" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
       {tab === '대시보드' && <DashboardTab item={item} view={view} readOnly />}

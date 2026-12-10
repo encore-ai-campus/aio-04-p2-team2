@@ -1,7 +1,7 @@
 # DMA 사고 자료 대시보드
 
 기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL(신규 사건·원본 파일 저장, 접속 URL로 직접 연결) / 선택적 외부 LLM API.
-Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글·카카오·네이버는 계정 설정에서 각각 선택적으로 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
+Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글·카카오·네이버는 상단의 [간편인증 관리]에서 각각 선택적으로 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
 
 ## Supabase Auth 설정
 
@@ -60,7 +60,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 | 카카오 | **Auth Providers → Kakao** | Kakao Developers 앱의 REST API 키·Client Secret; Supabase Callback URL을 카카오 Redirect URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)) |
 | 네이버 | **Auth Providers → Custom Providers → New Provider → Manual configuration** | OAuth2 제공자 식별자를 `custom:naver`로 지정하고 Naver Client ID·Secret, Authorization·Token·UserInfo URL을 입력. 화면의 Callback URL을 Naver 개발자 콘솔에 등록 ([Custom OAuth 문서](https://supabase.com/docs/guides/auth/custom-oauth-providers)) |
 
-설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google,kakao`처럼 쉼표로 적습니다. 네이버가 검증되면 `naver`를 추가합니다. 계정 설정에서 각 제공자를 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
+설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google,kakao`처럼 쉼표로 적습니다. 네이버가 검증되면 `naver`를 추가합니다. [간편인증 관리]에서 각 제공자를 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
 
 로그인·계정 연결 화면은 Supabase Auth의 실제 제공자 활성화 상태도 확인합니다. `.env`에 제공자 이름만 적고 Supabase의 제공자를 켜지 않았다면 버튼에 **Supabase에서 활성화 필요**가 표시됩니다. 서버는 이 상태를 1분 동안 저장해 두므로, Supabase 설정을 저장하고 1분쯤 뒤 앱 화면을 새로고침하면 버튼이 바뀝니다. 서버를 다시 켜면 바로 반영됩니다.
 
@@ -80,7 +80,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 
 `run.bat`을 실행해 `http://localhost:8000`에서 이메일 가입 → 메일의 **확인하고 로그인** → 닉네임 확정 순서로 확인합니다. 기존 계정은 이메일 재로그인 시 **Magic link or OTP** 템플릿의 메일을 받습니다. 간편로그인은 제공자를 실제 연결한 뒤 확인합니다. `.env`의 `SUPABASE_AUTH_URL`, `SUPABASE_ANON_KEY`, `AUTH_EMAIL_KEY` 또는 SQL이 빠졌으면 기능이 완료되지 않습니다.
 
-메일의 확인 버튼을 누르면 서버가 토큰을 확인하고 로그인 세션을 만든 뒤 앱으로 돌아옵니다. 이메일 인증 후 Supabase 사용자 ID를 사건 소유자 ID로 사용합니다. 최초 로그인 시 닉네임(한글·영문·숫자·`_` 및 글자 사이 공백, 2~20자)을 중복 확인하고 변경 불가에 동의한 뒤 확정합니다. 앞뒤 공백은 허용하지 않습니다. 간편로그인은 계정 설정에서 제공자별로 연결하며, 연결한 제공자만 앱 로그인에 쓸 수 있습니다. 해제 전에는 기본 이메일로 받은 확인 버튼을 다시 눌러 인증합니다. 모든 간편로그인을 해제해도 이메일 인증으로 로그인할 수 있습니다.
+메일의 확인 버튼을 누르면 확인 페이지가 토큰을 주소의 `#` 뒤(서버로 보내지 않는 부분)에 실어 앱으로 넘기고, 앱이 그 토큰으로 로그인 세션을 만듭니다. 링크 미리보기나 보안 검사 프로그램이 링크를 열어도 토큰은 쓰이지 않습니다. 인증 확인부터 사건 목록까지는 차 모양 로딩바 하나만 보입니다. 이메일 인증 후 Supabase 사용자 ID를 사건 소유자 ID로 사용합니다. 최초 로그인 시 닉네임(한글·영문·숫자·`_` 및 글자 사이 공백, 2~20자)을 중복 확인하고 변경 불가에 동의한 뒤 확정합니다. 앞뒤 공백은 허용하지 않습니다. 간편로그인은 [간편인증 관리]에서 제공자별로 연결하며, 연결한 제공자만 앱 로그인에 쓸 수 있습니다. 해제 전에는 기본 이메일로 받은 확인 버튼을 다시 눌러 인증합니다. 모든 간편로그인을 해제해도 이메일 인증으로 로그인할 수 있습니다.
 
 개발과 시험도 같은 이메일 로그인으로 합니다. 비밀번호 없는 개발용 계정은 없습니다.
 

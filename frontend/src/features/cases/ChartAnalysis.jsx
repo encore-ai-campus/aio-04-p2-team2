@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import ExtraMaterial, { FileRow } from './ExtraMaterial.jsx'
 import EstimateReview, { Help } from './EstimateReview.jsx'
 import { saveSelectedChart } from './CaseTypeSelection.jsx'
+import CarLoader from '../../components/CarLoader.jsx'
 
 // 조건 목록의 상태를 쉬운 말로 바꾼다
 const CONDITION_WORDS = { 부합: '맞음', 불일치: '다름', 미상: '확인 안 됨' }
@@ -67,7 +68,7 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
       {!readOnly && <button className="solid-button" onClick={save} disabled={busy || !dirty}>{busy ? '저장 중…' : '저장'}</button>}{error && <p role="alert" className="warn">{error}</p>}</section>
     </div>
     <section className="card"><h2>{analysis.selected_chart ? '예상 과실 비율 (참고용으로 확인하시길 바랍니다)' : '적용 가능 도표 후보'}</h2><p className="sub">조건이 불일치하거나 확인 안 됨이면 적용을 확정하지 않습니다. 공식 도표 원문과 예외를 확인해 주세요.</p>
-      {loading ? <div className="analysis-loading" role="status"><span className="spinner" aria-hidden="true" /><p>불러오는 중… {progress}%</p><progress max="100" value={progress} aria-label="불러오기 진행률" /></div>
+      {loading ? <CarLoader progress={progress} label="도표 후보를 불러오는 중" />
       : <>{analysis.selected_chart && !analysis.result_summary && <p className="sub">확인되는 정보가 없습니다. 공식 도표를 확인해 보실 수 있습니다.</p>}
         {analysis.result_summary && <div className="result-summary"><p><strong>기본 책임 비율</strong> · 내 차 {analysis.result_summary.base.A}% · 상대 차 {analysis.result_summary.base.B}%</p><p><strong>상황</strong> · 내 차 {analysis.result_summary.situation.A} · 상대 차 {analysis.result_summary.situation.B}</p><p><strong>최종 책임 비율</strong> · 내 차 {analysis.result_summary.final.A}% · 상대 차 {analysis.result_summary.final.B}%</p></div>}
       {shownCandidates.length ? shownCandidates.map(c => <article className="chart-candidate" key={c.chart_no}><div className="row"><strong>{c.chart_no} · {c.name}</strong><span className="badge">{shownStatus(c.status)}</span></div><ul>{c.conditions.map(item => <li key={item.label}>{item.label}: <strong>{CONDITION_WORDS[item.status] || item.status}</strong></li>)}</ul>{!analysis.selected_chart && <a href={c.source_url} target="_blank" rel="noreferrer">공식 도표 확인</a>}</article>) : <p>{analysis.selected_chart_no === 'other' ? '공식 색인에 해당하는 도표가 없어 담당자 검토가 필요합니다.' : '현재 입력 내용과 선택 유형의 조건을 다시 확인해 주세요.'}</p>}

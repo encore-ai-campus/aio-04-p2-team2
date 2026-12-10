@@ -464,8 +464,9 @@ class SupabaseAuthFlowTest(unittest.TestCase):
             self.assertEqual(client.post("/api/auth/email/start", json={"email": identity["email"]}).status_code, 200)
             page = client.get("/api/auth/email/confirm?token_hash=" + "a" * 64)
             self.assertEqual(page.status_code, 200)
-            self.assertIn("fetch('/api/auth/email/confirm'", page.text)
-            self.assertIn("dma-auth-links-updated", page.text)
+            # The page only hands the token to the app (URL fragment); the app makes the POST below.
+            self.assertIn("'/#email_confirm=' + encodeURIComponent(token_hash)", page.text)
+            self.assertNotIn("fetch(", page.text)
             self.assertEqual(verify_link.call_count, 0)
             self.assertIsNone(client.get("/api/session").json()["user"])
             verified = client.post("/api/auth/email/confirm", json={"token_hash": "a" * 64})

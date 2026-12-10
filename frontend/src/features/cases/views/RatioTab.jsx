@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import CompareNote, { AGAIN, NOT_YET, Judge, strike, RunButton } from './CompareNote.jsx'
+import CarLoader from '../../../components/CarLoader.jsx'
 
 // [과실비율 추정] 화면 (분석 담당 파일).
 // 기본 비율은 기준표 표(ratio_table.py)에서 프로그램이 옮긴다. AI 추정 숫자(A4)는 그 옆에 나란히 두어 대조한다(2026-12-10 대표님 결정).
@@ -30,7 +31,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
-  if (!data) return <section className="card"><h2>과실비율 추정</h2>{error ? <p role="alert" className="warn">{error}</p> : <p>불러오는 중…</p>}</section>
+  if (!data) return <section className="card"><h2>과실비율 추정</h2>{error ? <p role="alert" className="warn">{error}</p> : <CarLoader label="과실비율 추정을 불러오는 중" />}</section>
   const ai = data.ai_draft
   const base = data.our_side ? { gap: data.gap, eul: data.eul } : { a: data.a, b: data.b }
   const program = ai?.check && (data.our_side

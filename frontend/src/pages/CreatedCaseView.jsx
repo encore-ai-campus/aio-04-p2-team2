@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import Bang from '../components/Bang.jsx'
+import CarLoader from '../components/CarLoader.jsx'
 import ChartAnalysis from '../features/cases/ChartAnalysis.jsx'
 import CaseTypeSelection from '../features/cases/CaseTypeSelection.jsx'
 import AnalysisResultTab from '../features/cases/views/AnalysisResultTab.jsx'
+import CaseHeader from '../features/cases/views/CaseHeader.jsx'
 import CaseInfoTab from '../features/cases/views/CaseInfoTab.jsx'
 import CaseInputScreen from '../features/cases/views/CaseInputScreen.jsx'
 import DashboardTab from '../features/cases/views/DashboardTab.jsx'
@@ -110,14 +112,15 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
     } catch (cause) { setError(cause.message) }
   }
 
-  if (!view) return <main><p>{error || '불러오는 중…'}</p></main>
+  if (!view) return error ? <main><p role="alert" className="warn">{error}</p></main> : <CarLoader label="사건을 불러오는 중" />
   const savedCase = view.case
   const caseNumber = caseNumberForAccidentDate(savedCase, editing ? form.accident_date : savedCase.accident_date)
   const displayedAccidentDate = editing ? form.accident_date : savedCase.accident_date
   return <>
     <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 사건은 로그인한 계정에만 보입니다.</div>
-    <header className="workspace-header"><div><h1>{savedCase.title}</h1><span className="sub">{caseNumber && `${caseNumber} · `}사고일 {displayedAccidentDate} · 사용자 사건</span></div>
-      <div className="workspace-actions"><button className="text-button" onClick={() => changeTab('마방')}>사건 마방</button><button className="text-button" onClick={() => { if (closeInput()) onList() }}>사건 목록</button><button className="text-button" onClick={() => { if (closeInput()) onHome() }}>첫 화면</button></div></header>
+    <CaseHeader title={savedCase.title} meta={`${caseNumber ? `${caseNumber} · ` : ''}사고일 ${displayedAccidentDate} · 사용자 사건`}
+      onHome={() => { if (closeInput()) onHome() }} onList={() => { if (closeInput()) onList() }}
+      bangOpen={tab === '마방'} onBang={() => changeTab(tab === '마방' ? '대시보드' : '마방')} />
     <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => changeTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
       {error && <p role="alert" className="warn">{error}</p>}{message && <p role="status" className="fixed">{message}</p>}

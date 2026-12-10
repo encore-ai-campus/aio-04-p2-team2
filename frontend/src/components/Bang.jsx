@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CarLoader from './CarLoader.jsx'
 
 const api = (path, opt) => fetch(path, opt).then(async r => { const j = await r.json(); if (!r.ok) throw new Error(j.detail || '실패'); return j })
 
@@ -26,7 +27,7 @@ export default function Bang({ caseId }) {
       .then(r => { setPosts(r.posts); setText('') }).catch(e => setErr(e.message)).finally(() => setBusy(false))
   }
 
-  if (!meta) return <section className="card"><h2>마방</h2>{err ? <p className="warn">{err}</p> : <p>불러오는 중…</p>}</section>
+  if (!meta) return <section className="card"><h2>마방</h2>{err ? <p className="warn">{err}</p> : <CarLoader label="마방을 불러오는 중" />}</section>
   return (
     <section className="card">
       <h2>마방</h2>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileRow } from './ExtraMaterial.jsx'
+import CarLoader from '../../components/CarLoader.jsx'
 
 // 동그란 ? 버튼. 설명은 다시 누르거나, 바깥을 누르거나, Esc를 누르면 닫는다.
 export function Help({ label, children }) {
@@ -36,7 +37,7 @@ function Original({ file, url }) {
   const box = { width: '100%', border: '1px solid var(--line)', borderRadius: 8 }
   return <div style={{ flex: '1 1 340px', minWidth: 0 }}><div style={{ display: 'flex', gap: 12, marginBottom: 8 }}><strong>원본</strong><a href={url}>원본 받기</a></div>
     {failed ? <p role="alert" className="warn">원본을 불러오지 못했습니다. ‘원본 받기’로 열어 주세요.</p>
-      : src === null ? <p className="sub">원본을 불러오는 중…</p>
+      : src === null ? <CarLoader label="원본을 불러오는 중" />
         : /\.(png|jpe?g)$/i.test(file.name)
           ? <div style={{ ...box, maxHeight: '75vh', overflow: 'auto' }}><img src={src} alt={`${file.name} 원본`} style={{ display: 'block', width: '100%' }} /></div>
           : isText ? <pre aria-label={`${file.name} 원본`} tabIndex={0} style={{ ...box, margin: 0, padding: 12, maxHeight: '75vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#fff', color: '#111' }}>{src}</pre>

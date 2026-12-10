@@ -3,7 +3,39 @@ import CreatedCaseView from './pages/CreatedCaseView.jsx'
 import SharedCaseView from './pages/SharedCaseView.jsx'
 import { SessionBar } from './features/session/SessionBar.jsx'
 import { IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
+import CarLoader from './components/CarLoader.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
+
+// 메일의 [확인하고 로그인] 링크는 /api/auth/email/confirm 을 거쳐 토큰을 주소의 # 뒤(서버로 가지 않음)에 실어 온다.
+// 여기서 바로 주소에서 지우고, 로그인 → 사건 목록까지 차 로딩바 하나로 기다린다.
+const emailToken = new URLSearchParams(window.location.hash.slice(1)).get('email_confirm') || ''
+if (emailToken) window.history.replaceState(null, '', window.location.pathname)
+let emailConfirm = null
+function confirmEmailOnce() {
+  if (!emailToken) return Promise.resolve()
+  emailConfirm ||= fetch('/api/auth/email/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token_hash: emailToken }) })
+    .then(async response => {
+      if (!response.ok) throw new Error('verification failed')
+      const result = await response.json()
+      if (result.action === 'unlinked') {
+        try { localStorage.setItem('dma-auth-links-updated', String(Date.now())) } catch {}
+      }
+      // 결과는 예전처럼 주소의 auth_notice / auth_error 로 남겨, 로그인·간편인증 관리 화면이 안내를 띄운다.
+      window.history.replaceState(null, '', result.action === 'unlinked' ? '/?auth_notice=unlinked' : '/')
+    })
+    .catch(() => window.history.replaceState(null, '', '/?auth_error=email_link'))
+  return emailConfirm
+}
+const screenFromQuery = () => {
+  const query = new URLSearchParams(window.location.search)
+  return ['linked', 'unlinked', 'link_failed'].includes(query.get('auth_notice')) || query.get('auth_error') === 'email_link' ? 'account' : 'landing'
+}
+
+const Waiting = () => <div className="login-shell"><CarLoader /></div>
+function ErrorScreen({ message }) {
+  return <div className="login-shell"><main className="status-main"><div className="status-card" role="alert">
+    <strong className="warn">{message}</strong><button className="text-button" onClick={() => window.location.reload()}>다시 시도</button></div></main></div>
+}
 
 export default function App() {
   const token = window.location.hash.match(/^#\/share\/([A-Za-z0-9_-]+)$/)?.[1]
@@ -13,15 +45,12 @@ export default function App() {
 function PrivateApp() {
   const [user, setUser] = useState(undefined)
   const [list, setList] = useState(null)
-  const [screen, setScreen] = useState(() => {
-    const query = new URLSearchParams(window.location.search)
-    return ['linked', 'unlinked', 'link_failed'].includes(query.get('auth_notice')) || query.get('auth_error') === 'email_link' ? 'account' : 'landing'
-  })
+  const [screen, setScreen] = useState(screenFromQuery)
   const [caseId, setCaseId] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
     // 503: 로그인 확인 서버가 잠시 응답하지 않음(세션은 유지됨). 서버가 보낸 안내를 그대로 보여 준다.
-    fetch('/api/session').then(async r => {
+    confirmEmailOnce().then(() => { setScreen(screenFromQuery()); return fetch('/api/session') }).then(async r => {
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { setErr(j.detail || SERVER_ERROR); return }
       setUser(j.user)
@@ -41,12 +70,15 @@ function PrivateApp() {
     await fetch('/api/session', { method: 'DELETE' })
     setUser(null); setList(null); setCaseId(null); setScreen('landing')
   }
-  if (err) return <main><p className="warn">{err}</p></main>
-  if (user === undefined) return <main><p>불러오는 중…</p></main>
-  if (!user) return <LoginScreen onLoggedIn={setUser} />
-  if (!user.nickname) return <NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />
-  if (!list) return <main><p>불러오는 중…</p></main>
-  const withBar = content => <><SessionBar user={user} onLogout={switchAccount} onSettings={() => setScreen('account')} />{content}</>
+  // 상단 바는 어떤 화면이든 같은 높이로 먼저 그린다. 계정 정보는 닉네임까지 정한 로그인 뒤에만 오른쪽에 채운다.
+  // 메일 인증 확인 → 로그인 정보 → 사건 목록까지 같은 로딩바 하나가 이어진다(문구 없음).
+  const signedIn = Boolean(user?.nickname)
+  const withBar = content => <><SessionBar user={signedIn ? user : null} active={screen === 'account'} onLogout={switchAccount} onSettings={() => setScreen('account')} />{content}</>
+  if (err) return withBar(<ErrorScreen message={err} />)
+  if (user === undefined) return withBar(<Waiting />)
+  if (!user) return withBar(<LoginScreen onLoggedIn={setUser} />)
+  if (!user.nickname) return withBar(<NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />)
+  if (!list) return withBar(<Waiting />)
   const openCase = id => { setCaseId(id); setScreen('case') }
   const selected = list.find(c => c.id === caseId)
   if (screen === 'account') return withBar(<IdentitySettings user={user} onBack={() => setScreen('landing')} />)
@@ -62,7 +94,6 @@ function PrivateApp() {
 
 function Landing({ user, onCreate, onList }) {
   return <div className="landing-shell">
-    <div className="landing-top"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div>
     <main className="landing-main">
       <span className="landing-kicker">사건별 자료 정리</span>
       <h1>사고 자료를 한곳에서<br />차근차근 확인하세요.</h1>

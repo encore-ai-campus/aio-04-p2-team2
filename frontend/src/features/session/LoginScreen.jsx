@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CarLoader from '../../components/CarLoader.jsx'
 
 const PROVIDERS = [['google', 'Google'], ['kakao', '카카오'], ['naver', '네이버']]
 const providerStatus = reason => reason === 'supabase_disabled' ? 'Supabase에서 활성화 필요'
@@ -40,7 +41,7 @@ export function LoginScreen({ onLoggedIn }) {
       return
     }
     if (query.get('auth_error') === 'social_start') {
-      setError('간편로그인을 시작하지 못했습니다. 잠시 후 다시 시도하거나 계정 설정을 확인해 주세요.')
+      setError('간편로그인을 시작하지 못했습니다. 잠시 후 다시 시도하거나 이메일로 로그인한 뒤 [간편인증 관리]에서 연결 상태를 확인해 주세요.')
       window.history.replaceState(null, '', window.location.pathname)
       return
     }
@@ -77,7 +78,7 @@ export function LoginScreen({ onLoggedIn }) {
       setError(cause.message)
     } finally { setBusy(false) }
   }
-  return <div className="login-shell"><div className="landing-top"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div>
+  return <div className="login-shell">
     <main className="login-main"><div className="login-intro"><span className="landing-kicker">사고 이후, 필요한 정보를 한곳에</span>
       <h1>사건을 차근차근<br />정리해 보세요.</h1><p>사고 내용을 기록하고, 사고유형에 맞는 자료를 확인하세요.</p></div>
       <section className="login-card" aria-labelledby="login-title"><span className="landing-kicker">이메일 인증</span>
@@ -91,7 +92,7 @@ export function LoginScreen({ onLoggedIn }) {
             <button className="text-button" onClick={() => send()} disabled={busy || remaining > 0}>{busy ? '보내는 중…' : remaining ? `${remaining}초 후 다시 요청` : '메일 다시 보내기'}</button></div>}
         {config && !config.email_ready && <p className="login-hint">Supabase Auth 설정이 필요합니다.</p>}
         <div className="login-divider"><span>또는 연결한 계정으로 로그인</span></div>
-        <div className="login-providers">{PROVIDERS.map(([id, label]) => {
+        <div className="login-providers">{!config && !error ? <CarLoader label="간편로그인 상태를 불러오는 중" /> : PROVIDERS.map(([id, label]) => {
           const enabled = Boolean(config?.providers?.[id])
           return enabled ? <a key={id} className={`login-provider ${id}`}
             href={`/api/auth/social/${id}/start`}>
@@ -99,7 +100,7 @@ export function LoginScreen({ onLoggedIn }) {
             : <div key={id} className={`login-provider ${id} disabled`} aria-label={`${label} ${providerStatus(config?.provider_reasons?.[id])}`}>
               <span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{label} · {providerStatus(config?.provider_reasons?.[id])}</span></div>
         })}</div>
-        <p className="login-footnote">처음 이용한다면 이메일로 가입한 뒤 계정 설정에서 간편로그인을 연결해 주세요.</p>
+        <p className="login-footnote">처음 이용한다면 이메일로 가입한 뒤 [간편인증 관리]에서 간편로그인을 연결해 주세요.</p>
       </section></main></div>
 }
 
@@ -123,7 +124,7 @@ export function NicknameSetup({ user, onDone, onLogout }) {
     try { const data = await post('/api/auth/nickname', { nickname }); onDone(data.user) }
     catch (cause) { setChecked(''); setAvailable(false); setError(cause.message) } finally { setBusy(false) }
   }
-  return <div className="login-shell"><div className="landing-top"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div>
+  return <div className="login-shell">
     <main className="login-main nickname-main"><section className="login-card" aria-labelledby="nickname-title">
       <span className="landing-kicker">첫 로그인 · 마지막 단계</span><h1 id="nickname-title">닉네임을 정해 주세요</h1>
       <p>Supabase Auth에서 이메일 인증을 마쳤습니다.</p><div className="nickname-email"><span>이메일</span><strong>{user.email}</strong></div>
@@ -193,11 +194,11 @@ export function IdentitySettings({ user, onBack }) {
     try { await post('/api/auth/unlink/start', { provider }); setNotice(`${user.email}로 확인 메일을 보냈습니다. 아직 간편로그인이 연결된 상태입니다. DMA에 로그인한 브라우저에서 메일의 [요청 확인하기] 버튼을 누르면 해제됩니다.`) }
     catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
-  return <div className="login-shell"><div className="landing-top"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div>
-    <main className="login-main account-main"><div className="login-intro"><span className="landing-kicker">계정 설정</span>
+  return <div className="login-shell">
+    <main className="login-main account-main"><div className="login-intro"><span className="landing-kicker">간편인증 관리</span>
       <h1>자주 쓰는 계정으로<br />편하게 로그인하세요.</h1><p>연결할 서비스를 선택하면 해당 서비스의 인증 화면으로 이동합니다.</p>
       <button className="text-button" onClick={onBack}>← 첫 화면으로</button></div>
-      <section className="login-card" aria-labelledby="account-title"><span className="landing-kicker">간편로그인 관리</span>
+      <section className="login-card" aria-labelledby="account-title"><span className="landing-kicker">연결 상태</span>
         <h2 id="account-title">계정 연결</h2><p>인증된 기본 이메일</p>
         <div className="nickname-email"><strong>{user.email}</strong></div>
         {authError && <p className="warn" role="alert">{authError}</p>}{error && <p className="warn" role="alert">{error}</p>}{notice && <p className="account-notice" role="status">{notice}</p>}
@@ -212,7 +213,7 @@ export function IdentitySettings({ user, onBack }) {
                   <span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{starting === id ? `${label} 인증 화면으로 이동 중…` : `${label} 연결하기`}</span><span aria-hidden="true">→</span></a>}
             {linked && <button className="text-button account-unlink" disabled={busy} onClick={() => startUnlink(id)}>연결 해제</button>}
           </div>
-        }) : error ? <button className="text-button" onClick={reload}>연결 정보 다시 불러오기</button> : <p>연결 정보를 불러오는 중…</p>}</div>
+        }) : error ? <button className="text-button" onClick={reload}>연결 정보 다시 불러오기</button> : <CarLoader label="연결 정보를 불러오는 중" />}</div>
         <p className="login-footnote">연결을 해제해도 기본 이메일로 로그인할 수 있습니다.</p>
       </section></main></div>
 }

@@ -174,22 +174,22 @@ def email_verify(body: CodeRequest, response: Response):
 
 @router.get("/api/auth/email/confirm", response_class=HTMLResponse)
 def email_confirm_page():
-    """A scanner may fetch GET links; only browser JavaScript consumes the token via POST."""
+    """A scanner may fetch GET links; only browser JavaScript consumes the token via POST.
+    This page only hands the token to the app in the URL fragment (never sent to a server), so the
+    person sees one waiting screen, the app's, while it signs in and loads the first page."""
     page = """<!doctype html><html lang="ko"><head><meta charset="utf-8">
-<meta name="referrer" content="no-referrer"><title>이메일 확인 · DMA</title></head>
-<body><p>이메일을 확인하고 있습니다…</p><script>
+<meta name="referrer" content="no-referrer"><title>이메일 확인 · DMA</title>
+<style>/* 앱의 상단 바와 같은 높이·제목을 그려, 앱으로 넘어갈 때 화면 위쪽이 움직이지 않게 한다. */
+*{box-sizing:border-box}html{scrollbar-gutter:stable}body{margin:0;min-height:100vh;font-family:'Noto Sans KR',system-ui,sans-serif;line-height:1.5;background:linear-gradient(125deg,#edf4fb 0%,#f7f9fc 58%,#fff4e7 100%)}
+header{background:#ffffffd9;border-bottom:1px solid #e3e8ef;box-shadow:0 1px 10px #1e4a7a0a}
+.in{max-width:1180px;height:56px;margin:0 auto;padding:0 24px;display:flex;align-items:center}
+.brand{display:flex;align-items:baseline;gap:10px;color:#1E4A7A;white-space:nowrap}.brand strong{font-size:21px;letter-spacing:-.04em}.brand span{font-size:12.5px;font-weight:700;color:#4B5563}
+@media (max-width:640px){.in{padding:0 14px}.brand span{display:none}}</style></head>
+<body><header><div class="in"><div class="brand"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div></div></header>
+<noscript>이메일 확인에는 JavaScript가 필요합니다.</noscript><script>
 const token_hash = new URLSearchParams(location.search).get('token_hash');
 history.replaceState(null, '', '/api/auth/email/confirm');
-if (!token_hash) location.replace('/?auth_error=email_link');
-else fetch('/api/auth/email/confirm', {method:'POST', headers:{'Content-Type':'application/json'},
-  body:JSON.stringify({token_hash})}).then(async response => {
-    if (!response.ok) throw new Error('verification failed');
-    const result = await response.json();
-    if (result.action === 'unlinked') {
-      try { localStorage.setItem('dma-auth-links-updated', String(Date.now())); } catch {}
-    }
-    location.replace('/?auth_notice=' + (result.action === 'unlinked' ? 'unlinked' : 'email_verified'));
-  }).catch(() => location.replace('/?auth_error=email_link'));
+location.replace(token_hash ? '/#email_confirm=' + encodeURIComponent(token_hash) : '/?auth_error=email_link');
 </script></body></html>"""
     return HTMLResponse(page, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
