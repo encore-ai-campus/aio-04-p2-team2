@@ -1,0 +1,63 @@
+"""[분석 결과] 탭 API (분석 담당 파일). 이 파일이 에이전트 실행 순서를 정하는 오케스트레이터 자리다.
+
+계정 검사는 main.py의 case_access_guard가 /api/cases/{id}/... 주소마다 한다.
+AI 초안과 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. 서버를 다시 켜면 사라진다.
+"""
+
+from fastapi import APIRouter, HTTPException
+
+from ...agents import timeband_agent
+from ...db.store import case_snapshot, get_created_case, read_case_file
+from ...services import analysis_memory as memory
+
+router = APIRouter()
+TIMEBAND = "timeband"
+
+
+def _case(case_id):
+    record = get_created_case(case_id)
+    if not record:
+        raise HTTPException(404, "사건이 없습니다")
+    return record, case_snapshot(case_id)
+
+
+def _timeband_view(case_id, record, snapshot):
+    draft = memory.get_draft(case_id, TIMEBAND)
+    if not draft:
+        return None
+    ok = memory.confirmed_ids(case_id, TIMEBAND)
+    current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
+    events = [{**event, "state": "사용자 확인" if event["id"] in ok else "미확정"} for event in draft["events"]]
+    return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "events": events,
+            "stale": draft["fingerprint"] != current,
+            "confirmed": sum(event["state"] == "사용자 확인" for event in events), "total": len(events)}
+
+
+@router.get("/api/cases/{case_id}/analysis")
+def analysis_result(case_id: str):
+    record, snapshot = _case(case_id)
+    return {"timeband_ai": _timeband_view(case_id, record, snapshot)}
+
+
+@router.post("/api/cases/{case_id}/analysis/timeband/draft")
+def timeband_draft(case_id: str):
+    record, snapshot = _case(case_id)
+    statement = snapshot["input"].get("statement", "")
+    sources = timeband_agent.collect_sources(statement, snapshot["files"], lambda file_id: read_case_file(case_id, file_id))
+    try:
+        result = timeband_agent.run(record["accident_date"], sources)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], statement, snapshot["files"])
+    memory.save_draft(case_id, TIMEBAND, result)
+    return _timeband_view(case_id, record, snapshot)
+
+
+@router.put("/api/cases/{case_id}/analysis/timeband/{event_id}/confirm")
+def timeband_confirm(case_id: str, event_id: str):
+    record, snapshot = _case(case_id)
+    draft = memory.get_draft(case_id, TIMEBAND)
+    if not draft or not any(event["id"] == event_id for event in draft["events"]):
+        raise HTTPException(404, "AI 초안에 이 항목이 없습니다. 초안을 다시 만들어 주세요.")
+    memory.confirm(case_id, TIMEBAND, event_id)
+    return _timeband_view(case_id, record, snapshot)

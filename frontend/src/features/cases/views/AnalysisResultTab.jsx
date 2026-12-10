@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react'
 import AnalysisTabs from '../../../components/AnalysisTabs.jsx'
 import CauseMap from '../../../components/CauseMap.jsx'
 import { won } from './format.js'
+import TimebandAi from './TimebandAi.jsx'
 
 export default function AnalysisResultTab({ item, view, active, onChange, selectedTimeline, selectedNode, onSelectNode, onTimeline, onConfirmNode, readOnly = false, fileBase = `/api/cases/${item.id}/files` }) {
   const [demoConfirmations, setDemoConfirmations] = useState({})
@@ -10,6 +11,7 @@ export default function AnalysisResultTab({ item, view, active, onChange, select
     <AnalysisTabs active={active} onChange={onChange} />
     {active === '타임밴드' && <section className="card"><h2>타임밴드</h2><p className="sub">입력한 날짜와 시각만 표시합니다. 영상 시각의 날짜는 입력되지 않았으므로 추정하지 않습니다.</p>
       {timeline.length ? <table><thead><tr><th>번호</th><th>일자</th><th>시각</th><th>내용</th><th>출처</th></tr></thead><tbody>{timeline.map(row => { const gap = gaps.find(item => item.after === row.no); return <Fragment key={row.no}><tr className={selectedTimeline === row.no ? 'sel' : ''}><td>{row.no}</td><td>{row.when}</td><td>{row.clock || '미입력'}</td><td>{row.title}</td><td>{row.source}</td></tr>{gap && <tr><td colSpan={5} className="sub">↓ {gap.text} · {gap.basis}</td></tr>}</Fragment> })}</tbody></table> : <p>날짜나 시각을 입력하면 항목이 표시됩니다.</p>}</section>}
+    {active === '타임밴드' && !readOnly && <TimebandAi caseId={item.id} />}
     {active === '계산표·추정 손해액' && <section className="card"><h2>계산표 · 추정 손해액</h2>{calc ? <><p className="sub">출처: {calc.source}{calc.source_file_id && <> · <a href={`${fileBase}/${calc.source_file_id}`}>원본 다운로드</a></>}</p><table><tbody>{calc.items.map((row, index) => <tr key={index}><td>{row.name}</td><td className="n">{won(row.amount)}</td></tr>)}<tr><td>견적서 합계란</td><td className="n">{won(calc.doc_total)}</td></tr><tr><td className="fixed">프로그램 재계산</td><td className="n fixed">{won(calc.recount)}</td></tr><tr><td>차이</td><td className="n">{calc.diff == null ? '합계 미입력' : `${won(Math.abs(calc.diff))} (${calc.diff_text})`}</td></tr></tbody></table><p className="sub">{calc.note}</p></> : <p>확인된 견적 데이터가 없습니다.{!readOnly && ' [자료 추천]에서 수리 견적서를 업로드하고 항목을 확인해 주세요.'}</p>}</section>}
     {active === '근인맵' && (causemap.nodes.length ? <CauseMap cm={causemap} sel={selectedNode} setSel={onSelectNode} ok={demoConfirmations} setOk={setDemoConfirmations} onConfirm={onConfirmNode} fileBase={fileBase} goTimeline={onTimeline} readOnly={readOnly} /> : <section className="card"><h2>근인맵</h2><p>사고 경위를 입력하면 초안 노드가 표시됩니다.</p></section>)}
   </>
