@@ -36,6 +36,7 @@ def _timeband_view(case_id, record, snapshot):
     current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
     events = [{**event, "state": "사용자 확인" if event["id"] in ok else "미확정"} for event in draft["events"]]
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "events": events,
+            "drop_reasons": draft.get("drop_reasons", {}), "made_at": draft.get("made_at", ""),
             "stale": draft["fingerprint"] != current,
             "confirmed": sum(event["state"] == "사용자 확인" for event in events), "total": len(events)}
 

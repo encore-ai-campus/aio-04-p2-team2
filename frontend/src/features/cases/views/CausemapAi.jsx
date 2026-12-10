@@ -16,7 +16,7 @@ function SceneCard({ scene, busy, onDraw }) {
     {scene.status !== '그림' ? <p>{scene.message}</p> : <>
       <p><button className="pick cmbtn" disabled={busy} onClick={onDraw}>{draft ? '방위·움직임 다시 뽑기' : '방위·움직임 뽑기'}</button></p>
       {draft?.stale && <p className="warn" role="status">사고 경위나 자료가 바뀌었습니다. [방위·움직임 다시 뽑기]를 눌러 주세요.</p>}
-      {draft && <p className="sub">{draft.note}{draft.dropped > 0 && ` 원문에 없는 인용이나 형식 오류로 ${draft.dropped}건을 버렸습니다.`}</p>}
+      {draft && <p className="sub">{draft.note}</p>}
       <table><thead><tr><th>차</th><th>도표 역할</th><th>방위</th><th>움직임(사고 경위)</th><th>근거 원문 인용</th><th>상태</th></tr></thead><tbody>
         {scene.vehicles.map(v => <tr key={v.role}><td className="fixed">{v.label}</td><td>{v.move}</td>
           <td>{v.basis ? v.basis.heading : '미상'}</td><td>{v.basis ? v.basis.move : '미상'}</td>
@@ -75,13 +75,11 @@ export default function CausemapAi({ caseId, fileBase, original }) {
         </>}
       </p>
       {error && <p role="alert" className="warn">{error}</p>}
-      {data && data.dropped > 0 && <p className="sub">원문에 없는 인용, 형식 오류, 판단 낱말 때문에 {data.dropped}건을 버렸습니다.</p>}
       {data && data.stale && <p className="warn" role="status">초안을 만든 뒤 사고 경위나 자료가 바뀌었습니다. [초안 다시 만들기]를 눌러 주세요.</p>}
     </section>
     <SceneCard scene={scene} busy={busy} onDraw={drawScene} />
     {show === 'AI' && cm
-      ? (cm.nodes.length ? <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} fileBase={fileBase} goTimeline={() => {}} />
-        : <section className="card"><p>나눌 문장을 찾지 못했습니다.</p></section>)
+      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} fileBase={fileBase} goTimeline={() => {}} />)
       : (scene && original?.props?.cm ? cloneElement(original, { cm: { ...original.props.cm, scene } }) : original)}
   </>
 }

@@ -46,9 +46,10 @@ export default function TimebandAi({ caseId }) {
     <p><button className="pick cmbtn" disabled={busy} onClick={draft}>{busy ? '찾는 중…' : data ? '초안 다시 만들기' : 'AI 초안 만들기'}</button></p>
     {error && <p role="alert" className="warn">{error}</p>}
     {data && <>
-      <p className="sub">{data.note}{data.dropped > 0 && ` 원문에 없는 인용, 형식 오류, 판단 낱말 때문에 ${data.dropped}건을 버렸습니다.`}</p>
+      {data.note && <p className="sub">{data.note}</p>}
+      {data.made_at && <p className="sub" role="status">초안을 만든 시각 {data.made_at}. 자료가 같으면 다시 만들어도 같은 초안이 나옵니다.</p>}
       {data.stale && <p className="warn" role="status">초안을 만든 뒤 사고 경위나 자료가 바뀌었습니다. [초안 다시 만들기]를 눌러 주세요.</p>}
-      {written.length ? <EventRows rows={written} busy={busy} onConfirm={confirm} /> : <p>날짜가 적힌 문장을 찾지 못했습니다.</p>}
+      {written.length > 0 && <EventRows rows={written} busy={busy} onConfirm={confirm} />}
       {guessed.length > 0 && <><h3>추정 시점</h3><p className="sub">날짜가 글에 적혀 있지 않아 순서를 확정할 수 없는 항목입니다.</p><EventRows rows={guessed} busy={busy} onConfirm={confirm} /></>}
     </>}
   </section>

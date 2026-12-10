@@ -44,7 +44,7 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
       {data.selected && data.pick !== data.selected && !readOnly && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <> <button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>[자료 추천] 도표({data.selected})로 확인</button></>}</p>
     {draft && <>
       {draft.stale && <p className="warn" role="status">후보를 만든 뒤 사고 경위나 자료가 바뀌었습니다. [도표 후보 다시 만들기]를 눌러 주세요.</p>}
-      <p className="sub">{draft.note} (살펴본 도표 {draft.narrowed}건 · {draft.kind}{draft.dropped > 0 ? ` · 검사에서 버린 답 ${draft.dropped}건` : ''})</p>
+      <p className="sub">{draft.note} (살펴본 도표 {draft.narrowed}건 · {draft.kind})</p>
       {draft.differs_from_selected && <p className="warn" role="status">AI 후보가 [자료 추천]에서 고른 도표({data.selected})와 다릅니다. 확인 필요.</p>}
       {draft.result === '없음' && <p className="fixed" role="note">이유: {draft.reason_kind} · 근거: “{draft.quote}” — 비율 숫자를 만들지 않습니다.</p>}
       {draft.candidates.length > 0 && <table><thead><tr><th>도표</th><th>제목 · 역할</th><th>근거 원문 인용</th><th>상태</th></tr></thead><tbody>

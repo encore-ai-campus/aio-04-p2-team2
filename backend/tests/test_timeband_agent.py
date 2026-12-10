@@ -71,6 +71,15 @@ class FakeAiTest(unittest.TestCase):
             ("충돌", "2026-12-05", "", "추정 시점"),
         ])
         self.assertEqual(result["dropped"], 4)  # 판단 낱말 1, 지어낸 인용 1, 틀린 날짜 1, 형식 틀림 1
+        self.assertEqual(result["drop_reasons"], {"원문에 없는 인용": 1, "형식 오류": 2, "판단 낱말": 1})
+        self.assertIn("3건을 찾았습니다", result["note"])
+
+    def test_note_matches_what_is_left(self):
+        # 화면 문장은 AI가 아니라 프로그램이 고른다. 남은 시점이 없으면 안내 문장을 쓰지 않는다(버린 줄·찾지 못함 문장 없음).
+        result = self.run_with([{"date": "2026-12-05", "time": "18:00", "title": "지어낸 일", "quote": "오후 6시경 교차로에서 접촉했습니다.", "doc": "사고 경위"}])
+        self.assertEqual((result["events"], result["drop_reasons"]["원문에 없는 인용"]), ([], 1))
+        self.assertEqual((result["note"], self.run_with([])["note"]), ("", ""))
+        self.assertRegex(result["made_at"], r"^\d\d:\d\d:\d\d$")
 
     def test_ai_failure_falls_back_to_rules(self):
         with patch.object(analysis_llm, "ask_json", side_effect=analysis_llm.LlmError("시험")):

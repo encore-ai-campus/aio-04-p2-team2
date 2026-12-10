@@ -160,7 +160,7 @@ def rule_events(sources, accident_date):
 # ---------- 에이전트 실행 ----------
 
 def _clean_rows(raw_rows, sources):
-    """형식 검사 → 인용 검증 → 금지어 검사. 돌려주는 값: (남은 행, 버린 개수)."""
+    """형식 검사 → 인용 검증 → 금지어 검사. 돌려주는 값: (남은 행, 버린 이유별 개수)."""
     valid, dropped = [], 0
     for row in raw_rows if isinstance(raw_rows, list) else []:
         try:
@@ -169,7 +169,7 @@ def _clean_rows(raw_rows, sources):
             dropped += 1
     verified, bad_quote = keep_verified(valid, sources)
     clean, bad_word = keep_clean(verified, ["title"])
-    return clean, dropped + len(bad_quote) + len(bad_word)
+    return clean, {"원문에 없는 인용": len(bad_quote), "형식 오류": dropped, "판단 낱말": len(bad_word)}
 
 
 def _finish(rows, accident_date):
@@ -194,18 +194,23 @@ def _finish(rows, accident_date):
 
 
 def run(accident_date, sources):
-    """초안을 만든다. 돌려주는 값: {method, note, events, dropped}."""
+    """초안을 만든다. 돌려주는 값: {method, note, events, dropped, drop_reasons, made_at}.
+    note는 AI가 아니라 프로그램이 결과 개수를 보고 고르는 고정 문장이다."""
     if not sources:
         raise ValueError("읽을 자료가 없습니다. 사고 경위를 입력하거나 TXT·PDF 자료를 올려 주세요.")
     listing = "\n\n".join(f"[자료: {name}]\n{text}" for name, text in sources.items())
     user = f"사고일: {accident_date}\n\n{listing}"
     try:
         answer = analysis_llm.ask_json(SYSTEM, user)
-        raw, method = answer.get("events", []), "AI"
-        note = "AI가 자료에서 날짜·시각이 적힌 문장을 찾았습니다. 원문과 대조한 뒤 확인해 주세요."
+        raw, method, who = answer.get("events", []), "AI", "AI가"
     except (analysis_llm.LlmNotConfigured, analysis_llm.LlmError) as error:
         raw, method = rule_events(sources, accident_date), "규칙 기반"
         reason = "AI 키가 없어" if isinstance(error, analysis_llm.LlmNotConfigured) else "AI 호출이 실패해"
-        note = f"{reason} 날짜·시각 글자 규칙으로 찾았습니다. 원문과 대조한 뒤 확인해 주세요."
-    rows, dropped = _clean_rows(raw, sources)
-    return {"method": method, "note": note, "events": _finish(rows, accident_date), "dropped": dropped}
+        who = f"{reason} 날짜·시각 글자 규칙으로"
+    rows, reasons = _clean_rows(raw, sources)
+    events = _finish(rows, accident_date)
+    dropped = sum(reasons.values())
+    # 버린 줄·찾지 못함 문장은 화면에 쓰지 않는다(12-10 결정). 남은 시점이 있을 때만 안내 문장을 둔다.
+    note = f"{who} 자료에서 날짜·시각이 적힌 문장 {len(events)}건을 찾았습니다. 원문과 대조한 뒤 확인해 주세요." if events else ""
+    return {"method": method, "note": note, "events": events, "dropped": dropped, "drop_reasons": reasons,
+            "made_at": datetime.now().strftime("%H:%M:%S")}

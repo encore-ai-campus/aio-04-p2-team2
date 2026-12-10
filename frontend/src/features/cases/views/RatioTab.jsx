@@ -57,7 +57,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       <h3>기준표 숫자와 AI 숫자</h3>
       {!readOnly && <p><button className="pick cmbtn" disabled={busy} onClick={() => send('/draft', 'POST')}>{busy ? '만드는 중…' : ai ? 'AI 추정 다시 만들기' : 'AI 추정 만들기'}</button></p>}
       {ai?.stale && <p className="warn" role="status">AI 추정을 만든 뒤 사고 경위·자료·사고 유형이 바뀌었습니다. [AI 추정 다시 만들기]를 눌러 주세요.</p>}
-      {ai && <p className="sub">{ai.note}{ai.dropped > 0 && ` 원문에 없는 인용이나 형식 오류로 ${ai.dropped}건을 버렸습니다.`}</p>}
+      {ai && <p className="sub">{ai.note}</p>}
       <table><thead><tr><th>구분</th><th className="n">비율</th><th>상태</th></tr></thead><tbody>
         <tr><td>기준표 기본 비율 ({data.current_no})</td><td className="n fixed">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>
         <tr><td>AI 추정 비율</td><td className="n">{ai?.ai ? ratioText(ai.ai) : (ai ? '없음' : '아직 만들지 않음')}</td><td>{ai?.ai ? <Badge t="AI · 미확정" /> : <Badge t="미작성" />}</td></tr>
