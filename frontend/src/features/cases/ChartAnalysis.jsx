@@ -1,33 +1,6 @@
 import { useEffect, useState } from 'react'
-import ExtraMaterial from './ExtraMaterial.jsx'
+import ExtraMaterial, { checkFile, progressLabel, refresh, sendChange, sendFile } from './ExtraMaterial.jsx'
 import EstimateReview from './EstimateReview.jsx'
-
-const MB = 1024 * 1024
-const ALLOWED = ['txt', 'pdf', 'png', 'jpg', 'jpeg', 'mp4', 'mov']
-// 서버(materials.py)의 제한과 같은 값: 영상 100MB, 그 밖 10MB
-const limitOf = ext => (ext === 'mp4' || ext === 'mov') ? 100 * MB : 10 * MB
-const checkFile = file => {
-  const ext = file.name.split('.').pop().toLowerCase()
-  if (!ALLOWED.includes(ext)) return `.${ext} 파일은 올릴 수 없습니다. (${ALLOWED.join(', ')})`
-  if (file.size > limitOf(ext)) return `파일이 ${limitOf(ext) / MB}MB를 넘습니다. (현재 ${(file.size / MB).toFixed(1)}MB)`
-  return ''
-}
-// fetch는 올리는 진행률을 알 수 없어 XMLHttpRequest로 보낸다.
-const sendFile = (url, method, file, code, onProgress) => new Promise((resolve, reject) => {
-  const xhr = new XMLHttpRequest()
-  xhr.open(method, url)
-  xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name))
-  xhr.setRequestHeader('X-Evidence-Code', code)
-  xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-  xhr.upload.onprogress = e => e.lengthComputable && onProgress(Math.round(e.loaded / e.total * 100))
-  xhr.onerror = () => reject(new Error('네트워크 오류로 파일을 올리지 못했습니다. 다시 시도해 주세요.'))
-  xhr.onload = () => {
-    let result = {}
-    try { result = JSON.parse(xhr.responseText) } catch { /* 본문 없음 */ }
-    xhr.status >= 200 && xhr.status < 300 ? resolve(result) : reject(new Error(result.detail || '파일을 저장하지 못했습니다.'))
-  }
-  xhr.send(file)
-})
 
 function MaterialRow({ row, caseId, onChanged, readOnly, fileBase, confirmedFileIds = [], onEstimateSaved }) {
   const [selected, setSelected] = useState(null)
@@ -45,8 +18,8 @@ function MaterialRow({ row, caseId, onChanged, readOnly, fileBase, confirmedFile
         !window.confirm('견적서를 교체하면 새 파일 내용으로 견적 정보가 변경됩니다.\n계산표·수리 견적일·견적서 합계·근인맵의 견적 값도 함께 바뀌며, 새 내용을 다시 확인해야 합니다. 교체할까요?')) return
     setBusy(true); setError(''); setProgress(0)
     try {
-      await sendFile(`/api/cases/${caseId}/files${replaceId ? `/${replaceId}` : ''}`, replaceId ? 'PUT' : 'POST', selected, row.evidence_code, setProgress)
-      setSelected(null); setReplaceId(''); await onChanged()
+      await sendFile(`/api/cases/${caseId}/files${replaceId ? `/${replaceId}` : ''}`, replaceId ? 'PUT' : 'POST', selected, { 'X-Evidence-Code': row.evidence_code }, setProgress)
+      setSelected(null); setReplaceId(''); await refresh(onChanged)
       if (row.evidence_code === 'E16') onEstimateSaved?.()
     } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
@@ -54,9 +27,8 @@ function MaterialRow({ row, caseId, onChanged, readOnly, fileBase, confirmedFile
     if (!window.confirm(`'${file.name}' 파일을 삭제할까요?`)) return
     setBusy(true); setError('')
     try {
-      const response = await fetch(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' })
-      if (!response.ok) throw new Error((await response.json()).detail || '삭제하지 못했습니다.')
-      await onChanged()
+      await sendChange(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' }, '삭제하지 못했습니다.')
+      await refresh(onChanged)
     } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
   return <div className="material-row">
@@ -68,7 +40,7 @@ function MaterialRow({ row, caseId, onChanged, readOnly, fileBase, confirmedFile
       </div>)}
       {!readOnly && <div className="material-upload">{replaceId && <span className="sub">새 파일로 수정</span>}
         <input aria-label={`${row.name} 파일 선택`} type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.mp4,.mov" key={`${row.id}:${replaceId}:${row.files.length}`} onChange={e => pick(e.target.files[0] || null)} />
-        <button className="pick cmbtn" type="button" onClick={send} disabled={!selected || busy}>{busy ? (progress < 100 ? `올리는 중 ${progress}%` : '저장 중…') : replaceId ? '교체 저장' : '업로드'}</button>
+        <button className="pick cmbtn" type="button" onClick={send} disabled={!selected || busy}>{busy ? progressLabel(progress) : replaceId ? '교체 저장' : '업로드'}</button>
         {busy && <progress max="100" value={progress} aria-label="업로드 진행률" />}
         {replaceId && <button type="button" onClick={() => { setReplaceId(''); setSelected(null) }}>취소</button>}
       </div>}
