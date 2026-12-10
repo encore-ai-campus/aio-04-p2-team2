@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import CompareNote, { AGAIN, NOT_YET, Judge, strike } from './CompareNote.jsx'
+import CompareNote, { AGAIN, NOT_YET, Judge, strike, RunButton } from './CompareNote.jsx'
 
 // [타임밴드] 아래의 "자료에서 찾은 시점" 칸 (분석 담당 파일).
 // AI(키가 없으면 규칙 기반)가 사고 경위와 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾는다.
@@ -36,12 +36,13 @@ export default function TimebandAi({ caseId }) {
   const written = data ? data.events.filter(row => row.certainty === '적힌 날짜') : []
   const guessed = data ? data.events.filter(row => row.certainty !== '적힌 날짜') : []
   return <section className="card" aria-label="자료에서 찾은 시점">
-    <div className="row"><h2>자료에서 찾은 시점</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
+    <div className="row"><h2>자료에서 찾은 시점</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · {data.total ? `확인 ${data.confirmed}/${data.total}` : '찾은 문장 0건'}</span>}</div>
     <p className="sub">사고 경위와 올린 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾습니다. 위 표(사용자 입력)는 바뀌지 않습니다.</p>
     {!data && !error && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
     {data && <>
       {data.note && <p className="sub">{data.note}</p>}
+      {!data.total && <p className="sub">날짜가 적힌 견적서·진술서 파일을 올린 뒤 <RunButton label="다시 만들기" /> 를 누르면 찾습니다.</p>}
       <CompareNote compare={data.compare} />
       {data.stale && <p className="warn" role="status">{AGAIN}</p>}
       {written.length > 0 && <EventRows rows={written} busy={busy} onConfirm={confirm} />}
