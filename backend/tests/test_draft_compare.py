@@ -102,6 +102,29 @@ class DraftCompareTest(unittest.TestCase):
         self.assertEqual(analysis_memory.confirmed_ids("C", "timeband"), set())
         self.assertEqual(draft_compare.compare_saved("C", "timeband")["text"], "이전 결과와 다릅니다: 새로 생김 1건, 없어짐 1건.")
 
+        row = draft_compare.mark("C", "timeband", new["events"][0])
+        self.assertEqual(row["state"], "미확정")
+        self.assertEqual(row["changed"], {"before": "2026-11-17 08:20 접촉 “가”", "was": "사용자 확인"})
+
+    def test_reject_is_kept_only_if_unchanged(self):
+        same = {"events": [{"id": "T-1", "when": "2026-11-17", "clock": "08:20", "title": "접촉", "quote": "가"}]}
+        analysis_memory.save_draft("D", "timeband", same)
+        analysis_memory.reject("D", "timeband", "T-1")
+        self.assertEqual(analysis_memory.state("D", "timeband", "T-1"), "사건 자료와 다름")
+        draft_compare.replace("D", "timeband", same)
+        self.assertEqual(analysis_memory.state("D", "timeband", "T-1"), "사건 자료와 다름")
+        analysis_memory.confirm("D", "timeband", "T-1")  # 다시 눌러 바꿀 수 있다
+        self.assertEqual(analysis_memory.state("D", "timeband", "T-1"), "사용자 확인")
+
+    def test_reject_by_api(self):
+        _, view = self.redo()
+        node_id = view["causemap_ai"]["nodes"][0]["id"]
+        cm = self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{node_id}/reject").json()
+        self.assertEqual(cm["nodes"][0]["state"], "사건 자료와 다름")
+        self.assertEqual(cm["confirmed"], 0)  # [다름]은 확인 수에 들지 않는다
+        cm = self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{node_id}/confirm").json()
+        self.assertEqual(cm["nodes"][0]["state"], "사용자 확인")
+        self.assertEqual(self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{node_id}/oops").status_code, 404)
 
 if __name__ == "__main__":
     unittest.main()

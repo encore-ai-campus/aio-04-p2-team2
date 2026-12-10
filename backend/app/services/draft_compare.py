@@ -3,7 +3,8 @@
 자료가 추가·수정·교체된 뒤 [다시 만들기]를 누르면 결과 5개가 바뀐다. 실제 사건에서는 바뀌는 것이 보통이다.
 - 다시 만들 때 바로 앞 결과 1회분을 "이전 결과"로 남긴다(analysis_memory).
 - 결과마다 줄을 글로 바꿔 두 결과를 맞대어 "새로 생김 / 없어짐"을 센다. 줄이 조금 바뀌면 없어짐 1건 + 새로 생김 1건으로 보인다.
-- 사람이 확인한 줄은 새 결과에도 글자 그대로 있을 때만 확인을 유지한다. 달라진 줄은 다시 [미확정]이다.
+- 사람이 확인한 줄([사건 자료와 맞음]·[사건 자료와 다름])은 새 결과에도 글자 그대로 있을 때만 그 상태를 유지한다.
+  같은 줄인데 글이 달라졌으면 다시 [미확정]으로 두고, 이전 글과 이전 상태를 남겨 화면에 나란히 보인다.
 """
 
 from collections import Counter
@@ -59,9 +60,23 @@ def replace(case_id, kind, new):
     if old is None:
         return
     memory.save_previous(case_id, kind, old)
-    before = dict(rows(kind, old))
-    kept = {row_id for row_id, text in rows(kind, new) if before.get(row_id) == text}
-    memory.set_confirmed(case_id, kind, memory.confirmed_ids(case_id, kind) & kept)
+    before, after = dict(rows(kind, old)), dict(rows(kind, new))
+    kept = {row_id for row_id, text in after.items() if before.get(row_id) == text}
+    confirmed, rejected = memory.confirmed_ids(case_id, kind), memory.rejected_ids(case_id, kind)
+    changed = {row_id: {"before": before[row_id], "was": "사용자 확인" if row_id in confirmed else "사건 자료와 다름"}
+               for row_id in (confirmed | rejected) if row_id in after and row_id in before and row_id not in kept}
+    memory.set_confirmed(case_id, kind, confirmed & kept)
+    memory.set_rejected(case_id, kind, rejected & kept)
+    memory.set_changed(case_id, kind, changed)
+
+
+def mark(case_id, kind, row):
+    """화면에 보낼 줄에 상태와(글이 바뀐 줄이면) 이전 글을 붙인다."""
+    row = {**row, "state": memory.state(case_id, kind, row["id"])}
+    changed = memory.changed_rows(case_id, kind).get(row["id"])
+    if changed and row["state"] == "미확정":
+        row["changed"] = changed
+    return row
 
 
 def restore(case_id, kind):

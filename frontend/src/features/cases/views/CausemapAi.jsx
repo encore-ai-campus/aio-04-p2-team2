@@ -1,6 +1,6 @@
 import { cloneElement, useEffect, useState } from 'react'
 import CauseMap from '../../../components/CauseMap.jsx'
-import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
+import CompareNote, { AGAIN, NOT_YET, Judge } from './CompareNote.jsx'
 
 // [사고 경위 맵] 위의 "AI 초안" 칸 (분석 담당 파일).
 // AI(키가 없으면 기존 낱말 규칙)가 사고 경위 문장을 시간 단계 4가지로 나눈다. 원인·책임 판단이 아니다.
@@ -48,9 +48,9 @@ export default function CausemapAi({ caseId, fileBase, original }) {
   }
   useEffect(() => { call(`/api/cases/${caseId}/analysis`).then(r => { setData(r.causemap_ai); setScene(r.scene) }).catch(e => setError(e.message)) }, [caseId])
 
-  const confirm = async id => {
+  const confirm = async (id, action = 'confirm') => {
     setBusy(true)
-    try { setData(await call(`/api/cases/${caseId}/analysis/causemap/${id}/confirm`, 'PUT')) } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { setData(await call(`/api/cases/${caseId}/analysis/causemap/${id}/${action}`, 'PUT')) } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
   const cm = data && {
@@ -74,7 +74,7 @@ export default function CausemapAi({ caseId, fileBase, original }) {
     </section>
     <SceneCard scene={scene} />
     {show === 'AI' && cm
-      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} fileBase={fileBase} goTimeline={() => {}} />)
+      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} actions={n => <Judge row={n} busy={busy} onJudge={confirm} />} fileBase={fileBase} goTimeline={() => {}} />)
       : (scene && original?.props?.cm ? cloneElement(original, { cm: { ...original.props.cm, scene } }) : original)}
   </>
 }

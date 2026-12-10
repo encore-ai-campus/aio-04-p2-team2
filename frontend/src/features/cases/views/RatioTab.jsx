@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
+import CompareNote, { AGAIN, NOT_YET, Judge, strike } from './CompareNote.jsx'
 
 // [과실비율 추정] 화면 (분석 담당 파일).
 // 기본 비율은 기준표 표(ratio_table.py)에서 프로그램이 옮긴다. AI 추정 숫자(A4)는 그 옆에 나란히 두어 대조한다(2026-12-10 대표님 결정).
@@ -70,9 +70,9 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
 
       <h3>수정요소 후보</h3>
       {ai?.adjustments?.length ? <table><thead><tr><th>차</th><th>수정요소</th><th className="n">가감</th><th>근거 사건 자료 인용</th><th>상태</th></tr></thead><tbody>
-        {ai.adjustments.map(row => <tr key={row.id}><td>{row.side}</td><td>{row.factor}</td><td className="n">{row.delta > 0 ? '+' : ''}{row.delta}</td>
-          <td className="sub">{row.source}: “{row.quote}”</td>
-          <td><Badge t={row.state} kind={row.state === '사용자 확인' ? 'conf' : ''} />{!readOnly && row.state === '미확정' && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => send(`/${row.id}/confirm`, 'PUT')}>사건 자료와 맞음</button></>}</td></tr>)}
+        {ai.adjustments.map(row => <tr key={row.id}><td style={strike(row)}>{row.side}</td><td style={strike(row)}>{row.factor}</td><td className="n" style={strike(row)}>{row.delta > 0 ? '+' : ''}{row.delta}</td>
+          <td className="sub" style={strike(row)}>{row.source}: “{row.quote}”</td>
+          <td><Judge row={row} busy={busy} readOnly={readOnly} onJudge={(id, action) => send(`/${id}/${action}`, 'PUT')} /></td></tr>)}
       </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? 'AI 키가 생기면 맨 위 [다시 만들기]로 수정요소 후보를 찾습니다.' : '사건 자료 근거가 있는 수정요소 후보가 없습니다.') : '맨 위 [AI 결과 만들기]를 누르면 AI가 사고 경위에서 근거 문장이 있는 수정요소 후보를 찾습니다.'}</p>}
 
       <table><tbody>

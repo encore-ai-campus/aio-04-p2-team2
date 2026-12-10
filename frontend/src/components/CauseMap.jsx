@@ -37,10 +37,11 @@ const Compass = ({ c, HEAD }) => (
 )
 
 const shownState = (n, ok) => (n.state === '미확정' && ok[n.id] ? '확정' : n.state)
-const stClass = s => ({ '확정': 'conf', '사용자 확인': 'conf', '미제출': 'none', '확인 불가': 'none' }[s] || '')
+const stClass = s => ({ '확정': 'conf', '사용자 확인': 'conf', '미제출': 'none', '확인 불가': 'none', '사건 자료와 다름': 'diff' }[s] || '')
 const St = ({ t }) => <span className={'badge ' + stClass(t)}>{t}</span>
 
-function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, fileBase, readOnly = false }) {
+// actions: AI 결과 화면이 넘겨주는 [사건 자료와 맞음]·[사건 자료와 다름] 버튼. 없으면 기존 [내용 확인] 버튼.
+function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, actions, fileBase, readOnly = false }) {
   const s = shownState(n, ok)
   return (
     <div className="card" style={{ borderStyle: s === '확정' ? 'solid' : 'dashed' }}>
@@ -55,12 +56,13 @@ function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, fileBase, readOnly = 
           <td><span className={'badge ' + ({ '있음': 'conf', '없음': 'none' }[e.status] || '')}>{e.status}</span></td></tr>)}</tbody></table>}
       <p className="sub">앞 노드와의 순서(프로그램 검사): {n.order}</p>
       {n.tl_no && <p><button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => goTimeline(n.tl_no)}>타임밴드 {n.tl_no}번 보기</button></p>}
-      {!readOnly && n.state === '미확정' && !ok[n.id] && <button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => onConfirm ? onConfirm(n.id) : setOk({ ...ok, [n.id]: true })}>내용 확인</button>}
+      {actions && !readOnly && <div>{actions(n)}</div>}
+      {!actions && !readOnly && n.state === '미확정' && !ok[n.id] && <button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => onConfirm ? onConfirm(n.id) : setOk({ ...ok, [n.id]: true })}>내용 확인</button>}
     </div>
   )
 }
 
-export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onConfirm, fileBase, readOnly = false }) {
+export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onConfirm, actions, fileBase, readOnly = false }) {
   const [view, setView] = useState('map')
   const [fold, setFold] = useState({})
   const [z, setZ] = useState(1)
@@ -156,13 +158,13 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
           </div>
         </div>
         <p className="sub">{cm.scene?.status === '그림' ? `그림 가운데의 사고 그림(미확정): ${cm.scene.basis}. ` : `그림 가운데의 차 방향${cm.heads_text ? `(${cm.heads_text})` : ''}: ${cm.heads_basis}. `}끌어서 움직이고, 두 손가락이나 휠, [확대 +]·[축소 −]로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
-        {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
+        {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
       </>}
 
       {view === 'list' && <>
         <p className="sub">위에서 아래 순서는 가지별 시간 순서이며 원인을 뜻하지 않습니다.</p>
         {byBranch.map(({ b, nodes }) => <div key={b}><h2>{b}</h2>
-          {nodes.map(n => <div key={n.id} style={{ marginBottom: 10 }}><NodeDetail n={n} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} fileBase={fileBase} readOnly={readOnly} /></div>)}</div>)}
+          {nodes.map(n => <div key={n.id} style={{ marginBottom: 10 }}><NodeDetail n={n} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /></div>)}</div>)}
       </>}
     </section>
   )

@@ -32,9 +32,8 @@ def _timeband_view(case_id, record, snapshot):
     draft = memory.get_draft(case_id, TIMEBAND)
     if not draft:
         return None
-    ok = memory.confirmed_ids(case_id, TIMEBAND)
     current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
-    events = [{**event, "state": "사용자 확인" if event["id"] in ok else "미확정"} for event in draft["events"]]
+    events = [draft_compare.mark(case_id, TIMEBAND, event) for event in draft["events"]]
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "events": events,
             "drop_reasons": draft.get("drop_reasons", {}), "compare": draft_compare.compare_saved(case_id, TIMEBAND),
             "stale": draft["fingerprint"] != current,
@@ -70,13 +69,23 @@ def timeband_draft(case_id: str):
     return _timeband_view(case_id, record, snapshot)
 
 
-@router.put("/api/cases/{case_id}/analysis/timeband/{event_id}/confirm")
-def timeband_confirm(case_id: str, event_id: str):
+JUDGE = {"confirm": memory.confirm, "reject": memory.reject}  # [사건 자료와 맞음] / [사건 자료와 다름]
+
+
+def _judge(action):
+    if action not in JUDGE:
+        raise HTTPException(404, "없는 주소입니다")
+    return JUDGE[action]
+
+
+@router.put("/api/cases/{case_id}/analysis/timeband/{event_id}/{action}")
+def timeband_confirm(case_id: str, event_id: str, action: str):
+    judge = _judge(action)
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, TIMEBAND)
     if not draft or not any(event["id"] == event_id for event in draft["events"]):
         raise HTTPException(404, "AI 결과에 이 항목이 없습니다. 결과를 다시 만들어 주세요.")
-    memory.confirm(case_id, TIMEBAND, event_id)
+    judge(case_id, TIMEBAND, event_id)
     return _timeband_view(case_id, record, snapshot)
 
 
@@ -86,9 +95,8 @@ def _causemap_view(case_id, record, snapshot):
     draft = memory.get_draft(case_id, CAUSEMAP)
     if not draft:
         return None
-    ok = memory.confirmed_ids(case_id, CAUSEMAP)
     current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
-    nodes = [{**node, "state": "사용자 확인" if node["id"] in ok else "미확정"} for node in draft["nodes"]]
+    nodes = [draft_compare.mark(case_id, CAUSEMAP, node) for node in draft["nodes"]]
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "nodes": nodes,
             "compare": draft_compare.compare_saved(case_id, CAUSEMAP), "stale": draft["fingerprint"] != current,
             "confirmed": sum(node["state"] == "사용자 확인" for node in nodes), "total": len(nodes)}
@@ -112,13 +120,14 @@ def causemap_draft(case_id: str):
     return _causemap_view(case_id, record, snapshot)
 
 
-@router.put("/api/cases/{case_id}/analysis/causemap/{node_id}/confirm")
-def causemap_confirm(case_id: str, node_id: str):
+@router.put("/api/cases/{case_id}/analysis/causemap/{node_id}/{action}")
+def causemap_confirm(case_id: str, node_id: str, action: str):
+    judge = _judge(action)
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, CAUSEMAP)
     if not draft or not any(node["id"] == node_id for node in draft["nodes"]):
         raise HTTPException(404, "AI 결과에 이 노드가 없습니다. 결과를 다시 만들어 주세요.")
-    memory.confirm(case_id, CAUSEMAP, node_id)
+    judge(case_id, CAUSEMAP, node_id)
     return _causemap_view(case_id, record, snapshot)
 
 
@@ -173,8 +182,7 @@ def _ratio_ai_view(case_id, record, snapshot, base):
     draft = memory.get_draft(case_id, RATIO_AI)
     if not draft:
         return None
-    ok = memory.confirmed_ids(case_id, RATIO_AI)
-    rows = [{**row, "state": "사용자 확인" if row["id"] in ok else "미확정"} for row in draft["adjustments"]]
+    rows = [draft_compare.mark(case_id, RATIO_AI, row) for row in draft["adjustments"]]
     confirmed = [row for row in rows if row["state"] == "사용자 확인"]
     side = base.get("our_side", "")
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "adjustments": rows,
@@ -240,13 +248,14 @@ def ratio_draft(case_id: str):
     return _ratio(case_id, record, snapshot)
 
 
-@router.put("/api/cases/{case_id}/analysis/ratio/{adjustment_id}/confirm")
-def ratio_confirm(case_id: str, adjustment_id: str):
+@router.put("/api/cases/{case_id}/analysis/ratio/{adjustment_id}/{action}")
+def ratio_confirm(case_id: str, adjustment_id: str, action: str):
+    judge = _judge(action)
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, RATIO_AI)
     if not draft or not any(row["id"] == adjustment_id for row in draft["adjustments"]):
         raise HTTPException(404, "AI 결과에 이 수정요소가 없습니다. 결과를 다시 만들어 주세요.")
-    memory.confirm(case_id, RATIO_AI, adjustment_id)
+    judge(case_id, RATIO_AI, adjustment_id)
     return _ratio(case_id, record, snapshot)
 
 

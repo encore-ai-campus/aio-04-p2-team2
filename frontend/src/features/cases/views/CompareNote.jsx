@@ -14,3 +14,21 @@ export default function CompareNote({ compare }) {
     </tbody></table>
   </div>
 }
+
+// AI 결과 한 줄의 상태와 두 버튼: [사건 자료와 맞음] / [사건 자료와 다름]. 누르지 않으면 미확정.
+// [다름]을 누른 줄은 줄을 긋고, 다음 단계(예: 추정 비율)에 쓰지 않는다. 눌렀던 것은 다른 버튼으로 바꿀 수 있다.
+// 확인했던 줄의 글이 [다시 만들기]로 바뀌면 미확정으로 돌아가고, 이전 글을 함께 보여 준다(서버 draft_compare.mark).
+export const REJECTED = '사건 자료와 다름'
+export const strike = row => (row.state === REJECTED ? { textDecoration: 'line-through', opacity: 0.6 } : undefined)
+
+export function Judge({ row, busy, onJudge, readOnly = false }) {
+  const kind = row.state === '사용자 확인' ? ' conf' : row.state === REJECTED ? ' diff' : ''
+  return <>
+    <span className={'badge' + kind}>{row.state}</span>
+    {row.changed && <p className="warn" role="status">이전에 {row.changed.was === REJECTED ? '[사건 자료와 다름]으로 표시한' : '확인한'} 줄 · 글이 바뀜<br /><span className="sub">이전 글: {row.changed.before}</span></p>}
+    {!readOnly && onJudge && <><br />
+      {row.state !== '사용자 확인' && <button className="pick cmbtn" disabled={busy} onClick={() => onJudge(row.id, 'confirm')}>사건 자료와 맞음</button>}{' '}
+      {row.state !== REJECTED && <button className="pick cmbtn" disabled={busy} onClick={() => onJudge(row.id, 'reject')}>사건 자료와 다름</button>}
+    </>}
+  </>
+}
