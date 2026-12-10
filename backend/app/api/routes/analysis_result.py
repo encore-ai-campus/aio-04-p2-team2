@@ -333,7 +333,7 @@ def restore_previous(case_id: str):
     for name, key, _, _ in STEPS:
         if draft_compare.restore(case_id, key):
             steps.append({"name": name, "key": key, "status": "되돌림", "compare": draft_compare.compare_saved(case_id, key),
-                          "message": "이전 결과로 돌아갔습니다. 한 번 더 누르면 방금 결과로 돌아옵니다."})
+                          "message": "이전 결과로 돌아갔습니다."})
         else:
             steps.append({"name": name, "key": key, "status": "그대로", "message": "이전 결과가 없습니다."})
     return {"steps": steps, "fake_ai": fake_ai.on()}
