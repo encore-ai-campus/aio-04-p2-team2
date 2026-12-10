@@ -99,21 +99,23 @@ def case_view(record):
         checks.append({"title": "입력한 사진 촬영일", "badge": "확인 필요",
                        "headline": f"사고일보다 {days}일 앞섬" if days > 0 else ("사고일과 같음" if days == 0 else f"사고일보다 {-days}일 뒤"),
                        "body": f"사진 날짜 {data['photo_date']}, 사고일 {acc}", "source": "사용자 입력"})
+    # (정렬 날짜, 같은 날 순서, 항목). 사진·견적은 시각이 없어 같은 날이면 사고 뒤, 날짜 없는 영상 시각은 사고 바로 뒤.
     events = []
     if data.get("photo_date"):
-        events.append({"when": data["photo_date"], "clock": "", "title": "입력한 사진 촬영일", "source": "사용자 입력"})
+        events.append((data["photo_date"], 2, {"when": data["photo_date"], "clock": "", "title": "입력한 사진 촬영일", "source": "사용자 입력"}))
     if st:
-        events.append({"when": acc, "clock": st, "title": "사고 시각(입력)", "source": "사용자 입력"})
+        events.append((acc, 0, {"when": acc, "clock": st, "title": "사고 시각(입력)", "source": "사용자 입력"}))
     if vd:
-        events.append({"when": "날짜 미입력", "clock": vd, "title": "영상 시계 시각", "source": "사용자 입력"})
+        events.append((acc, 1, {"when": "날짜 미입력", "clock": vd, "title": "영상 시계 시각", "source": "사용자 입력"}))
     estimate_date = confirmed_estimate.get("estimate_date") if confirmed_estimate else data.get("estimate_date")
     if estimate_date:
-        events.append({"when": estimate_date, "clock": "", "title": "수리 견적일", "source": "견적서 확인값" if confirmed_estimate else "기존 입력값"})
-    timeline = [{"no": n, **event} for n, event in enumerate(events, 1)]
+        events.append((estimate_date, 3, {"when": estimate_date, "clock": "", "title": "수리 견적일", "source": "견적서 확인값" if confirmed_estimate else "기존 입력값"}))
+    timeline = [{"no": n, **event} for n, (_, _, event) in enumerate(sorted(events, key=lambda e: e[:2]), 1)]
     gaps = []
     if data.get("photo_date") and st:
         photo_no = next(item["no"] for item in timeline if item["title"] == "입력한 사진 촬영일")
-        gaps.append({"after": photo_no, "text": f"{abs(calc.days_before(data['photo_date'], acc))}일",
+        # 간격 표시는 after 번호 뒤에 그려지므로, 사진이 사고 뒤면 사진 바로 앞에 둔다.
+        gaps.append({"after": photo_no if data["photo_date"] < acc else photo_no - 1, "text": f"{abs(calc.days_before(data['photo_date'], acc))}일",
                      "basis": "입력한 사진 촬영일과 사고일"})
     if st and vd:
         accident_no = next(item["no"] for item in timeline if item["title"] == "사고 시각(입력)")
