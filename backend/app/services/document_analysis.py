@@ -79,4 +79,5 @@ def document_draft(content: bytes) -> dict:
     kind = data.get("document_type")
     if not isinstance(kind, str) or kind not in DOCUMENT_TYPES:
         return {"document_type": "unknown", "input": {}}
-    return {"document_type": kind, "input": validated_fields(data.get("fields"), (*EXTRACTABLE_FIELDS, "statement"), text)}
+    names = (*EXTRACTABLE_FIELDS, "statement") if kind == "statement" else EXTRACTABLE_FIELDS
+    return {"document_type": kind, "input": validated_fields(data.get("fields"), names, text)}
