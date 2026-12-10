@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import CompareNote, { AGAIN, NOT_YET, Judge, strike } from './CompareNote.jsx'
+import CompareNote, { AGAIN, NOT_YET, Judge, strike, RunButton } from './CompareNote.jsx'
 
 // [과실비율 추정] 화면 (분석 담당 파일).
 // 기본 비율은 기준표 표(ratio_table.py)에서 프로그램이 옮긴다. AI 추정 숫자(A4)는 그 옆에 나란히 두어 대조한다(2026-12-10 대표님 결정).
@@ -58,7 +58,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       <h3>기준표 숫자와 AI 숫자</h3>
       {!readOnly && !ai && <p className="sub">{NOT_YET}</p>}
       {ai && <CompareNote compare={ai.compare} />}
-      {ai?.stale && <p className="warn" role="status">사고 경위·자료·사고 유형이 바뀌었습니다. 맨 위 [AI 결과 만들기]의 [다시 만들기]를 눌러 주세요.</p>}
+      {ai?.stale && <p className="warn" role="status">사고 경위·자료·사고 유형이 바뀌었습니다. <RunButton label="다시 만들기" /> 를 눌러 주세요.</p>}
       {ai && <p className="sub">{ai.note}</p>}
       <table><thead><tr><th>구분</th><th className="n">비율</th><th>상태</th></tr></thead><tbody>
         <tr><td>기준표 기본 비율 ({data.current_no})</td><td className="n fixed">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>
@@ -73,7 +73,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
         {ai.adjustments.map(row => <tr key={row.id}><td style={strike(row)}>{row.side}</td><td style={strike(row)}>{row.factor}</td><td className="n" style={strike(row)}>{row.delta > 0 ? '+' : ''}{row.delta}</td>
           <td className="sub" style={strike(row)}>{row.source}: “{row.quote}”</td>
           <td><Judge row={row} busy={busy} readOnly={readOnly} onJudge={(id, action) => send(`/${id}/${action}`, 'PUT')} /></td></tr>)}
-      </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? 'AI 키가 생기면 맨 위 [다시 만들기]로 수정요소 후보를 찾습니다.' : '사건 자료 근거가 있는 수정요소 후보가 없습니다.') : '맨 위 [AI 결과 만들기]를 누르면 AI가 사고 경위에서 근거 문장이 있는 수정요소 후보를 찾습니다.'}</p>}
+      </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? <>AI 키가 생기면 <RunButton label="다시 만들기" /> 로 수정요소 후보를 찾습니다.</> : '사건 자료 근거가 있는 수정요소 후보가 없습니다.') : <><RunButton label="AI 결과 만들기" /> 를 누르면 AI가 사고 경위에서 근거 문장이 있는 수정요소 후보를 찾습니다.</>}</p>}
 
       <table><tbody>
         <tr><td>기준표 기본 비율</td><td className="n">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>

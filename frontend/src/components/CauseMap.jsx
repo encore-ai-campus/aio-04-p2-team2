@@ -45,7 +45,7 @@ function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, actions, fileBase, re
   const s = shownState(n, ok)
   return (
     <div className="card" style={{ borderStyle: s === '확정' ? 'solid' : 'dashed' }}>
-      <div className="row"><strong>{n.id} · {n.branch}</strong><St t={s} /></div>
+      <div className="row"><strong>{n.name || `${n.id} · ${n.branch}`}</strong><St t={s} /></div>
       <p>{n.label}</p>
       <p className="sub">시각: {n.time} · 누가 말했나: {n.said_by}</p>
       {n.sources.length === 0
@@ -153,7 +153,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
                 {!fold[b] && nodes.map((n, k) => { const s = shownState(n, ok); return (
                   <button key={n.id} className={'cmnode ' + stClass(s) + (sel === n.id ? ' sel' : '')} aria-pressed={sel === n.id}
                     style={{ left: L.pos[k][0] - BW / 2, top: L.pos[k][1] - BH / 2, width: BW, height: BH }} onClick={() => setSel(n.id)}>
-                    <span className="cmid">{n.id} <St t={s} /></span><span className="cmlabel">{n.label}</span></button>) })}</div> })}
+                    <span className="cmid">{n.name || n.id} <St t={s} /></span><span className="cmlabel">{n.label}</span></button>) })}</div> })}
             </div>
           </div>
         </div>

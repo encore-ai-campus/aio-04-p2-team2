@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { RUN_EVENT } from './CompareNote.jsx'
 
 // [분석 결과] 맨 위의 [AI 초안 만들기] 버튼 (분석 담당 파일).
 // [타임밴드] → [사고 경위 맵]·사고 그림 → [과실비율 추정]의 도표 후보·AI 추정 초안을 차례로 만든다. 만든 초안은 모두 미확정이고, 각 하부 버튼 화면에서 사람이 확인한다.
@@ -18,6 +19,8 @@ export default function DraftAll({ caseId, onDone }) {
       }).catch(() => {})
   }, [caseId])
 
+  const card = useRef(null)
+  const runRef = useRef(null)
   // path: draft-all([다시 만들기]) 또는 restore-previous([이전으로], 바로 앞 결과로 되돌림. AI를 부르지 않는다)
   const send = async path => {
     setBusy(true); setError('')
@@ -32,7 +35,15 @@ export default function DraftAll({ caseId, onDone }) {
     } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
-  return <section className="card" aria-label="AI 결과 만들기">
+  runRef.current = () => { card.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!busy) send('draft-all') }
+  // 각 칸 안의 [AI 결과 만들기]·[다시 만들기] 버튼(CompareNote의 RunButton)이 보내는 신호를 받는다
+  useEffect(() => {
+    const run = () => runRef.current()
+    window.addEventListener(RUN_EVENT, run)
+    return () => window.removeEventListener(RUN_EVENT, run)
+  }, [])
+
+  return <section ref={card} className="card" aria-label="AI 결과 만들기">
     <div className="row"><h2>AI 결과 만들기</h2><span>
       {(steps || made) && <><button className="pick cmbtn" disabled={busy || !hasPrev} title={hasPrev ? '다섯 칸을 바로 앞 결과로 되돌립니다' : '이전 결과가 없습니다'} onClick={() => send('restore-previous')}>이전으로</button>{' '}</>}
       <button className="pick cmbtn" disabled={busy} onClick={() => send('draft-all')}>{busy ? '처리 중…' : steps || made ? '다시 만들기' : 'AI 결과 만들기'}</button>

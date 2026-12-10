@@ -54,7 +54,8 @@ export default function CausemapAi({ caseId, fileBase, original }) {
   }
 
   const cm = data && {
-    branches: BRANCHES, nodes: data.nodes, scene, heads: [], heads_text: '', heads_basis: '방향 정보가 입력되지 않았습니다',
+    // 화면 이름: 단계별 차례 번호(예: 사고 직전 1). 안쪽 번호(AI-ACT-지문)는 확인 유지용으로 그대로 쓴다.
+    branches: BRANCHES, nodes: data.nodes.map((n, k) => ({ ...n, name: `${n.branch} ${data.nodes.slice(0, k + 1).filter(m => m.branch === n.branch).length}` })), scene, heads: [], heads_text: '', heads_basis: '방향 정보가 입력되지 않았습니다',
     notice: '사고 경위 문장을 시간 단계로 나눈 것이며 원인이나 책임 판단이 아닙니다.', note: data.note,
   }
   return <>
@@ -74,7 +75,7 @@ export default function CausemapAi({ caseId, fileBase, original }) {
     </section>
     <SceneCard scene={scene} />
     {show === 'AI' && cm
-      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} actions={n => <Judge row={n} busy={busy} onJudge={confirm} />} fileBase={fileBase} goTimeline={() => {}} />)
+      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} actions={n => <Judge row={n} busy={busy} onJudge={confirm} noBadge />} fileBase={fileBase} goTimeline={() => {}} />)
       : (scene && original?.props?.cm ? cloneElement(original, { cm: { ...original.props.cm, scene } }) : original)}
   </>
 }

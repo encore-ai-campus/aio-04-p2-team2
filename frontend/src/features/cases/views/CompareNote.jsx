@@ -1,7 +1,10 @@
 // [다시 만들기] 뒤 이전 초안과 새 초안 비교 한 줄 (분석 담당 파일). 비교는 서버 프로그램(draft_compare.py)이 한다.
 // 같으면 "이전 초안과 같습니다.", 다르면 개수와 달라진 줄을 이전 것과 나란히 보여 준다.
-export const AGAIN = '자료가 바뀌었습니다. 맨 위 [AI 결과 만들기]의 [다시 만들기]를 눌러 주세요.'
-export const NOT_YET = '맨 위 [AI 결과 만들기]를 누르면 결과가 만들어집니다.'
+// 칸 안의 버튼: 맨 위 "AI 결과 만들기" 칸의 버튼과 같은 일을 한다(DraftAll이 이 신호를 받아 다섯 결과를 만든다).
+export const RUN_EVENT = 'dma-draft-all'
+export const RunButton = ({ label }) => <button className="pick cmbtn" onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
+export const AGAIN = <>자료가 바뀌었습니다. <RunButton label="다시 만들기" /> 를 눌러 주세요.</>
+export const NOT_YET = <><RunButton label="AI 결과 만들기" /> 를 누르면 결과가 만들어집니다.</>
 
 export default function CompareNote({ compare }) {
   if (!compare) return null
@@ -21,12 +24,13 @@ export default function CompareNote({ compare }) {
 export const REJECTED = '사건 자료와 다름'
 export const strike = row => (row.state === REJECTED ? { textDecoration: 'line-through', opacity: 0.6 } : undefined)
 
-export function Judge({ row, busy, onJudge, readOnly = false }) {
+// noBadge: 상태 표시를 이미 다른 자리에 보이는 화면(사고 경위 맵 상자)에서는 상태 표시를 빼고 버튼만 둔다.
+export function Judge({ row, busy, onJudge, readOnly = false, noBadge = false }) {
   const kind = row.state === '사용자 확인' ? ' conf' : row.state === REJECTED ? ' diff' : ''
   return <>
-    <span className={'badge' + kind}>{row.state}</span>
+    {!noBadge && <span className={'badge' + kind}>{row.state}</span>}
     {row.changed && <p className="warn" role="status">이전에 {row.changed.was === REJECTED ? '[사건 자료와 다름]으로 표시한' : '확인한'} 줄 · 글이 바뀜<br /><span className="sub">이전 글: {row.changed.before}</span></p>}
-    {!readOnly && onJudge && <><br />
+    {!readOnly && onJudge && <>{!noBadge && <br />}
       {row.state !== '사용자 확인' && <button className="pick cmbtn" disabled={busy} onClick={() => onJudge(row.id, 'confirm')}>사건 자료와 맞음</button>}{' '}
       {row.state !== REJECTED && <button className="pick cmbtn" disabled={busy} onClick={() => onJudge(row.id, 'reject')}>사건 자료와 다름</button>}
     </>}
