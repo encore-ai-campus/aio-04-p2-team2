@@ -74,7 +74,7 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
       await onChanged()
     } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
-  if (!analysis.selected_chart && !readOnly) return <section className="card"><h2>자료 추천</h2><p>사고유형을 선택하면 해당 유형에 맞는 자료 목록과 업로드 기능이 열립니다.</p><button className="solid-button" type="button" onClick={onEditType}>사건 입력에서 유형 선택</button></section>
+  if (!analysis.selected_chart && !readOnly) return <section className="card"><h2>자료 추천</h2><p>사고유형을 선택하면 해당 유형에 맞는 자료 목록과 업로드 기능이 열립니다.</p><button className="solid-button" type="button" onClick={onEditType}>사건 정보에서 유형 선택</button></section>
   const selectedCandidate = analysis.candidates.find(row => row.chart_no === analysis.selected_chart_no)
   const shownCandidates = analysis.selected_chart ? selectedCandidate ? [selectedCandidate] : [] : analysis.candidates
   return <div className="chart-analysis">
