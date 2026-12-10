@@ -6,12 +6,13 @@ AI 초안과 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. �
 
 from fastapi import APIRouter, HTTPException
 
-from ...agents import timeband_agent
+from ...agents import causemap_agent, timeband_agent
 from ...db.store import case_snapshot, get_created_case, read_case_file
 from ...services import analysis_memory as memory
 
 router = APIRouter()
 TIMEBAND = "timeband"
+CAUSEMAP = "causemap"
 
 
 def _case(case_id):
@@ -36,7 +37,8 @@ def _timeband_view(case_id, record, snapshot):
 @router.get("/api/cases/{case_id}/analysis")
 def analysis_result(case_id: str):
     record, snapshot = _case(case_id)
-    return {"timeband_ai": _timeband_view(case_id, record, snapshot)}
+    return {"timeband_ai": _timeband_view(case_id, record, snapshot),
+            "causemap_ai": _causemap_view(case_id, record, snapshot)}
 
 
 @router.post("/api/cases/{case_id}/analysis/timeband/draft")
@@ -61,3 +63,40 @@ def timeband_confirm(case_id: str, event_id: str):
         raise HTTPException(404, "AI 초안에 이 항목이 없습니다. 초안을 다시 만들어 주세요.")
     memory.confirm(case_id, TIMEBAND, event_id)
     return _timeband_view(case_id, record, snapshot)
+
+
+# ---------- [근인맵] A3 근인 후보 에이전트 ----------
+
+def _causemap_view(case_id, record, snapshot):
+    draft = memory.get_draft(case_id, CAUSEMAP)
+    if not draft:
+        return None
+    ok = memory.confirmed_ids(case_id, CAUSEMAP)
+    current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
+    nodes = [{**node, "state": "사용자 확인" if node["id"] in ok else "미확정"} for node in draft["nodes"]]
+    return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "nodes": nodes,
+            "stale": draft["fingerprint"] != current,
+            "confirmed": sum(node["state"] == "사용자 확인" for node in nodes), "total": len(nodes)}
+
+
+@router.post("/api/cases/{case_id}/analysis/causemap/draft")
+def causemap_draft(case_id: str):
+    record, snapshot = _case(case_id)
+    data = snapshot["input"]
+    try:
+        result = causemap_agent.run(data.get("statement", ""), record["accident_date"], data.get("statement_time", ""), snapshot["files"])
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], data.get("statement", ""), snapshot["files"])
+    memory.save_draft(case_id, CAUSEMAP, result)
+    return _causemap_view(case_id, record, snapshot)
+
+
+@router.put("/api/cases/{case_id}/analysis/causemap/{node_id}/confirm")
+def causemap_confirm(case_id: str, node_id: str):
+    record, snapshot = _case(case_id)
+    draft = memory.get_draft(case_id, CAUSEMAP)
+    if not draft or not any(node["id"] == node_id for node in draft["nodes"]):
+        raise HTTPException(404, "AI 초안에 이 노드가 없습니다. 초안을 다시 만들어 주세요.")
+    memory.confirm(case_id, CAUSEMAP, node_id)
+    return _causemap_view(case_id, record, snapshot)
