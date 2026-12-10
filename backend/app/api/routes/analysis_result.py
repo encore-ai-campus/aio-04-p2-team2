@@ -9,6 +9,8 @@ from fastapi import APIRouter, HTTPException
 from ...agents import causemap_agent, timeband_agent
 from ...db.store import case_snapshot, get_created_case, read_case_file
 from ...services import analysis_memory as memory
+from ...services import estimate_check
+from ...services.analysis_view import build_analysis
 
 router = APIRouter()
 TIMEBAND = "timeband"
@@ -38,7 +40,8 @@ def _timeband_view(case_id, record, snapshot):
 def analysis_result(case_id: str):
     record, snapshot = _case(case_id)
     return {"timeband_ai": _timeband_view(case_id, record, snapshot),
-            "causemap_ai": _causemap_view(case_id, record, snapshot)}
+            "causemap_ai": _causemap_view(case_id, record, snapshot),
+            "calc_check": _calc_check(case_id, record, snapshot)}
 
 
 @router.post("/api/cases/{case_id}/analysis/timeband/draft")
@@ -100,3 +103,15 @@ def causemap_confirm(case_id: str, node_id: str):
         raise HTTPException(404, "AI 초안에 이 노드가 없습니다. 초안을 다시 만들어 주세요.")
     memory.confirm(case_id, CAUSEMAP, node_id)
     return _causemap_view(case_id, record, snapshot)
+
+
+# ---------- [계산표·추정 손해액] 원문 대조 (AI 없음) ----------
+
+def _calc_check(case_id, record, snapshot):
+    calc_result = build_analysis(record, snapshot)["calc"]
+    text = ""
+    if calc_result and calc_result["source_file_id"]:
+        file = next((f for f in snapshot["files"] if f["id"] == calc_result["source_file_id"]), None)
+        if file:
+            text = timeband_agent.text_of(file["name"], read_case_file(case_id, file["id"]))
+    return {"check": estimate_check.check_items(calc_result, text), "damage": estimate_check.damage_table(calc_result)}
