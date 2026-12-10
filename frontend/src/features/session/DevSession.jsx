@@ -34,9 +34,10 @@ export function AccountPicker({ onPicked }) {
   </div>
 }
 
-export function DevSessionBar({ user, onSwitch }) {
+export function DevSessionBar({ user, onSwitch, onSettings }) {
   return <div className="dev-session-bar">
-    <span>개발용 계정 · <strong>{user.name}</strong> <span className="sub">{user.email}</span></span>
-    <button className="text-button" onClick={onSwitch}>계정 바꾸기</button>
+    <span>{user.provider === 'dev' ? '개발용 계정 · ' : '로그인 · '}<strong>{user.nickname || user.name}</strong> <span className="sub">{user.email}</span></span>
+    {user.provider !== 'dev' && <button className="text-button" onClick={onSettings}>계정 설정</button>}
+    <button className="text-button" onClick={onSwitch}>로그아웃</button>
   </div>
 }

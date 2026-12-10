@@ -1,6 +1,8 @@
 """End-to-end local case persistence and upload checks."""
 
 import os
+import base64
+import secrets
 import tempfile
 import unittest
 from io import BytesIO
@@ -15,6 +17,8 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DEMO_DB_PATH"] = str(Path(_tmp.name) / "cases.sqlite3")
 os.environ["DEMO_UPLOAD_DIR"] = str(Path(_tmp.name) / "uploads")
+os.environ["AUTH_DEV_MODE"] = "1"
+os.environ["AUTH_EMAIL_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
 
 from app.main import app  # noqa: E402
 from app.db import store  # noqa: E402
@@ -401,6 +405,121 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertIsNone(client.get(f"/api/cases/{case_id}/workspace").json()["calc"])
         self.assertEqual(client.delete(f"/api/cases/{case_id}/files/{file_id}").status_code, 204)
         self.assertEqual(client.get(f"/api/cases/{case_id}/workspace").json()["estimate_reviews"], [])
+
+
+class SupabaseAuthFlowTest(unittest.TestCase):
+    def test_email_request_cooldown_applies_across_addresses(self):
+        with patch("app.services.supabase_auth.configured", return_value=True), \
+             patch("app.services.supabase_auth.send_otp") as send_otp:
+            client = TestClient(app)
+            first = client.post("/api/auth/email/start", json={"email": "first@example.com"})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()["retry_after"], 30)
+            second = client.post("/api/auth/email/start", json={"email": "second@example.com"})
+            self.assertEqual(second.status_code, 429)
+            self.assertGreaterEqual(int(second.headers["Retry-After"]), 1)
+            send_otp.assert_called_once_with("first@example.com", create_user=True)
+
+    def test_social_only_identity_cannot_become_email_account(self):
+        from app.db import auth_store
+
+        identity = {"id": "22222222-2222-4222-8222-222222222222",
+                    "email": "social@example.com", "email_confirmed_at": "2026-12-10T00:00:00Z",
+                    "identities": [{"id": "google-only", "provider": "google"}]}
+        credentials = {"access_token": "social-access", "refresh_token": "social-refresh"}
+        with patch("app.services.supabase_auth.verify_link", return_value=credentials), \
+             patch("app.services.supabase_auth.user", return_value=identity):
+            client = TestClient(app)
+            result = client.post("/api/auth/email/confirm", json={"token_hash": "a" * 64})
+            self.assertEqual(result.status_code, 400)
+            self.assertIn("대표 이메일", result.json()["detail"])
+            self.assertFalse(auth_store.has_supabase_user(identity["id"]))
+            self.assertIsNone(client.get("/api/session").json()["user"])
+
+    def test_email_login_nickname_multiple_links_and_social_login(self):
+        from app.db import auth_store
+
+        identity = {"id": "11111111-1111-4111-8111-111111111111", "email": "main@example.com",
+                    "email_confirmed_at": "2026-12-10T00:00:00Z",
+                    "identities": [{"id": "email-1", "provider": "email"}]}
+        credentials = {"access_token": "access-test", "refresh_token": "refresh-test", "expires_in": 3600}
+        with patch.dict(os.environ, {"SUPABASE_AUTH_PROVIDERS": "google,kakao,naver"}), \
+             patch("app.services.supabase_auth.configured", return_value=True), \
+             patch("app.services.supabase_auth.enabled_providers", return_value={"google": True, "kakao": True, "custom:naver": True}), \
+             patch("app.services.supabase_auth.send_otp"), \
+             patch("app.services.supabase_auth.verify_link", return_value=credentials) as verify_link, \
+             patch("app.services.supabase_auth.user", side_effect=lambda _: identity), \
+             patch("app.services.supabase_auth.link_url", return_value="https://accounts.example.com/link"), \
+             patch("app.services.supabase_auth.login_url", return_value="https://accounts.example.com/login"), \
+             patch("app.services.supabase_auth.sign_out"):
+            client = TestClient(app)
+            self.assertEqual(client.post("/api/auth/email/start", json={"email": identity["email"]}).status_code, 200)
+            page = client.get("/api/auth/email/confirm?token_hash=" + "a" * 64)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("fetch('/api/auth/email/confirm'", page.text)
+            self.assertIn("dma-auth-links-updated", page.text)
+            self.assertEqual(verify_link.call_count, 0)
+            self.assertIsNone(client.get("/api/session").json()["user"])
+            verified = client.post("/api/auth/email/confirm", json={"token_hash": "a" * 64})
+            self.assertEqual(verified.status_code, 200, verified.text)
+            self.assertEqual(verified.json()["action"], "email_verified")
+            self.assertEqual(client.get("/api/session").json()["user"]["email"], identity["email"])
+            self.assertTrue(client.get("/api/auth/nickname/check?nickname=사고%20도우미").json()["available"])
+            self.assertEqual(client.post("/api/auth/nickname", json={"nickname": "사고 도우미"}).status_code, 200)
+            self.assertEqual(client.post("/api/auth/nickname", json={"nickname": "다른이름"}).status_code, 409)
+            from app.services.supabase_auth import AuthError
+            with patch("app.services.supabase_auth.link_url", side_effect=AuthError("manual linking", 404)):
+                failed = client.get("/api/auth/link/google/start", follow_redirects=False)
+            self.assertEqual(failed.status_code, 303)
+            self.assertIn("reason=manual_linking", failed.headers["location"])
+            client.get("/api/auth/link/google/start", follow_redirects=False)
+            state = client.cookies.get("dma_link_state")
+            conflict = client.get(f"/api/auth/link/callback?state={state}&provider=google&error=server_error&error_code=identity_already_exists", follow_redirects=False)
+            self.assertIn("reason=identity_in_use", conflict.headers["location"])
+            for provider in ("google", "kakao", "naver"):
+                started = client.get(f"/api/auth/link/{provider}/start", follow_redirects=False)
+                self.assertEqual(started.status_code, 303, started.text)
+                self.assertEqual(started.headers["location"], "https://accounts.example.com/link")
+                identity["identities"].append({"id": f"{provider}-provider-id", "identity_id": f"{provider}-identity-id", "provider": "custom:naver" if provider == "naver" else provider})
+                state = client.cookies.get("dma_link_state")
+                callback = client.get(f"/api/auth/link/callback?state={state}&provider={provider}", follow_redirects=False)
+                self.assertEqual(callback.status_code, 303)
+            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["google", "kakao", "naver"])
+            with auth_store._connection() as connection:
+                stored = connection.execute("select identity_id from auth_social_links where user_id = ? and provider = ?",
+                                            (identity["id"], "google")).fetchone()
+            self.assertEqual(stored["identity_id"], "google-identity-id")
+            owner = client.post("/api/cases", json={"title": "인증 사건", "accident_date": "2026-11-17"}).json()
+            self.assertEqual(owner["owner_id"], identity["id"])
+            self.assertEqual(client.delete("/api/session").status_code, 204)
+            expired = client.get("/api/auth/link/google/start", follow_redirects=False)
+            self.assertIn("reason=login_required", expired.headers["location"])
+            login = client.get("/api/auth/social/google/start", follow_redirects=False)
+            self.assertEqual(login.status_code, 302)
+            self.assertEqual(login.headers["location"], "https://accounts.example.com/login")
+            state = client.cookies.get("dma_social_state")
+            social = client.post("/api/auth/social/session", json={"provider": "google", "state": state,
+                **credentials})
+            self.assertEqual(social.status_code, 200, social.text)
+            self.assertEqual(social.json()["user"]["id"], identity["id"])
+            self.assertEqual(auth_store.linked_providers(identity["id"]), {"google", "kakao", "naver"})
+            self.assertEqual(client.post("/api/auth/unlink/start", json={"provider": "google"}).status_code, 200)
+            def remove_google(_access, _identity_id):
+                identity["identities"] = [item for item in identity["identities"] if item["provider"] != "google"]
+            with patch("app.services.supabase_auth.unlink", side_effect=remove_google) as unlink_identity:
+                self.assertEqual(client.get("/api/auth/email/confirm?token_hash=" + "b" * 64).status_code, 200)
+                self.assertIn("google", client.get("/api/auth/identity").json()["linked"])
+                removed = client.post("/api/auth/email/confirm", json={"token_hash": "b" * 64})
+            unlink_identity.assert_called_once_with("access-test", "google-identity-id")
+            self.assertEqual(removed.status_code, 200, removed.text)
+            self.assertEqual(removed.json()["action"], "unlinked")
+            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["kakao", "naver"])
+            client.delete("/api/session")
+            client.get("/api/auth/social/google/start", follow_redirects=False)
+            state = client.cookies.get("dma_social_state")
+            denied = client.post("/api/auth/social/session", json={"provider": "google", "state": state,
+                **credentials})
+            self.assertEqual(denied.status_code, 403)
 
 
 if __name__ == "__main__":

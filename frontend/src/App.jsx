@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import CreatedCaseView from './pages/CreatedCaseView.jsx'
 import SharedCaseView from './pages/SharedCaseView.jsx'
-import { AccountPicker, DevSessionBar } from './features/session/DevSession.jsx'
+import { DevSessionBar } from './features/session/DevSession.jsx'
+import { IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
 
 export default function App() {
@@ -12,32 +13,37 @@ export default function App() {
 function PrivateApp() {
   const [user, setUser] = useState(undefined)
   const [list, setList] = useState(null)
-  const [screen, setScreen] = useState('landing')
+  const [screen, setScreen] = useState(() => {
+    const query = new URLSearchParams(window.location.search)
+    return ['linked', 'unlinked', 'link_failed'].includes(query.get('auth_notice')) || query.get('auth_error') === 'email_link' ? 'account' : 'landing'
+  })
   const [caseId, setCaseId] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
     fetch('/api/session').then(r => r.json()).then(j => setUser(j.user)).catch(() => setErr(SERVER_ERROR))
   }, [])
   useEffect(() => {
-    if (!user) return
+    if (!user?.nickname) return
     setList(null)
     fetch('/api/cases').then(r => {
       if (r.status === 401) { setUser(null); return null }
       if (!r.ok) throw new Error()
       return r.json()
     }).then(j => j && setList(j.cases)).catch(() => setErr(SERVER_ERROR))
-  }, [user?.id])
+  }, [user?.id, user?.nickname])
   const switchAccount = async () => {
     await fetch('/api/session', { method: 'DELETE' })
     setUser(null); setList(null); setCaseId(null); setScreen('landing')
   }
   if (err) return <main><p className="warn">{err}</p></main>
   if (user === undefined) return <main><p>불러오는 중…</p></main>
-  if (!user) return <AccountPicker onPicked={setUser} />
+  if (!user) return <LoginScreen onDevPicked={setUser} onLoggedIn={setUser} />
+  if (!user.nickname) return <NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />
   if (!list) return <main><p>불러오는 중…</p></main>
-  const withBar = content => <><DevSessionBar user={user} onSwitch={switchAccount} />{content}</>
+  const withBar = content => <><DevSessionBar user={user} onSwitch={switchAccount} onSettings={() => setScreen('account')} />{content}</>
   const openCase = id => { setCaseId(id); setScreen('case') }
   const selected = list.find(c => c.id === caseId)
+  if (screen === 'account' && user.provider !== 'dev') return withBar(<IdentitySettings user={user} onBack={() => setScreen('landing')} />)
   if (screen === 'landing') return withBar(<Landing user={user} onCreate={() => setScreen('create')} onList={() => setScreen('list')} />)
   if (screen === 'create') return withBar(<CreateCase onBack={() => setScreen('landing')} onCreated={c => {
     setList(current => [c, ...current]); openCase(c.id)
@@ -59,7 +65,7 @@ function Landing({ user, onCreate, onList }) {
         <button className="landing-action primary" onClick={onCreate}><span>새 사건 만들기</span><small>사건명과 사고일을 입력합니다</small><span aria-hidden="true">→</span></button>
         <button className="landing-action" onClick={onList}><span>기존 사건 보기</span><small>이 계정으로 만든 사건을 선택합니다</small><span aria-hidden="true">→</span></button>
       </div>
-      <p className="landing-note">새 사건에 텍스트를 입력하고 원본 파일을 올려 화면을 구성할 수 있습니다. 로그인 대신 비밀번호 없는 개발용 계정으로 사건을 나누므로 실제 개인정보는 입력하지 마세요.</p>
+      <p className="landing-note">새 사건에 텍스트를 입력하고 원본 파일을 올려 화면을 구성할 수 있습니다.</p>
     </main>
   </div>
 }
@@ -103,6 +109,6 @@ function CaseList({ list, user, onBack, onCreate, onPickCase }) {
     <main className="entry-main case-list-main"><div className="row"><div><span className="landing-kicker">기존 사건</span><h1>어떤 사건을 열까요?</h1></div><button className="solid-button" onClick={onCreate}>새 사건 만들기</button></div>
       <section><h2>내가 만든 사건 <span className="sub">{user.name} · {mine.length}건</span></h2>
         {mine.length ? mine.map(item) : <div className="empty-list">이 계정으로 만든 사건이 없습니다.</div>}</section>
-      {shared.length > 0 && <section><h2>공용 사건 <span className="sub">계정 기능 전에 만든 사건 · {shared.length}건</span></h2>{shared.map(item)}</section>}
+      {user.provider === 'dev' && shared.length > 0 && <section><h2>공용 사건 <span className="sub">계정 기능 전에 만든 사건 · {shared.length}건</span></h2>{shared.map(item)}</section>}
     </main></div>
 }

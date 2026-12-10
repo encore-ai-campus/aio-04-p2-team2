@@ -28,6 +28,20 @@ def _db():
         )""")
         if "owner_id" not in {row[1] for row in connection.execute("pragma table_info(created_cases)")}:
             connection.execute("alter table created_cases add column owner_id text")
+        connection.execute("""create table if not exists auth_users (
+            id text primary key, provider text not null, provider_user_id text not null,
+            email_ciphertext blob not null, nickname text, nickname_key text unique, created_at text not null,
+            unique(provider, provider_user_id))""")
+        connection.execute("""create table if not exists auth_sessions (
+            token_hash text primary key, user_id text not null references auth_users(id),
+            expires_at text not null)""")
+        session_columns = {row[1] for row in connection.execute("pragma table_info(auth_sessions)")}
+        for column in ("access_ciphertext", "refresh_ciphertext", "access_expires_at"):
+            if column not in session_columns:
+                connection.execute(f"alter table auth_sessions add column {column} text")
+        connection.execute("""create table if not exists auth_social_links (
+            user_id text not null references auth_users(id), provider text not null,
+            identity_id text not null unique, primary key(user_id, provider))""")
         connection.execute("""create table if not exists share_links (
             token_hash text primary key, case_id text not null, created_at text not null)""")
         connection.execute("""create table if not exists case_inputs (
