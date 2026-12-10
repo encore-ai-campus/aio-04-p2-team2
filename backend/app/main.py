@@ -8,8 +8,10 @@ from fastapi.staticfiles import StaticFiles
 from .api.routes import analysis, analysis_result, bang, cases, chart_candidate, materials, session, sharing, supabase_login
 from .api.session import case_access_guard
 from .db.auth_store import AuthUnavailable
+from .services import supabase_auth
 
 app = FastAPI(title="DMA 대시보드")
+supabase_auth.warm_up()  # provider switches for the login screen, fetched in the background
 app.middleware("http")(case_access_guard)
 
 

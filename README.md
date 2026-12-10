@@ -62,7 +62,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 
 설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google,kakao`처럼 쉼표로 적습니다. 네이버가 검증되면 `naver`를 추가합니다. 계정 설정에서 각 제공자를 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
 
-로그인·계정 연결 화면은 Supabase Auth의 실제 제공자 활성화 상태도 확인합니다. `.env`에 제공자 이름만 적고 Supabase의 제공자를 켜지 않았다면 버튼에 **Supabase에서 활성화 필요**가 표시됩니다. Supabase 설정을 저장한 뒤 앱 화면을 새로고침하면 연결 버튼이 활성화됩니다.
+로그인·계정 연결 화면은 Supabase Auth의 실제 제공자 활성화 상태도 확인합니다. `.env`에 제공자 이름만 적고 Supabase의 제공자를 켜지 않았다면 버튼에 **Supabase에서 활성화 필요**가 표시됩니다. 서버는 이 상태를 1분 동안 저장해 두므로, Supabase 설정을 저장하고 1분쯤 뒤 앱 화면을 새로고침하면 버튼이 바뀝니다. 서버를 다시 켜면 바로 반영됩니다.
 
 ### 6. 암호화 키와 DB 스키마
 
@@ -101,6 +101,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 - 계정 확인·간편로그인 연결·해제·닉네임 확정처럼 계정을 바꾸는 요청은 항상 Supabase Auth에 다시 확인합니다.
 - 로그아웃은 Supabase를 확인하지 않고 지금 기기의 세션만 지웁니다. 만료된 세션은 로그인할 때와 하루 한 번 정리합니다.
 - 속도를 위해 세션은 60초, 사건 기본 정보(제목·사고일·소유자)는 60초 동안 서버 메모리에 둡니다. 사건 정보를 저장하거나 닉네임을 정하면 바로 지웁니다.
+- 로그인 화면의 간편로그인 상태(Supabase 제공자 켜짐 여부)는 서버가 켜질 때 미리 받아 1분 동안 저장합니다. 1분이 지나면 이전 상태를 바로 보여 주고 뒤에서 새로 받습니다.
 - 설정값: `backend/app/db/auth_store.py`의 `SESSION_DAYS`, `IDLE_DAYS` 등
 
 첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 새 사건, 입력값, 파일과 업로드 원본을 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.

@@ -1,9 +1,20 @@
 """Small server-side client for Supabase Auth. The PostgreSQL URL is separate."""
 
+import logging
 import os
+import threading
+import time
 from urllib.parse import urlsplit
 
 import httpx
+
+# Which social providers Supabase has switched on. They change only when someone edits the
+# Supabase settings, so the answer is kept a while instead of costing ~1s on every login screen.
+PROVIDER_STATUS_SECONDS = 60
+PROVIDER_RETRY_SECONDS = 30
+_providers = {"value": None, "at": 0.0}
+_providers_refreshing = threading.Lock()
+_log = logging.getLogger("uvicorn.error")
 
 
 class AuthError(ValueError):
@@ -18,11 +29,47 @@ def configured():
     return url.startswith("https://") and bool(key)
 
 
-def enabled_providers():
+def _fetch_enabled_providers():
     """Public GoTrue settings report which social providers are actually enabled."""
     settings = _request("GET", "/settings").json()
     external = settings.get("external", {})
-    return {name: bool(enabled) for name, enabled in external.items()}
+    value = {name: bool(enabled) for name, enabled in external.items()}
+    _providers.update(value=value, at=time.monotonic())
+    return value
+
+
+def _refresh_providers_in_background():
+    if not _providers_refreshing.acquire(blocking=False):
+        return  # a refresh is already running
+
+    def run():
+        try:
+            _fetch_enabled_providers()
+        except Exception as error:  # network, bad JSON: never let a background refresh go silent
+            # Keep the last answer and try again a little later.
+            _log.warning("간편로그인 상태를 Supabase에서 갱신하지 못해 이전 상태를 씁니다: %s", error)
+            _providers["at"] = time.monotonic() - PROVIDER_STATUS_SECONDS + PROVIDER_RETRY_SECONDS
+        finally:
+            _providers_refreshing.release()
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def enabled_providers():
+    """Provider switches, kept for PROVIDER_STATUS_SECONDS. When the kept answer is old it is still
+    returned at once and renewed in the background, so only the very first call waits for Supabase."""
+    value = _providers["value"]
+    if value is None:
+        return _fetch_enabled_providers()
+    if time.monotonic() - _providers["at"] >= PROVIDER_STATUS_SECONDS:
+        _refresh_providers_in_background()
+    return value
+
+
+def warm_up():
+    """Fetch the provider switches while the server starts, before the first login screen asks."""
+    if configured() and _providers["value"] is None:
+        _refresh_providers_in_background()
 
 
 def _url(path):
