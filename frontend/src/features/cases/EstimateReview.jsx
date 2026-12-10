@@ -46,7 +46,7 @@ function ReviewForm({ file, review, caseId, onChanged }) {
     <div className="row"><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></div>
     {!confirmed && <p role="status" className="warn">{manual ? '입력이 필요합니다. 사진·PDF는 \'AI로 읽기\'를 쓰거나, 원본을 보며 견적일과 항목·금액을 입력한 뒤 ' : '새 견적서입니다. 원본과 대조한 뒤 '}'원본 대조 후 확인 저장'을 눌러야 계산표·근인맵에 반영됩니다.</p>}
     <p className="sub">{review?.extraction_note || '원본을 보며 항목과 금액을 입력해 주세요.'} 자동 추출값은 계산에 바로 사용되지 않습니다.</p>
-    {readable && <p><button className="pick cmbtn" type="button" onClick={readByAi} disabled={reading || busy}>{reading ? 'AI가 읽는 중…' : 'AI로 읽기'}</button></p>}
+    {readable && <p><button className="pick cmbtn" type="button" onClick={readByAi} disabled={reading || busy}>{reading ? 'AI가 읽는 중…' : 'AI로 읽기'}</button> <span className="sub">사진은 글자가 똑바로 서게 올려 주세요. 눕거나 거꾸로면 잘못 읽을 수 있습니다.</span></p>}
     {aiFilled && <p role="status" className="warn">AI가 읽은 초안이며 아직 저장되지 않았습니다. 원본과 대조해 주세요.</p>}
     <div className="estimate-meta"><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /></label></div>

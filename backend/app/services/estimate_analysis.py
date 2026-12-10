@@ -31,14 +31,17 @@ def extract_draft(name: str, content: bytes):
         except ValueError:
             pass
     for line in text.splitlines():
-        match = re.match(r"^\s*(.+?)\s+([\d,]+)\s*원?\s*$", line)
+        match = re.match(r"^\s*(.+?)[\s:：₩]+(\d[\d,]*)\s*원?\s*$", line)
         if not match:
             continue
         label, raw = match.groups()
         amount = int(raw.replace(",", ""))
-        if amount > 10**12:
+        compact = re.sub(r"\s", "", label)  # "합 계"처럼 띄어 쓴 말도 알아본다
+        # 돈이 아닌 숫자와, 항목을 다시 더한 줄은 항목이 아니다.
+        if amount > 10**12 or re.search(r"소계|공급가|차량번호|차대번호|등록번호|접수번호|계좌|연식|주행거리|연락처|전화", compact):
             continue
-        if re.search(r"합계|총액|총계|total", label, re.IGNORECASE):
+        label = re.sub(r"(\s+\d{1,3})?\s+\d{1,3}(,\d{3})+\s*원?$", "", label)  # 항목명 뒤의 수량·단가
+        if re.search(r"합계|총액|총계|total", compact, re.IGNORECASE):
             draft["document_total"] = amount
         elif len(draft["items"]) < 50 and len(label.strip()) <= 100:
             draft["items"].append({"name": label.strip(), "amount": amount})
