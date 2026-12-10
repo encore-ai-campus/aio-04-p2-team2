@@ -25,8 +25,8 @@ COMMON_RULES = (
 )
 
 
-def ask_json(system, user, timeout=60):
-    """OpenAI에 한 번 묻고 JSON(dict)을 돌려준다.
+def ask_json(system, user, timeout=60, rules=COMMON_RULES):
+    """OpenAI에 한 번 묻고 JSON(dict)을 돌려준다. rules는 시스템 지시 앞에 붙는 규칙(기본은 공통 규칙).
 
     키가 없으면 LlmNotConfigured, 연결·상태 코드·JSON 형식 문제는 LlmError.
     """
@@ -38,7 +38,7 @@ def ask_json(system, user, timeout=60):
                               headers={"Authorization": f"Bearer {key}"},
                               json={"model": MODEL, "temperature": 0,
                                     "response_format": {"type": "json_object"},
-                                    "messages": [{"role": "system", "content": COMMON_RULES + "\n" + system},
+                                    "messages": [{"role": "system", "content": rules +"\n" + system},
                                                  {"role": "user", "content": user}]},
                               timeout=timeout)
     except httpx.HTTPError as error:

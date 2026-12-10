@@ -9,10 +9,10 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ...agents import causemap_agent, timeband_agent
-from ...db.store import case_snapshot, get_created_case, read_case_file
+from ...agents import causemap_agent, ratio_agent, scene_agent, timeband_agent
+from ...db.store import case_snapshot, get_created_case, read_case_file, shared_case
 from ...services import analysis_memory as memory
-from ...services import estimate_check, ratio_table
+from ...services import estimate_check, ratio_table, scene_layout
 from ...services.analysis_view import build_analysis
 
 router = APIRouter()
@@ -45,7 +45,8 @@ def analysis_result(case_id: str):
     return {"timeband_ai": _timeband_view(case_id, record, snapshot),
             "causemap_ai": _causemap_view(case_id, record, snapshot),
             "calc_check": _calc_check(case_id, record, snapshot),
-            "ratio": _ratio(case_id, snapshot)}
+            "ratio": _ratio(case_id, record, snapshot),
+            "scene": _scene_view(case_id, record, snapshot)}
 
 
 def _make_timeband(case_id, record, snapshot):
@@ -131,37 +132,158 @@ def _calc_check(case_id, record, snapshot):
     return {"check": estimate_check.check_items(calc_result, text), "damage": estimate_check.damage_table(calc_result)}
 
 
-# ---------- [과실비율 추정] 기준표 기본 비율 (AI 없음) ----------
+# ---------- [과실비율 추정] 기준표 기본 비율 + A4 AI 추정 숫자 ----------
 
 RATIO_SIDE = "ratio_side"
+RATIO_AI = "ratio_ai"
 
 
 class SideReq(BaseModel):
     side: Literal["A", "B"]
 
 
-def _ratio(case_id, snapshot):
-    side = memory.get_draft(case_id, RATIO_SIDE) or ""
-    return {"notice": ratio_table.NOTICE, **ratio_table.base_ratio(snapshot["input"].get("selected_chart_no", ""), side)}
+def _fingerprint(record, snapshot):
+    return timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
+
+
+def _base(case_id, snapshot):
+    return ratio_table.base_ratio(snapshot["input"].get("selected_chart_no", ""), memory.get_draft(case_id, RATIO_SIDE) or "")
+
+
+def _with_side(a, side):
+    out = {"a": a, "b": 100 - a}
+    if side:
+        out["gap"], out["eul"] = (a, 100 - a) if side == "A" else (100 - a, a)
+    return out
+
+
+def _ratio_ai_view(case_id, record, snapshot, base):
+    draft = memory.get_draft(case_id, RATIO_AI)
+    if not draft:
+        return None
+    ok = memory.confirmed_ids(case_id, RATIO_AI)
+    rows = [{**row, "state": "사용자 확인" if row["id"] in ok else "미확정"} for row in draft["adjustments"]]
+    confirmed = [row for row in rows if row["state"] == "사용자 확인"]
+    side = base.get("our_side", "")
+    return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "adjustments": rows,
+            "ai": _with_side(draft["ai"]["a"], side) if draft["ai"] else None, "check": draft["check"],
+            "estimate": _with_side(ratio_agent.recount(base["a"], confirmed), side),
+            "stale": draft["fingerprint"] != _fingerprint(record, snapshot) or draft["chart_no"] != base["chart_no"],
+            "confirmed": len(confirmed), "total": len(rows)}
+
+
+def _ratio(case_id, record, snapshot):
+    base = _base(case_id, snapshot)
+    result = {"notice": ratio_table.NOTICE, **base}
+    if base["status"] == "기본 비율":
+        result["ai_draft"] = _ratio_ai_view(case_id, record, snapshot, base)
+    return result
+
+
+def _make_ratio(case_id, record, snapshot):
+    """A4를 돌려 초안을 저장한다. 도표나 사고 경위가 없으면 ValueError."""
+    base = _base(case_id, snapshot)
+    result = ratio_agent.run(base, snapshot["input"].get("statement", ""))
+    result["fingerprint"], result["chart_no"] = _fingerprint(record, snapshot), base["chart_no"]
+    memory.save_draft(case_id, RATIO_AI, result)
+
+
+def _ratio_step_view(case_id, record, snapshot):
+    view = _ratio_ai_view(case_id, record, snapshot, _base(case_id, snapshot))
+    return {"method": view["method"], "total": view["total"]}
+
+
+@router.get("/api/cases/{case_id}/analysis/ratio")
+def ratio_view(case_id: str):
+    record, snapshot = _case(case_id)
+    return _ratio(case_id, record, snapshot)
+
+
+@router.get("/api/shared/{token}/analysis/ratio")
+def shared_ratio_view(token: str):
+    """공유 화면(읽기 전용)용. 사건 담당자가 고른 갑의 자리와 AI 추정까지 그대로 보여 주고, 고치지는 못한다."""
+    record = shared_case(token)
+    if not record:
+        raise HTTPException(404, "공유 링크가 없거나 취소되었습니다")
+    return _ratio(record["id"], record, case_snapshot(record["id"]))
 
 
 @router.put("/api/cases/{case_id}/analysis/ratio/side")
 def ratio_side(case_id: str, body: SideReq):
     """갑이 기준표의 A·B 중 어느 자리인지 사람이 고른다. 서버 메모리에 둔다."""
-    _, snapshot = _case(case_id)
+    record, snapshot = _case(case_id)
     memory.save_draft(case_id, RATIO_SIDE, body.side)
-    return _ratio(case_id, snapshot)
+    return _ratio(case_id, record, snapshot)
+
+
+@router.post("/api/cases/{case_id}/analysis/ratio/draft")
+def ratio_draft(case_id: str):
+    record, snapshot = _case(case_id)
+    try:
+        _make_ratio(case_id, record, snapshot)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return _ratio(case_id, record, snapshot)
+
+
+@router.put("/api/cases/{case_id}/analysis/ratio/{adjustment_id}/confirm")
+def ratio_confirm(case_id: str, adjustment_id: str):
+    record, snapshot = _case(case_id)
+    draft = memory.get_draft(case_id, RATIO_AI)
+    if not draft or not any(row["id"] == adjustment_id for row in draft["adjustments"]):
+        raise HTTPException(404, "AI 초안에 이 수정요소가 없습니다. 초안을 다시 만들어 주세요.")
+    memory.confirm(case_id, RATIO_AI, adjustment_id)
+    return _ratio(case_id, record, snapshot)
+
+
+# ---------- [근인맵] 가운데 원반의 사고 그림 ----------
+
+SCENE = "scene"
+
+
+def _scene_view(case_id, record, snapshot):
+    """그림은 볼 때마다 프로그램이 짠다. 도표·갑의 자리가 바뀌면 바로 따라 바뀐다. 방위·움직임만 초안에서 가져온다."""
+    draft = memory.get_draft(case_id, SCENE)
+    scene = scene_layout.compose(snapshot["input"].get("selected_chart_no", ""), memory.get_draft(case_id, RATIO_SIDE) or "", draft)
+    scene["draft"] = None if not draft else {
+        "method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "vehicles": draft["vehicles"],
+        "stale": draft["fingerprint"] != _fingerprint(record, snapshot), "total": len(draft["vehicles"])}
+    return scene
+
+
+def _make_scene(case_id, record, snapshot):
+    """사고 그림 에이전트를 돌려 방위·움직임 초안을 저장한다. 사고 경위가 없으면 ValueError."""
+    result = scene_agent.run(snapshot["input"].get("statement", ""))
+    result["fingerprint"] = _fingerprint(record, snapshot)
+    memory.save_draft(case_id, SCENE, result)
+
+
+def _scene_step_view(case_id, record, snapshot):
+    draft = _scene_view(case_id, record, snapshot)["draft"]
+    return {"method": draft["method"], "total": draft["total"]}
+
+
+@router.post("/api/cases/{case_id}/analysis/scene/draft")
+def scene_draft(case_id: str):
+    record, snapshot = _case(case_id)
+    try:
+        _make_scene(case_id, record, snapshot)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return _scene_view(case_id, record, snapshot)
 
 
 # ---------- [AI 초안 만들기] 한 번에 실행 (오케스트레이터) ----------
 
-STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("근인맵", CAUSEMAP, _make_causemap, _causemap_view)]
+STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("근인맵", CAUSEMAP, _make_causemap, _causemap_view),
+         ("사고 그림", SCENE, _make_scene, _scene_step_view), ("과실비율 추정", RATIO_AI, _make_ratio, _ratio_step_view)]
+METHOD_TEXT = {"AI": "AI 초안", "규칙 기반": "규칙 기반"}
 
 
 @router.post("/api/cases/{case_id}/analysis/draft-all")
 def draft_all(case_id: str):
-    """버튼 순서대로 A1(타임밴드) → A3(근인맵)을 차례로 돌린다. 한쪽이 실패해도 다른 쪽은 계속한다.
-    결과는 순서가 아니라 이름(key)으로 짝짓는다. [과실비율 추정]과 [계산표]는 AI가 없어 여기서 돌리지 않는다."""
+    """하부 버튼 순서대로 A1(타임밴드) → A3(근인맵) → 사고 그림 → A4(과실비율 추정)를 차례로 돌린다.
+    한쪽이 실패해도 다른 쪽은 계속한다. 결과는 순서가 아니라 이름(key)으로 짝짓는다. [계산표]는 AI가 없어 돌리지 않는다."""
     record, snapshot = _case(case_id)
     steps = []
     for name, key, make, view in STEPS:
@@ -174,6 +296,10 @@ def draft_all(case_id: str):
             steps.append({"name": name, "key": key, "status": "실패", "message": "초안을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요."})
             continue
         result = view(case_id, record, snapshot)
+        if result["method"] not in METHOD_TEXT:  # A4는 키가 없으면 숫자를 지어내지 않는다.
+            steps.append({"name": name, "key": key, "status": "건너뜀", "method": result["method"], "total": 0,
+                          "message": "AI 키가 없어 AI 추정 숫자를 만들지 않았습니다. 기준표 기본 비율만 보여 줍니다."})
+            continue
         steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
-                      "message": f"{'AI 초안' if result['method'] == 'AI' else '규칙 기반'} {result['total']}건 · 모두 미확정"})
+                      "message": f"{METHOD_TEXT[result['method']]} {result['total']}건 · 모두 미확정"})
     return {"steps": steps}

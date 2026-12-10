@@ -53,6 +53,14 @@ class ApiTest(unittest.TestCase):
         self.assertEqual((picked["gap"], picked["eul"]), (100, 0))
         self.assertEqual(client.put(f"{base}/ratio/side", json={"side": "C"}).status_code, 422)
 
+        # 공유 화면: 계정 없이 링크로 읽기만 한다. 담당자가 고른 갑의 자리(B)가 그대로 보인다.
+        token = client.post(f"/api/cases/{case_id}/share-links").json()["token"]
+        guest = TestClient(app)
+        shared = guest.get(f"/api/shared/{token}/analysis/ratio").json()
+        self.assertEqual((shared["our_side"], shared["gap"], shared["eul"]), ("B", 100, 0))
+        self.assertEqual(guest.get("/api/shared/없는토큰/analysis/ratio").status_code, 404)
+        self.assertEqual(guest.put(f"{base}/ratio/side", json={"side": "A"}).status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

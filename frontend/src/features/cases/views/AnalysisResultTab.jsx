@@ -19,9 +19,7 @@ export default function AnalysisResultTab({ item, view, active, onChange, select
     {active === '타임밴드' && <section className="card"><h2>타임밴드</h2><p className="sub">입력한 날짜와 시각만 표시합니다. 영상 시각의 날짜는 입력되지 않았으므로 추정하지 않습니다.</p>
       {timeline.length ? <table><thead><tr><th>번호</th><th>일자</th><th>시각</th><th>내용</th><th>출처</th></tr></thead><tbody>{timeline.map(row => { const gap = gaps.find(item => item.after === row.no); return <Fragment key={row.no}><tr className={selectedTimeline === row.no ? 'sel' : ''}><td>{row.no}</td><td>{row.when}</td><td>{row.clock || '미입력'}</td><td>{row.title}</td><td>{row.source}</td></tr>{gap && <tr><td colSpan={5} className="sub">↓ {gap.text} · {gap.basis}</td></tr>}</Fragment> })}</tbody></table> : <p>날짜나 시각을 입력하면 항목이 표시됩니다.</p>}</section>}
     {active === '타임밴드' && !readOnly && <TimebandAi key={draftRound} caseId={item.id} />}
-    {active === '과실비율 추정' && (readOnly
-      ? <section className="card"><h2>과실비율 추정</h2><p>공유 화면에서는 과실비율 추정을 보여 주지 않습니다.</p></section>
-      : <RatioTab caseId={item.id} />)}
+    {active === '과실비율 추정' && <RatioTab caseId={item.id} dataBase={fileBase.replace(/\/files$/, '')} readOnly={readOnly} />}
     {active === '계산표·추정 손해액' && <section className="card"><h2>계산표 · 추정 손해액</h2>{calc ? <><p className="sub">출처: {calc.source}{calc.source_file_id && <> · <a href={`${fileBase}/${calc.source_file_id}`}>원본 다운로드</a></>}</p><table><tbody>{calc.items.map((row, index) => <tr key={index}><td>{row.name}</td><td className="n">{won(row.amount)}</td></tr>)}<tr><td>견적서 합계란</td><td className="n">{won(calc.doc_total)}</td></tr><tr><td className="fixed">프로그램 재계산</td><td className="n fixed">{won(calc.recount)}</td></tr><tr><td>차이</td><td className="n">{calc.diff == null ? '합계 미입력' : `${won(Math.abs(calc.diff))} (${calc.diff_text})`}</td></tr></tbody></table><p className="sub">{calc.note}</p></> : <p>확인된 견적 데이터가 없습니다.{!readOnly && ' [자료 추천]에서 수리 견적서를 업로드하고 항목을 확인해 주세요.'}</p>}</section>}
     {active === '계산표·추정 손해액' && !readOnly && <CalcCheck caseId={item.id} />}
     {active === '근인맵' && (readOnly ? originalMap : <CausemapAi key={draftRound} caseId={item.id} fileBase={fileBase} original={originalMap} />)}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 // [분석 결과] 맨 위의 [AI 초안 만들기] 버튼 (분석 담당 파일).
-// [타임밴드] → [근인맵] 초안을 차례로 만든다. 만든 초안은 모두 미확정이고, 각 하부 버튼 화면에서 사람이 확인한다.
+// [타임밴드] → [근인맵]·사고 그림 → [과실비율 추정] 초안을 차례로 만든다. 만든 초안은 모두 미확정이고, 각 하부 버튼 화면에서 사람이 확인한다.
 export default function DraftAll({ caseId, onDone }) {
   const [busy, setBusy] = useState(false)
   const [steps, setSteps] = useState(null)
@@ -20,7 +20,7 @@ export default function DraftAll({ caseId, onDone }) {
 
   return <section className="card" aria-label="AI 초안 만들기">
     <div className="row"><h2>AI 초안 만들기</h2><button className="pick cmbtn" disabled={busy} onClick={run}>{busy ? '만드는 중…' : steps ? '다시 만들기' : 'AI 초안 만들기'}</button></div>
-    <p className="sub">[타임밴드]와 [근인맵] 초안을 차례로 만듭니다. 초안은 모두 미확정이며, 각 화면에서 원문과 맞춰 보고 확인해 주세요. [과실비율 추정]과 [계산표·추정 손해액]은 AI 없이 프로그램이 바로 보여 줍니다.</p>
+    <p className="sub">[타임밴드] → [근인맵]·사고 그림 → [과실비율 추정] 순서로 초안을 만듭니다. 초안은 모두 미확정이며, 각 화면에서 원문과 맞춰 보고 확인해 주세요. [계산표·추정 손해액]은 AI 없이 프로그램이 바로 보여 줍니다.</p>
     {error && <p role="alert" className="warn">{error}</p>}
     {steps && <ul>{steps.map(step => <li key={step.key}>
       <span className="fixed">{step.name}</span> <span className={'badge' + (step.status === '완료' ? ' conf' : step.status === '실패' ? ' diff' : '')}>{step.status}</span> <span className="sub">{step.message}</span>

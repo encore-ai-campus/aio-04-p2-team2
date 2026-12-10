@@ -28,14 +28,21 @@ class DraftAllTest(unittest.TestCase):
 
     def test_no_statement_skips_both(self):
         steps = self.client.post(self.url).json()["steps"]
-        self.assertEqual([(s["key"], s["status"]) for s in steps], [("timeband", "건너뜀"), ("causemap", "건너뜀")])
+        self.assertEqual([(s["key"], s["status"]) for s in steps],
+                         [("timeband", "건너뜀"), ("causemap", "건너뜀"), ("scene", "건너뜀"), ("ratio_ai", "건너뜀")])
 
     def test_runs_both_in_button_order(self):
         self.client.put(f"/api/cases/{self.case_id}/input", json={
             "statement": "2026-12-05 08:40 교차로에서 직진하던 중 좌회전 차량과 부딪쳤습니다. 이후 경찰에 신고했습니다."})
         steps = self.client.post(self.url).json()["steps"]
-        self.assertEqual([(s["name"], s["status"]) for s in steps], [("타임밴드", "완료"), ("근인맵", "완료")])
-        self.assertTrue(all(s["method"] != "AI" for s in steps))  # 키가 없으므로 규칙 기반
+        self.assertEqual([(s["name"], s["status"]) for s in steps],
+                         [("타임밴드", "완료"), ("근인맵", "완료"), ("사고 그림", "완료"), ("과실비율 추정", "건너뜀")])
+        self.assertTrue(all(s.get("method") != "AI" for s in steps))  # 키가 없으므로 규칙 기반
+        self.assertIn("사고 유형", steps[3]["message"])  # 도표를 고르지 않음
+        self.client.put(f"/api/cases/{self.case_id}/selected-chart", json={"chart_no": "차3-6"})
+        steps = self.client.post(self.url).json()["steps"]
+        self.assertEqual(steps[3]["status"], "건너뜀")
+        self.assertIn("AI 키가 없어", steps[3]["message"])  # 키 없이 숫자를 지어내지 않는다
         view = self.client.get(f"/api/cases/{self.case_id}/analysis").json()
         self.assertTrue(view["timeband_ai"]["total"] >= 1 and view["causemap_ai"]["total"] >= 1)
         self.assertEqual(view["timeband_ai"]["confirmed"] + view["causemap_ai"]["confirmed"], 0)
@@ -44,7 +51,7 @@ class DraftAllTest(unittest.TestCase):
         self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": "2026-12-05 교차로에서 부딪쳤습니다."})
         with mock.patch.object(timeband_agent, "run", side_effect=RuntimeError("secret-key-xyz")):
             steps = self.client.post(self.url).json()["steps"]
-        self.assertEqual([s["status"] for s in steps], ["실패", "완료"])
+        self.assertEqual([s["status"] for s in steps], ["실패", "완료", "완료", "건너뜀"])
         self.assertNotIn("secret-key-xyz", steps[0]["message"])
 
     def test_other_account_cannot_run(self):
