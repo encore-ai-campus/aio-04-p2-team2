@@ -1,21 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import Bang from '../components/Bang.jsx'
 import ChartAnalysis from '../features/cases/ChartAnalysis.jsx'
+import CaseTypeSelection from '../features/cases/CaseTypeSelection.jsx'
 import AnalysisResultTab from '../features/cases/views/AnalysisResultTab.jsx'
 import CaseInfoTab from '../features/cases/views/CaseInfoTab.jsx'
 import CaseInputScreen from '../features/cases/views/CaseInputScreen.jsx'
 import DashboardTab from '../features/cases/views/DashboardTab.jsx'
 import ShareTab from '../features/cases/views/ShareTab.jsx'
 import TimelineFooter from '../features/cases/views/TimelineFooter.jsx'
+import { caseNumberForAccidentDate } from '../features/cases/views/format.js'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
 
 const EMPTY = { place: '', statement_time: '', video_time: '', photo_date: '', statement: '', estimate_date: '', doc_total: '', items: [], type_id: '', fact_overrides: {}, selected_chart_no: '' }
+const EDITABLE_FIELDS = ['title', 'accident_date', 'statement', 'place', 'statement_time', 'video_time', 'photo_date']
 
-export default function CreatedCaseView({ item, onHome, onList }) {
+const inputForm = view => ({
+  ...Object.fromEntries(Object.entries(EMPTY).map(([key, fallback]) => [key, view.input[key] ?? fallback])),
+  title: view.case.title,
+  accident_date: view.case.accident_date
+})
+
+export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   const [tab, setTab] = useState('대시보드')
-  const [returnTab, setReturnTab] = useState('대시보드')
+  const [editing, setEditing] = useState(false)
   const [view, setView] = useState(null)
-  const [form, setForm] = useState(EMPTY)
+  const [form, setForm] = useState({ ...EMPTY, title: item.title, accident_date: item.accident_date })
   const [analysisSection, setAnalysisSection] = useState('타임밴드')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -29,25 +38,55 @@ export default function CreatedCaseView({ item, onHome, onList }) {
     if (!response.ok) throw new Error('사건 자료를 불러오지 못했습니다.')
     const result = await response.json()
     setView(result)
-    if (replaceForm) setForm({ ...EMPTY, ...result.input, doc_total: result.input.doc_total ?? '' })
+    if (replaceForm) setForm(inputForm(result))
+    return result
   }
   useEffect(() => { load(true).catch(cause => setError(cause.message)) }, [item.id])
 
-  const unsaved = useRef(false)  // 자료 추천(확인 사실·견적서)에 저장하지 않은 값이 있는지
+  const unsaved = useRef(false)
   const canLeave = () => !unsaved.current || window.confirm('저장하지 않은 변경이 있습니다. 저장하지 않고 이동할까요?')
-  const go = name => { if (name !== tab && canLeave()) setTab(name) }
-  const openInput = () => { if (tab !== '사건 입력' && canLeave()) { setReturnTab(tab); setTab('사건 입력') } }
-  const goTimeline = number => { if (!canLeave()) return; setSelectedTimeline(number); setAnalysisSection('타임밴드'); setTab('분석 결과') }
+  const openInput = () => {
+    if (!canLeave()) return
+    setForm(inputForm(view))
+    setError('')
+    setMessage('')
+    setEditing(true)
+  }
+  const closeInput = () => {
+    if (!canLeave()) return false
+    if (!editing) return true
+    if (saving) return false
+    const savedForm = inputForm(view)
+    const changed = EDITABLE_FIELDS.some(key => form[key] !== savedForm[key])
+    if (changed && !window.confirm('저장하지 않은 수정 내용을 버릴까요?')) return false
+    setForm(savedForm)
+    setError('')
+    setEditing(false)
+    return true
+  }
+  const changeTab = next => {
+    if (next !== tab && closeInput()) setTab(next)
+  }
+  const goTimeline = number => {
+    if (!closeInput()) return
+    setSelectedTimeline(number)
+    setAnalysisSection('타임밴드')
+    setTab('분석 결과')
+  }
   const saveInput = async event => {
     event.preventDefault(); setSaving(true); setError(''); setMessage('')
     // Keep legacy estimate values already stored for this case; the input screen no longer edits them.
-    const body = { ...form, doc_total: form.doc_total === '' ? null : Number(form.doc_total),
+    const body = { ...form, fact_overrides: view.input.fact_overrides || {},
+      doc_total: form.doc_total === '' ? null : Number(form.doc_total),
       items: form.items.filter(row => row.name.trim() || row.amount !== '').map(row => ({ name: row.name.trim(), amount: Number(row.amount) })) }
     try {
       const response = await fetch(`/api/cases/${item.id}/input`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
       const result = await response.json()
       if (!response.ok) throw new Error(result.detail || '입력값을 저장하지 못했습니다.')
-      await load(true); setSelectedNode(null); setMessage('사고 내용을 저장했습니다. 이제 사고유형을 추천받을 수 있습니다.')
+      const saved = await load(true)
+      onCaseSaved(saved.case)
+      setEditing(false)
+      setSelectedNode(null); setMessage('사건 정보를 저장했습니다.')
     } catch (cause) { setError(cause.message) } finally { setSaving(false) }
   }
   const confirmNode = async nodeId => {
@@ -60,21 +99,26 @@ export default function CreatedCaseView({ item, onHome, onList }) {
   }
 
   if (!view) return <main><p>{error || '불러오는 중…'}</p></main>
+  const savedCase = view.case
+  const caseNumber = caseNumberForAccidentDate(savedCase, editing ? form.accident_date : savedCase.accident_date)
+  const displayedAccidentDate = editing ? form.accident_date : savedCase.accident_date
   return <>
     <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 로그인 대신 비밀번호 없는 개발용 계정으로 사건을 구분합니다.</div>
-    <header className="workspace-header"><div><h1>{item.title}</h1><span className="sub">{item.id} · 사고일 {item.accident_date} · 사용자 사건</span></div>
-      <div className="workspace-actions"><button className="text-button" onClick={() => go('마방')}>사건 마방</button><button className="text-button" onClick={() => canLeave() && onList()}>사건 목록</button><button className="text-button" onClick={() => canLeave() && onHome()}>첫 화면</button></div></header>
-    {tab !== '사건 입력' && <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => go(name)}>{name}</button>)}</nav>}
+    <header className="workspace-header"><div><h1>{savedCase.title}</h1><span className="sub">{caseNumber && `${caseNumber} · `}사고일 {displayedAccidentDate} · 사용자 사건</span></div>
+      <div className="workspace-actions"><button className="text-button" onClick={() => changeTab('마방')}>사건 마방</button><button className="text-button" onClick={() => { if (closeInput()) onList() }}>사건 목록</button><button className="text-button" onClick={() => { if (closeInput()) onHome() }}>첫 화면</button></div></header>
+    <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => changeTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
       {error && <p role="alert" className="warn">{error}</p>}{message && <p role="status" className="fixed">{message}</p>}
-      {tab === '대시보드' && <DashboardTab item={item} view={view} onInput={openInput} onMaterials={() => setTab('자료 추천')} />}
-      {tab === '사건 입력' && <CaseInputScreen item={item} form={form} setForm={setForm} onSubmit={saveInput} busy={saving} analysis={view.chart_analysis} savedInput={view.input} onChanged={() => load(true)} onSelected={() => setTab('자료 추천')} onBack={() => setTab(returnTab)} />}
-      {tab === '사건 정보' && <CaseInfoTab item={item} view={view} onEdit={openInput} />}
-      {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={openInput} onDirtyChange={value => { unsaved.current = value }} />}
-      {tab === '분석 결과' && <AnalysisResultTab item={item} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
+      {tab === '대시보드' && <DashboardTab item={savedCase} view={view} onInput={() => changeTab('사건 정보')} onMaterials={() => changeTab('자료 추천')} />}
+      {tab === '사건 정보' && <CaseInfoTab item={savedCase} view={view} onEdit={openInput} onBack={closeInput}
+        editor={editing && <CaseInputScreen item={savedCase} view={view} form={form} setForm={setForm} onSubmit={saveInput} busy={saving} />}
+        typeSelection={!editing && <CaseTypeSelection caseId={item.id} analysis={view.chart_analysis} savedInput={view.input} draft={form}
+          savingInput={saving} onChanged={load} onSelected={() => changeTab('자료 추천')} />} />}
+      {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={() => changeTab('사건 정보')} onDirtyChange={value => { unsaved.current = value }} />}
+      {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
       {tab === '사건 공유' && <ShareTab caseId={item.id} shareLink={shareLink} setShareLink={setShareLink} onMessage={setMessage} onError={setError} />}
       {tab === '마방' && <Bang caseId={item.id} />}
     </main>
-    <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={openInput} />
+    <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={() => changeTab('사건 정보')} />
   </>
 }

@@ -8,8 +8,19 @@ from .causemap_analysis import build_nodes
 from ..db.store import case_snapshot
 from ..data.types_data import EVIDENCE, FRAGILE, TYPES, WHERE
 
+NUMBER_LABELS = {
+    "case_number": "사건 번호",
+    "insurance_claim_number": "보험사 사고접수번호",
+    "police_report_number": "경찰 교통사고 접수번호",
+}
 FIELDS = ("place", "statement_time", "video_time", "photo_date", "statement",
-          "estimate_date", "doc_total", "items", "type_id", "fact_overrides", "selected_chart_no")
+          "estimate_date", "doc_total", "items", "type_id", "fact_overrides", "selected_chart_no", *NUMBER_LABELS)
+
+
+def numbered_case(record):
+    accident_day = record["accident_date"].replace("-", "")
+    suffix = record["id"].removeprefix("CASE-")
+    return {**record, "case_number": f"{accident_day}-{suffix}"}
 
 
 def validate_input(data):
@@ -63,6 +74,13 @@ def validate_input(data):
     clean["type_id"] = type_id
     clean["fact_overrides"] = validate_facts(data.get("fact_overrides", {}))
     clean["selected_chart_no"] = validate_chart_no(data.get("selected_chart_no", "") or "")
+    for key, label in NUMBER_LABELS.items():
+        if key not in data:
+            continue
+        number = data[key]
+        if not isinstance(number, str) or len(number.strip()) > 100:
+            raise ValueError(f"{label}는 100자 이하로 입력해 주세요")
+        clean[key] = number.strip()
     return clean
 
 
@@ -148,7 +166,8 @@ def case_view(record):
                 "notice": "입력 내용을 정리한 연결이며 원인이나 책임 판단이 아닙니다.",
                 "note": "사용자 입력을 토대로 만든 초안입니다. 원본 자료와 대조해 주세요."}
     has_input = any(value for value in data.values())
-    return {"case": record, "input": data, "files": files, "checks": checks, "calc": calc_result,
+    visible_input = {key: value for key, value in data.items() if key not in NUMBER_LABELS}
+    return {"case": numbered_case(record), "input": visible_input, "files": files, "checks": checks, "calc": calc_result,
             "timeline": timeline, "timeline_gaps": gaps, "causemap": causemap, "type_check": type_check,
             "estimate_reviews": estimates,
             "chart_analysis": analyze(data.get("statement", ""), data.get("place", ""), data.get("fact_overrides"), files,

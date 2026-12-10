@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export default function CaseTypeSelection({ caseId, analysis, savedInput, draft, onChanged, onSelected }) {
+export default function CaseTypeSelection({ caseId, analysis, savedInput, draft, savingInput, onChanged, onSelected }) {
   const [suggestion, setSuggestion] = useState(null)
   const [answers, setAnswers] = useState({})
   const [choice, setChoice] = useState(analysis.selected_chart_no || '')
@@ -9,7 +9,7 @@ export default function CaseTypeSelection({ caseId, analysis, savedInput, draft,
   useEffect(() => { setChoice(analysis.selected_chart_no || '') }, [analysis.selected_chart_no])
   useEffect(() => { setSuggestion(null); setAnswers({}) }, [savedInput.statement, savedInput.place])
   const draftChanged = draft.statement !== (savedInput.statement || '') || draft.place !== (savedInput.place || '')
-  const ready = Boolean(savedInput.statement) && !draftChanged
+  const ready = Boolean(savedInput.statement) && !draftChanged && !savingInput
   const recommend = async () => {
     setBusy('recommend'); setError('')
     try {
@@ -58,22 +58,27 @@ export default function CaseTypeSelection({ caseId, analysis, savedInput, draft,
       onSelected()
     } catch (cause) { setError(cause.message) } finally { setBusy('') }
   }
-  const questions = suggestion?.questions || []
-  return <section className="card type-selection"><h2>2. AI 사고유형 추천</h2>
-    <p className="sub">사고 내용을 저장한 뒤 추천을 실행합니다. 도표 후보는 적용 조건을 확인하기 위한 초안이며, 최종 유형은 직접 선택합니다.</p>
-    {!ready && <p className="warn">사고 경위를 입력하고 위에서 저장하면 추천을 시작할 수 있습니다.</p>}
-    <button type="button" className="solid-button" onClick={recommend} disabled={!ready || Boolean(busy)}>{busy === 'recommend' ? '검토 중…' : 'AI 사고유형 추천'}</button>
-    {suggestion && <><p className="sub">{suggestion.method} 추천 · {suggestion.note}</p>
-      {suggestion.suggestions.length ? <div className="type-candidates">{suggestion.suggestions.map(row => <article className="chart-candidate" key={row.chart_no}><div className="row"><strong>{row.chart_no} · {row.name}</strong><span className="badge">{row.status}</span></div><p>{row.reason}</p>{row.quote && <p className="sub">입력 근거: “{row.quote}”</p>}<button type="button" className="pick cmbtn" disabled={Boolean(busy)} onClick={() => select(row.chart_no)}>이 유형 선택</button></article>)}</div> : <p>현재 입력으로 추천할 수 있는 도표가 없습니다. 아래 질문에 답하거나 ‘해당 도표 없음’을 선택해 담당자 검토로 넘길 수 있습니다.</p>}
-      {questions.length > 0 && <div className="type-questions"><h3>판단에 필요한 추가 정보</h3>{questions.map(row => {
+  const questions = analysis.questions
+  const pendingAnswers = Object.entries(answers).some(([key, value]) => value !== (savedInput.fact_overrides?.[key] || 'unknown'))
+  const actionsDisabled = !ready || Boolean(busy)
+  return <section className="card type-selection"><h2>사고유형 선택</h2>
+    {!ready && <p className="warn">사고 경위를 저장하면 유형을 추천받거나 직접 선택할 수 있습니다.</p>}
+    {questions.length > 0 && <div className="type-questions"><h3>판단에 필요한 추가 정보</h3>{questions.map(row => {
         const fact = analysis.facts.find(item => item.key === row.fact)
-        return <label key={row.fact}>{row.question}<select value={answers[row.fact] || 'unknown'} onChange={event => setAnswers(current => ({ ...current, [row.fact]: event.target.value }))}>{Object.entries(fact.options).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
-      })}<button type="button" className="pick cmbtn" disabled={Boolean(busy) || !Object.values(answers).some(value => value !== 'unknown')} onClick={saveAnswers}>{busy === 'facts' ? '저장 중…' : '추가 정보 저장 후 다시 추천'}</button></div>}
-    </>}
-    <div className="type-manual"><h3>{analysis.selected_chart ? '선택한 유형 수정' : '직접 유형 선택'}</h3>
-      <p className="sub">추천 결과가 없거나 다른 유형을 검토할 때 사용합니다. 색인에 없는 사고는 ‘해당 도표 없음 · 담당자 검토’를 선택해 주세요.</p>
-      <select value={choice} disabled={!ready} onChange={event => setChoice(event.target.value)}><option value="">유형을 선택해 주세요</option>{analysis.selection_options.map(row => <option value={row.chart_no} key={row.chart_no}>{row.chart_no === 'other' ? '' : `${row.chart_no} · `}{row.name}</option>)}</select>
-      <button type="button" className="pick cmbtn" onClick={() => select(choice)} disabled={!choice || !ready || Boolean(busy)}>{busy === 'select' ? '저장 중…' : '유형 선택 후 자료 추천 보기'}</button>
+        return <label key={row.fact}>{row.question}<select disabled={actionsDisabled} value={answers[row.fact] ?? savedInput.fact_overrides?.[row.fact] ?? 'unknown'} onChange={event => setAnswers(current => ({ ...current, [row.fact]: event.target.value }))}>{Object.entries(fact.options).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
+      })}<button type="button" className="pick cmbtn" disabled={actionsDisabled || !pendingAnswers} onClick={saveAnswers}>{busy === 'facts' ? '저장 중…' : '추가 정보 저장 및 추천'}</button></div>}
+    <div className="type-recommend">
+      <h3>AI 사고유형 추천</h3>
+      <p className="sub">추천 후보의 적용 조건을 확인하고 유형을 선택하세요.</p>
+      <button type="button" className="solid-button" onClick={recommend} disabled={actionsDisabled || pendingAnswers}>{busy === 'recommend' ? '검토 중…' : 'AI 사고유형 추천'}</button>
+      {suggestion && ready && <><p className="sub">{suggestion.method} 추천 · {suggestion.note}</p>
+        {suggestion.suggestions.length ? <div className="type-candidates">{suggestion.suggestions.map(row => <article className="chart-candidate" key={row.chart_no}><div className="row"><strong>{row.chart_no} · {row.name}</strong><span className="badge">{row.status}</span></div><p>{row.reason}</p>{row.quote && <p className="sub">입력 근거: “{row.quote}”</p>}<button type="button" className="pick cmbtn" disabled={actionsDisabled || pendingAnswers} onClick={() => select(row.chart_no)}>이 유형 선택</button></article>)}</div> : <p>현재 입력으로 추천할 수 있는 도표가 없습니다. 위 질문에 답하거나 아래에서 ‘해당 도표 없음’을 선택해 담당자 검토를 요청할 수 있습니다.</p>}
+      </>}
+    </div>
+    <div className="type-manual">
+      <h3>{analysis.selected_chart ? '선택한 유형 수정' : '직접 유형 선택'}</h3>
+      <select aria-label="사고유형 직접 선택" value={choice} disabled={actionsDisabled} onChange={event => setChoice(event.target.value)}><option value="">유형을 선택해 주세요</option>{analysis.selection_options.map(row => <option value={row.chart_no} key={row.chart_no}>{row.chart_no === 'other' ? '' : `${row.chart_no} · `}{row.name}</option>)}</select>
+      <button type="button" className="pick cmbtn" onClick={() => select(choice)} disabled={!choice || actionsDisabled || pendingAnswers}>{busy === 'select' ? '저장 중…' : '유형 선택 후 자료 추천 보기'}</button>
     </div>
     {error && <p role="alert" className="warn">{error}</p>}
   </section>

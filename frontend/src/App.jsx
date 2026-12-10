@@ -44,7 +44,8 @@ function PrivateApp() {
   }} />)
   if (screen === 'list' || !selected) return withBar(<CaseList list={list} user={user} onBack={() => setScreen('landing')} onCreate={() => setScreen('create')} onPickCase={openCase} />)
   const navigation = { onHome: () => setScreen('landing'), onList: () => setScreen('list') }
-  return withBar(<CreatedCaseView key={caseId} item={selected} {...navigation} />)
+  const updateCase = saved => setList(current => current.map(item => item.id === saved.id ? saved : item))
+  return withBar(<CreatedCaseView key={caseId} item={selected} onCaseSaved={updateCase} {...navigation} />)
 }
 
 function Landing({ user, onCreate, onList }) {
@@ -97,7 +98,7 @@ function CreateCase({ onBack, onCreated }) {
 function CaseList({ list, user, onBack, onCreate, onPickCase }) {
   const mine = list.filter(c => c.owner_id === user.id)
   const shared = list.filter(c => !c.owner_id)
-  const item = c => <button className="case-list-item" key={c.id} onClick={() => onPickCase(c.id)}><strong>{c.title}</strong><span>{c.accident_date} · {c.id}</span><b aria-hidden="true">→</b></button>
+  const item = c => <button className="case-list-item" key={c.id} onClick={() => onPickCase(c.id)}><strong>{c.title}</strong><span>{c.accident_date}{c.case_number && ` · ${c.case_number}`}</span><b aria-hidden="true">→</b></button>
   return <div className="entry-shell"><header className="entry-header"><strong>DMA · 사건 목록</strong><button className="text-button" onClick={onBack}>첫 화면으로</button></header>
     <main className="entry-main case-list-main"><div className="row"><div><span className="landing-kicker">기존 사건</span><h1>어떤 사건을 열까요?</h1></div><button className="solid-button" onClick={onCreate}>새 사건 만들기</button></div>
       <section><h2>내가 만든 사건 <span className="sub">{user.name} · {mine.length}건</span></h2>
