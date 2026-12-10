@@ -37,7 +37,7 @@ class RatioAgentTest(unittest.TestCase):
     def test_quote_check_and_recount(self):
         answer = {"a": 0, "b": 100, "adjustments": [
             {"side": "B", "factor": "현저한 과실", "delta": 10, "quote": "상대 운전자는 휴대폰을 보고 있었다고 말했습니다."},
-            {"side": "A", "factor": "현저한 과실", "delta": 10, "quote": "제가 과속했습니다."},  # 원문에 없음 -> 버림
+            {"side": "A", "factor": "현저한 과실", "delta": 10, "quote": "제가 과속했습니다."},  # 사건 자료에 없음 -> 버림
             {"side": "A", "factor": "기타", "delta": 7, "quote": "저는 북쪽으로 녹색 신호에 직진하고 있었습니다."}]}  # 5의 배수 아님
         with _fake(answer):
             result = ratio_agent.run(self.base, STATEMENT)

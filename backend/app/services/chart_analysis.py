@@ -212,7 +212,7 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
                              "name": EVIDENCE[code], "reason": [reason],
                              "files": [f for f in (files or []) if f["evidence_code"] == code]}
     if selected_chart_no and "E16" not in grouped:
-        grouped["E16"] = {"id": "E16", "fact": ["사고 후 손해"], "evidence_code": "E16",
+        grouped["E16"] = {"id": "E16", "fact": ["사고 후"], "evidence_code": "E16",
                           "name": EVIDENCE["E16"], "reason": ["수리 항목과 금액을 원본과 대조"],
                           "files": [f for f in (files or []) if f["evidence_code"] == "E16"]}
     recommendations = [{**row, "fact": ", ".join(row["fact"]), "reason": "; ".join(row["reason"])}

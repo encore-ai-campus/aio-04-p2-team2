@@ -1,4 +1,4 @@
-"""[계산표·추정 손해액] 원문 대조와 추정 손해액 표 시험. AI를 쓰지 않는다."""
+"""[계산표·추정 손해액] 사건 자료 대조와 추정 손해액 표 시험. AI를 쓰지 않는다."""
 
 import os
 import tempfile
@@ -32,12 +32,12 @@ class UnitTest(unittest.TestCase):
     def test_item_states(self):
         result = check_items(_calc([{"name": "앞 범퍼 교체", "amount": 320000}, {"name": "도장 작업", "amount": 280000},
                                     {"name": "공임", "amount": 99000}], 600000), TEXT)
-        self.assertEqual([row["state"] for row in result["items"]], ["원문에 있음", "금액만 있음", "원문에서 못 찾음"])
-        self.assertEqual((result["found"], result["total"], result["doc_total_state"]), (1, 3, "원문에 있음"))
+        self.assertEqual([row["state"] for row in result["items"]], ["사건 자료에 있음", "금액만 있음", "사건 자료에서 못 찾음"])
+        self.assertEqual((result["found"], result["total"], result["doc_total_state"]), (1, 3, "사건 자료에 있음"))
 
     def test_no_text_and_no_calc(self):
         result = check_items(_calc([{"name": "범퍼", "amount": 1}], None, file_id=None), "")
-        self.assertEqual((result["items"][0]["state"], result["doc_total_state"]), ("원문 글 없음", "미입력"))
+        self.assertEqual((result["items"][0]["state"], result["doc_total_state"]), ("사건 자료 글 없음", "미입력"))
         self.assertIn("직접 입력", result["note"])
         self.assertIsNone(check_items(None, TEXT))
 
@@ -66,8 +66,8 @@ class ApiTest(unittest.TestCase):
             "estimate_date": "2026-12-09", "document_total": 600000,
             "items": [{"name": "앞 범퍼 교체", "amount": 320000}, {"name": "도장", "amount": 280000}]}).status_code, 200)
         result = client.get(base).json()["calc_check"]
-        self.assertEqual([row["state"] for row in result["check"]["items"]], ["원문에 있음", "원문에 있음"])
-        self.assertEqual(result["check"]["doc_total_state"], "원문에 있음")
+        self.assertEqual([row["state"] for row in result["check"]["items"]], ["사건 자료에 있음", "사건 자료에 있음"])
+        self.assertEqual(result["check"]["doc_total_state"], "사건 자료에 있음")
         self.assertEqual(result["damage"]["sum"], 600000)
 
 

@@ -157,11 +157,11 @@ def case_view(record):
     estimate_for_map = confirmed_estimate or ({"items": items, "estimate_date": estimate_date} if items else None)
     nodes = build_nodes(data.get("statement", ""), acc, st, files, estimate_for_map, snapshot["reviews"])
     for node in nodes:
-        if node["branch"] == "사고 후 손해" and node["said_by"] == "견적 확인값":
+        if node["branch"] == "사고 후" and node["said_by"] == "견적 확인값":
             node["tl_no"] = next((i["no"] for i in timeline if i["title"] == "수리 견적일"), None)
         elif st:
             node["tl_no"] = next((i["no"] for i in timeline if i["title"] == "사고 시각(입력)"), None)
-    causemap = {"branches": ["사고 전", "직접 행위", "충돌", "사고 후 손해"], "nodes": nodes,
+    causemap = {"branches": ["사고 전", "사고 직전", "충돌", "사고 후"], "nodes": nodes,
                 "heads": [], "heads_text": "", "heads_basis": "방향 정보가 입력되지 않았습니다",
                 "notice": "입력 내용을 정리한 연결이며 원인이나 책임 판단이 아닙니다.",
                 "note": "사용자 입력을 토대로 만든 초안입니다. 원본 자료와 대조해 주세요."}
