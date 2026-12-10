@@ -23,6 +23,8 @@ export default function CreatedCaseView({ item, onHome, onList }) {
   const [selectedNode, setSelectedNode] = useState(null)
   const [selectedTimeline, setSelectedTimeline] = useState(null)
   const [shareLink, setShareLink] = useState('')
+  const [loadingAnalysis, setLoadingAnalysis] = useState(false)
+  const [analysisProgress, setAnalysisProgress] = useState(0)
 
   const load = async (replaceForm = false) => {
     const response = await fetch(`/api/cases/${item.id}/workspace`)
@@ -32,6 +34,16 @@ export default function CreatedCaseView({ item, onHome, onList }) {
     if (replaceForm) setForm({ ...EMPTY, ...result.input, doc_total: result.input.doc_total ?? '' })
   }
   useEffect(() => { load(true).catch(cause => setError(cause.message)) }, [item.id])
+
+  useEffect(() => { // 자료 추천 탭에 들어오면 최신 자료를 다시 불러오고, 진행률을 단계별로 보여준다
+    if (tab !== '자료 추천') return undefined
+    let alive = true
+    setLoadingAnalysis(true); setAnalysisProgress(10)
+    load().then(() => { if (alive) setAnalysisProgress(100) })
+      .catch(cause => { if (alive) setError(cause.message) })
+      .finally(() => { if (alive) setLoadingAnalysis(false) })
+    return () => { alive = false; setLoadingAnalysis(false) }
+  }, [tab])
 
   const unsaved = useRef(false)  // 자료 추천(확인 사실·견적서)에 저장하지 않은 값이 있는지
   const canLeave = () => !unsaved.current || window.confirm('저장하지 않은 변경이 있습니다. 저장하지 않고 이동할까요?')
@@ -70,7 +82,7 @@ export default function CreatedCaseView({ item, onHome, onList }) {
       {tab === '대시보드' && <DashboardTab item={item} view={view} onInput={openInput} onMaterials={() => setTab('자료 추천')} />}
       {tab === '사건 입력' && <CaseInputScreen item={item} form={form} setForm={setForm} onSubmit={saveInput} busy={saving} analysis={view.chart_analysis} savedInput={view.input} onChanged={() => load(true)} onSelected={() => setTab('자료 추천')} onBack={() => setTab(returnTab)} />}
       {tab === '사건 정보' && <CaseInfoTab item={item} view={view} onEdit={openInput} />}
-      {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={openInput} onDirtyChange={value => { unsaved.current = value }} />}
+      {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={openInput} onDirtyChange={value => { unsaved.current = value }} loading={loadingAnalysis} progress={analysisProgress} />}
       {tab === '분석 결과' && <AnalysisResultTab item={item} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
       {tab === '사건 공유' && <ShareTab caseId={item.id} shareLink={shareLink} setShareLink={setShareLink} onMessage={setMessage} onError={setError} />}
       {tab === '마방' && <Bang caseId={item.id} />}

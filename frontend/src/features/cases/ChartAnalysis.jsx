@@ -1,55 +1,14 @@
 import { useEffect, useState } from 'react'
-import ExtraMaterial, { checkFile, progressLabel, refresh, sendChange, sendFile } from './ExtraMaterial.jsx'
-import EstimateReview from './EstimateReview.jsx'
+import ExtraMaterial, { FileRow } from './ExtraMaterial.jsx'
+import EstimateReview, { Help } from './EstimateReview.jsx'
+import { saveSelectedChart } from './CaseTypeSelection.jsx'
 
-function MaterialRow({ row, caseId, onChanged, readOnly, fileBase, confirmedFileIds = [], onEstimateSaved }) {
-  const [selected, setSelected] = useState(null)
-  const [replaceId, setReplaceId] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [error, setError] = useState('')
-  const pick = file => {
-    const problem = file ? checkFile(file) : ''
-    setError(problem); setSelected(file && !problem ? file : null)
-  }
-  const send = async () => {
-    if (!selected) return
-    if (replaceId && confirmedFileIds.includes(replaceId) &&
-        !window.confirm('견적서를 교체하면 새 파일 내용으로 견적 정보가 변경됩니다.\n계산표·수리 견적일·견적서 합계·근인맵의 견적 값도 함께 바뀌며, 새 내용을 다시 확인해야 합니다. 교체할까요?')) return
-    setBusy(true); setError(''); setProgress(0)
-    try {
-      await sendFile(`/api/cases/${caseId}/files${replaceId ? `/${replaceId}` : ''}`, replaceId ? 'PUT' : 'POST', selected, { 'X-Evidence-Code': row.evidence_code }, setProgress)
-      setSelected(null); setReplaceId(''); await refresh(onChanged)
-      if (row.evidence_code === 'E16') onEstimateSaved?.()
-    } catch (cause) { setError(cause.message) } finally { setBusy(false) }
-  }
-  const remove = async file => {
-    if (!window.confirm(`'${file.name}' 파일을 삭제할까요?`)) return
-    setBusy(true); setError('')
-    try {
-      await sendChange(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' }, '삭제하지 못했습니다.')
-      await refresh(onChanged)
-    } catch (cause) { setError(cause.message) } finally { setBusy(false) }
-  }
-  return <div className="material-row">
-    <div><strong>{row.name}</strong><span className="sub">{row.fact} 확인 · {row.reason}</span></div>
-    <div className="material-actions">
-      {row.files.map(file => <div className="material-file" key={file.id}><span title={file.sha256}>{file.name}</span>
-        <a href={`${fileBase}/${file.id}`}>다운로드</a>
-        {!readOnly && <><button type="button" onClick={() => { setReplaceId(file.id); setSelected(null) }} disabled={busy}>수정·교체</button><button type="button" onClick={() => remove(file)} disabled={busy}>삭제</button></>}
-      </div>)}
-      {!readOnly && <div className="material-upload">{replaceId && <span className="sub">새 파일로 수정</span>}
-        <input aria-label={`${row.name} 파일 선택`} type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.mp4,.mov" key={`${row.id}:${replaceId}:${row.files.length}`} onChange={e => pick(e.target.files[0] || null)} />
-        <button className="pick cmbtn" type="button" onClick={send} disabled={!selected || busy}>{busy ? progressLabel(progress) : replaceId ? '교체 저장' : '업로드'}</button>
-        {busy && <progress max="100" value={progress} aria-label="업로드 진행률" />}
-        {replaceId && <button type="button" onClick={() => { setReplaceId(''); setSelected(null) }}>취소</button>}
-      </div>}
-      {error && <span role="alert" className="warn">{error}</span>}
-    </div>
-  </div>
-}
+// 조건 목록의 상태를 쉬운 말로 바꾼다
+const CONDITION_WORDS = { 부합: '맞음', 불일치: '다름', 미상: '확인 안 됨' }
+// 화면에 보이는 상태 글자만 바꾼다. 내부 값은 그대로 둔다.
+const shownStatus = text => String(text).replace('조건상 후보', '조건이 맞는 후보')
 
-export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, onChanged, onEditType, readOnly = false, fileBase = `/api/cases/${caseId}/files`, onDirtyChange }) {
+export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, onChanged, onEditType, readOnly = false, fileBase = `/api/cases/${caseId}/files`, onDirtyChange, loading = false, progress = 0 }) {
   const [facts, setFacts] = useState({})
   const [focusKey, setFocusKey] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -65,6 +24,22 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [unsaved])
+  useEffect(() => { // 박스를 빗나가게 놓으면 브라우저가 그 파일을 열어 화면을 떠나므로 막는다. 파일 선택칸에 놓는 것은 그대로 둔다.
+    if (readOnly) return undefined
+    const stay = e => { if (e.dataTransfer?.types.includes('Files') && e.target.type !== 'file') e.preventDefault() }
+    window.addEventListener('dragover', stay); window.addEventListener('drop', stay)
+    return () => { window.removeEventListener('dragover', stay); window.removeEventListener('drop', stay) }
+  }, [readOnly])
+  const [typeBusy, setTypeBusy] = useState('')
+  const [typeError, setTypeError] = useState('')
+  const changeType = async option => {
+    const label = option.chart_no === 'other' ? option.name : `${option.chart_no} · ${option.name}`
+    if (!window.confirm(`'${label}' 유형으로 바꿀까요?${dirty ? '\n저장하지 않은 확인 사실은 사라집니다.' : ''}`)) return
+    setTypeBusy(option.chart_no); setTypeError('')
+    try {
+      if (await saveSelectedChart(caseId, option.chart_no)) await onChanged()
+    } catch (cause) { setTypeError(cause.message) } finally { setTypeBusy('') }
+  }
   const save = async () => {
     setBusy(true); setError('')
     try {
@@ -78,18 +53,28 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
   const selectedCandidate = analysis.candidates.find(row => row.chart_no === analysis.selected_chart_no)
   const shownCandidates = analysis.selected_chart ? selectedCandidate ? [selectedCandidate] : [] : analysis.candidates
   return <div className="chart-analysis">
-    <section className="card"><div className="row"><div><h2>자료 추천</h2><p className="sub">{analysis.selected_chart ? `선택 유형: ${analysis.selected_chart.chart_no === 'other' ? '' : `${analysis.selected_chart.chart_no} · `}${analysis.selected_chart.name}` : '선택된 유형 없음'}</p></div><span className="badge">{analysis.status}</span></div>
-      {onEditType && !readOnly && <button type="button" className="text-button" onClick={onEditType}>사고유형 수정</button>}
-      <p className="sub">{analysis.scope_note}</p><p className="sub">기준 출처: <a href={analysis.source_url} target="_blank" rel="noreferrer">손해보험협회 기준정보 자료실</a> · 도표 링크 확인일 {analysis.checked_at}</p></section>
-    <section className="card"><h2>확인된 사실과 미상 사실</h2><p className="sub">문장 단서는 자동 추출한 초안입니다. 직접 확인한 값으로 고치면 후보와 추천 자료가 다시 계산됩니다.</p>
+    <div className="chart-top">
+    <section className="card"><div className="row"><div><h2>자료 추천</h2><p className="sub">{analysis.selected_chart ? `선택 유형: ${analysis.selected_chart.chart_no === 'other' ? '' : `${analysis.selected_chart.chart_no} · `}${analysis.selected_chart.name}` : '선택된 유형 없음'}</p></div><span className="badge">{shownStatus(analysis.status)}</span></div>
+      <p className="sub">{analysis.scope_note}</p><p className="sub">기준 출처: <a href={analysis.source_url} target="_blank" rel="noreferrer">손해보험협회 기준정보 자료실</a> · 도표 링크 확인일 {analysis.checked_at}</p>
+      {!readOnly && <><h3 className="type-list-title">사고유형 수정</h3>
+        <ul className="type-list">{analysis.selection_options.map(row => <li key={row.chart_no}><strong>{row.chart_no === 'other' ? '' : row.chart_no}</strong><span>{row.name}</span>
+          {row.chart_no === analysis.selected_chart_no ? <em>선택됨</em> : <button type="button" aria-label={`${row.name} 유형으로 변경`} onClick={() => changeType(row)} disabled={Boolean(typeBusy)}>{typeBusy === row.chart_no ? '저장 중…' : '변경'}</button>}</li>)}</ul>
+        {typeError && <p role="alert" className="warn">{typeError}</p>}</>}
+    </section>
+    <section className="card"><h2>사고 상황 확인</h2><p className="sub">문장 단서는 자동 추출한 초안입니다. 직접 확인한 값으로 고치면 후보와 추천 자료가 다시 계산됩니다.</p>
       <div className="fact-grid">{analysis.facts.filter(f => f.relevant).map(f => <label key={f.key}>{f.label}<select value={facts[f.key] || 'unknown'} disabled={readOnly} onChange={e => setFacts(current => ({ ...current, [f.key]: e.target.value }))}>{Object.entries(f.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="sub">{f.source}</span></label>)}</div>
       {!readOnly && dirty && <p className="warn" role="status">저장하지 않은 변경이 있습니다. 저장해야 후보와 추천 자료가 다시 계산됩니다.</p>}
-      {!readOnly && <button className="solid-button" onClick={save} disabled={busy || !dirty}>{busy ? '저장 중…' : '확인 사실 저장'}</button>}{error && <p role="alert" className="warn">{error}</p>}</section>
-    <section className="card"><h2>{analysis.selected_chart ? '선택 유형의 적용 조건' : '적용 가능 도표 후보'}</h2><p className="sub">조건이 불일치하거나 미상이면 적용을 확정하지 않습니다. 공식 도표 원문과 예외를 확인해 주세요.</p>
-      {shownCandidates.length ? shownCandidates.map(c => <article className="chart-candidate" key={c.chart_no}><div className="row"><strong>{c.chart_no} · {c.name}</strong><span className="badge">{c.status}</span></div><ul>{c.conditions.map(item => <li key={item.label}>{item.label}: <strong>{item.status}</strong></li>)}</ul><a href={c.source_url} target="_blank" rel="noreferrer">공식 도표 확인</a></article>) : <p>{analysis.selected_chart_no === 'other' ? '공식 색인에 해당하는 도표가 없어 담당자 검토가 필요합니다.' : '현재 입력 내용과 선택 유형의 조건을 다시 확인해 주세요.'}</p>}</section>
+      {!readOnly && <button className="solid-button" onClick={save} disabled={busy || !dirty}>{busy ? '저장 중…' : '저장'}</button>}{error && <p role="alert" className="warn">{error}</p>}</section>
+    </div>
+    <section className="card"><h2>{analysis.selected_chart ? '예상 과실 비율 (참고용으로 확인하시길 바랍니다)' : '적용 가능 도표 후보'}</h2><p className="sub">조건이 불일치하거나 확인 안 됨이면 적용을 확정하지 않습니다. 공식 도표 원문과 예외를 확인해 주세요.</p>
+      {loading ? <div className="analysis-loading" role="status"><span className="spinner" aria-hidden="true" /><p>불러오는 중… {progress}%</p><progress max="100" value={progress} aria-label="불러오기 진행률" /></div>
+      : <>{analysis.selected_chart && !analysis.result_summary && <p className="sub">확인되는 정보가 없습니다. 공식 도표를 확인해 보실 수 있습니다.</p>}
+        {analysis.result_summary && <div className="result-summary"><p><strong>기본 책임 비율</strong> · 내 차 {analysis.result_summary.base.A}% · 상대 차 {analysis.result_summary.base.B}%</p><p><strong>상황</strong> · 내 차 {analysis.result_summary.situation.A} · 상대 차 {analysis.result_summary.situation.B}</p><p><strong>최종 책임 비율</strong> · 내 차 {analysis.result_summary.final.A}% · 상대 차 {analysis.result_summary.final.B}%</p></div>}
+      {shownCandidates.length ? shownCandidates.map(c => <article className="chart-candidate" key={c.chart_no}><div className="row"><strong>{c.chart_no} · {c.name}</strong><span className="badge">{shownStatus(c.status)}</span></div><ul>{c.conditions.map(item => <li key={item.label}>{item.label}: <strong>{CONDITION_WORDS[item.status] || item.status}</strong></li>)}</ul>{!analysis.selected_chart && <a href={c.source_url} target="_blank" rel="noreferrer">공식 도표 확인</a>}</article>) : <p>{analysis.selected_chart_no === 'other' ? '공식 색인에 해당하는 도표가 없어 담당자 검토가 필요합니다.' : '현재 입력 내용과 선택 유형의 조건을 다시 확인해 주세요.'}</p>}
+        {analysis.selected_chart && <a href={analysis.selected_chart.source_url} target="_blank" rel="noreferrer">공식 도표 확인</a>}</>}</section>
     {analysis.selected_chart && <><section className="card"><h2>추천 자료</h2><p className="sub">선택한 유형의 사실을 확인하기 위한 추천입니다. 공식 필수 제출 목록은 아닙니다. TXT·PDF·PNG·JPG는 10MB, MP4·MOV 영상은 100MB까지 저장됩니다.</p>
-      {analysis.recommendations.length ? <div className="material-list">{analysis.recommendations.map(row => <MaterialRow key={row.id} row={row} caseId={caseId} onChanged={onChanged} readOnly={readOnly} fileBase={fileBase} confirmedFileIds={estimateReviews.filter(r => r.confirmed_at).map(r => r.file_id)} onEstimateSaved={() => setFocusKey(k => k + 1)} />)}</div> : <p>이 유형에 연결된 추천 자료가 없습니다.</p>}</section>
-      {!readOnly && <EstimateReview files={analysis.recommendations.find(row => row.evidence_code === 'E16')?.files || []} reviews={estimateReviews} caseId={caseId} onChanged={onChanged} focusKey={focusKey} onDirtyChange={setEstimateDirty} />}
+      {analysis.recommendations.length ? <div className="material-list">{analysis.recommendations.filter(row => readOnly || row.evidence_code !== 'E16').map(row => <FileRow key={row.id} name={row.name} head={<><strong>{row.name}</strong><Help label={`${row.name} 설명`}>{row.fact} 확인 · {row.reason}</Help></>} headers={() => ({ 'X-Evidence-Code': row.evidence_code })} files={row.files} caseId={caseId} fileBase={fileBase} onChanged={onChanged} readOnly={readOnly} confirmedFileIds={estimateReviews.filter(r => r.confirmed_at).map(r => r.file_id)} onSaved={row.evidence_code === 'E16' ? () => setFocusKey(k => k + 1) : undefined} />)}</div> : <p>이 유형에 연결된 추천 자료가 없습니다.</p>}</section>
+      {!readOnly && <EstimateReview row={analysis.recommendations.find(row => row.evidence_code === 'E16')} reviews={estimateReviews} caseId={caseId} onChanged={onChanged} focusKey={focusKey} onDirtyChange={setEstimateDirty} onSaved={() => setFocusKey(k => k + 1)} />}
       <ExtraMaterial files={analysis.extra_files || []} unrecommendedFiles={analysis.unrecommended_files || []} caseId={caseId} fileBase={fileBase} onChanged={onChanged} readOnly={readOnly} /></>}
   </div>
 }

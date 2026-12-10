@@ -1,4 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
+import { FileRow } from './ExtraMaterial.jsx'
+
+// 동그란 ? 버튼. 설명은 다시 누르거나, 바깥을 누르거나, Esc를 누르면 닫는다.
+export function Help({ label, children }) {
+  const [show, setShow] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!show) return undefined
+    const close = e => { if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current.contains(e.target)) setShow(false) }
+    document.addEventListener('pointerdown', close); document.addEventListener('keydown', close)
+    return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close) }
+  }, [show])
+  return <span className="help" ref={ref}><button type="button" aria-label={label} aria-expanded={show} onClick={() => setShow(value => !value)}>?</button>
+    {show && <span className="help-text" role="status">{children}</span>}</span>
+}
 
 // 원본 주소는 다운로드 응답이라 바로 넣으면 PDF가 내려받아진다. 받아서 화면용 주소(TXT는 글자)로 바꿔 보여준다.
 function Original({ file, url }) {
@@ -79,16 +94,20 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   const manual = !confirmed && !items.length  // 글자 추출이 안 돼 초안이 비었다
   const lead = aiFilled ? 'AI가 읽은 초안입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
   const blank = { margin: 0 }
-  return <div className="estimate-review">
-    <div className="row" style={{ marginBottom: 16 }}><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></div>
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+  // 접어도 입력값은 이 컴포넌트에 남는다. 이름을 다시 누르기 전까지 열린 채로 둔다.
+  const [open, setOpen] = useState(false)
+  const boxRef = useRef(null)
+  useEffect(() => { if (open) boxRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [open])
+  return <div className="estimate-review" ref={boxRef}>
+    <button type="button" className="estimate-head" aria-expanded={open} onClick={() => setOpen(value => !value)}><span aria-hidden="true">{open ? '▾' : '▸'}</span><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></button>
+    {open && <div className="estimate-body">
     <Original file={file} url={`/api/cases/${caseId}/files/${file.id}`} />
     <div style={{ flex: '1 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
-    {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교한 뒤 ‘확인’을 눌러야 계산표·근인맵에 반영됩니다.</p>
+    {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교한 뒤<br />‘확인’을 눌러야 계산표·사고 경위 맵에 반영됩니다.</p>
       <p className="sub" style={{ margin: '4px 0 0' }}>견적일에 접수일·사고일이 들어갈 수 있으니 합계·항목과 함께 살펴 주세요.</p></div>}
     {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="pick cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy}>{reading ? 'AI 스캔 중…' : 'AI 스캔'}</button><span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span></div>}
     <div className="estimate-meta" style={blank}><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-      <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /></label></div>
+      <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /><span className="sub">{total === '' ? '' : `${Number(total).toLocaleString()}원`}</span></label></div>
     <div style={{ display: 'grid', gap: 8 }}><strong>수리 항목·금액</strong>
       {items.map((row, index) => <div className="estimate-row" style={blank} key={index}>
         <input aria-label={`견적 항목 ${index + 1}`} value={row.name} onChange={e => change(index, 'name', e.target.value)} placeholder="항목명" />
@@ -98,7 +117,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
     {items.length > 0 && <p className={gap ? 'warn' : 'sub'} style={blank}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
       <button className="pick cmbtn" type="button" style={blank} onClick={() => setItems(current => [...current, { name: '', amount: '' }])} disabled={items.length >= 50}>항목 추가</button>
-      <button className="solid-button" type="button" style={{ margin: 0, minWidth: 120 }} onClick={() => askRef.current.showModal()} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : '확인'}</button>
+      <button className="solid-button" type="button" style={{ margin: 0, minWidth: 120, ...(confirmed ? { background: '#c62828', color: '#fff' } : {}) }} onClick={() => askRef.current.showModal()} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : confirmed ? '수정' : '확인'}</button>
     </div>
     <dialog ref={askRef} aria-labelledby={`ask-${file.id}`} style={{ margin: 'auto', padding: 24, border: '1px solid var(--line)', borderRadius: 12, maxWidth: 'calc(100vw - 32px)', wordBreak: 'keep-all', textAlign: 'center' }}>
       <p id={`ask-${file.id}`} style={{ margin: '0 0 20px' }}><strong>모든 내용이 일치하는지 확인 하셨습니까?</strong></p>
@@ -109,11 +128,15 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
     </dialog>
     {error && <p role="alert" className="warn" style={blank}>{error}</p>}
     </div>
-    </div>
+    </div>}
   </div>
 }
 
-export default function EstimateReview({ files, reviews, caseId, onChanged, focusKey = 0, onDirtyChange }) {
+// 파일 이름 맨 앞 번호(1_, 2_ …)로 정렬한다. 번호가 없는 파일은 맨 뒤에 둔다.
+const leadNumber = file => { const match = /^\d+/.exec(file.name); return match ? Number(match[0]) : Infinity }
+
+export default function EstimateReview({ row, reviews, caseId, onChanged, focusKey = 0, onDirtyChange, onSaved }) {
+  const files = row?.files || []
   const ref = useRef(null)
   const dirtyIds = useRef(new Set())  // 견적서가 여러 건이면 하나라도 안 저장했는지 모은다
   const onDirty = (id, value) => { dirtyIds.current[value ? 'add' : 'delete'](id); onDirtyChange?.(dirtyIds.current.size > 0) }
@@ -125,7 +148,12 @@ export default function EstimateReview({ files, reviews, caseId, onChanged, focu
     const timer = setTimeout(() => setFlash(false), 2500)
     return () => clearTimeout(timer)
   }, [focusKey])
-  return <section ref={ref} className="card" style={flash ? { outline: '3px solid #f5a623', transition: 'outline-color .4s' } : undefined}><h2>견적서 확인</h2><p className="sub">위의 ‘수리견적서·수리내역서·영수증’에 파일을 올린 뒤 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
-    {files.length ? files.map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} onDirty={onDirty} />) : <p>수리 견적서 파일을 올리면 확인 입력이 열립니다.</p>}
+  const confirmedIds = reviews.filter(r => r.confirmed_at).map(r => r.file_id)
+  return <section ref={ref} className="card" style={flash ? { outline: '3px solid #f5a623', transition: 'outline-color .4s' } : undefined}>
+    <h2>견적서 확인</h2>
+    {row && <FileRow name={row.name} head={<><strong>{row.name}</strong><Help label={`${row.name} 설명`}>{row.fact} 확인 · {row.reason}</Help></>}
+      headers={() => ({ 'X-Evidence-Code': 'E16' })} files={row.files} caseId={caseId} fileBase={`/api/cases/${caseId}/files`} onChanged={onChanged} confirmedFileIds={confirmedIds} onSaved={onSaved} />}
+    <p className="sub">파일을 올린 뒤 파일 이름을 누르고 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
+    {files.length ? [...files].sort((a, b) => leadNumber(a) - leadNumber(b)).map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} onDirty={onDirty} />) : <p>수리 견적서 파일을 올리면 여기에 목록이 생깁니다.</p>}
   </section>
 }
