@@ -61,7 +61,7 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
           {row.chart_no === analysis.selected_chart_no ? <em>선택됨</em> : <button type="button" aria-label={`${row.name} 유형으로 변경`} onClick={() => changeType(row)} disabled={Boolean(typeBusy)}>{typeBusy === row.chart_no ? '저장 중…' : '변경'}</button>}</li>)}</ul>
         {typeError && <p role="alert" className="warn">{typeError}</p>}</>}
     </section>
-    <section className="card"><h2>사고 상황 확인</h2><p className="sub">문장 단서는 자동 추출한 초안입니다. 직접 확인한 값으로 고치면 후보와 추천 자료가 다시 계산됩니다.</p>
+    <section className="card"><h2>사고 상황 확인</h2><p className="sub">문장 단서는 자동 추출한 결과입니다. 직접 확인한 값으로 고치면 후보와 추천 자료가 다시 계산됩니다.</p>
       <div className="fact-grid">{analysis.facts.filter(f => f.relevant).map(f => <label key={f.key}>{f.label}<select value={facts[f.key] || 'unknown'} disabled={readOnly} onChange={e => setFacts(current => ({ ...current, [f.key]: e.target.value }))}>{Object.entries(f.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="sub">{f.source}</span></label>)}</div>
       {!readOnly && dirty && <p className="warn" role="status">저장하지 않은 변경이 있습니다. 저장해야 후보와 추천 자료가 다시 계산됩니다.</p>}
       {!readOnly && <button className="solid-button" onClick={save} disabled={busy || !dirty}>{busy ? '저장 중…' : '저장'}</button>}{error && <p role="alert" className="warn">{error}</p>}</section>

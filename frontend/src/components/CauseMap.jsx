@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import SceneDisc from './SceneDisc.jsx'
 
 const W = 1000, H = 640, C = [500, 320], BW = 190, BH = 72
 const spread = (n, k, gap) => (k - (n - 1) / 2) * gap
@@ -120,7 +121,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
   return (
     <section className="card">
-      <div className="row"><h2>근인맵</h2><span><St t="미확정" /></span></div>
+      <div className="row"><h2>사고 경위 맵</h2><span><St t="미확정" /></span></div>
       <p className="fixed" role="note">{cm.notice}</p>
       <p className="sub">{cm.note} 가지의 위치·크기·색은 중요도나 비중을 뜻하지 않습니다.</p>
       <p>
@@ -133,7 +134,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
       {view === 'map' && <>
         <div className="cmwrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={noClickAfterDrag}
-          aria-label="근인맵 그림. 끌어서 움직이고, 두 손가락 또는 휠로 크기를 바꿉니다">
+          aria-label="사고 경위 맵 그림. 끌어서 움직이고, 두 손가락 또는 휠로 크기를 바꿉니다">
           <div style={{ width: W * z, height: H * z }}>
             <div className="cmmap" style={{ width: W, height: H, transform: `scale(${z})` }}>
               <svg width={W} height={H} className="cmsvg" aria-hidden="true">
@@ -141,7 +142,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
                   <line x1={C[0]} y1={C[1]} x2={L.chip[0]} y2={L.chip[1]} className="cmline" />
                   {!fold[b] && nodes.map((n, k) => <line key={n.id} x1={L.chip[0]} y1={L.chip[1]} x2={L.pos[k][0]} y2={L.pos[k][1]}
                     className={'cmline' + lineCls(n) + (n.state === '미제출' ? ' faint' : '')} />)}</g> })}
-                <Compass c={C} HEAD={cm.heads || []} />
+                {cm.scene?.status === '그림' ? <SceneDisc c={C} scene={cm.scene} /> : <Compass c={C} HEAD={cm.heads || []} />}
               </svg>
               {byBranch.map(({ b, nodes }) => { const L = layout(b, nodes.length); return <div key={b}>
                 <button className="cmchip" style={{ left: L.chip[0] - 60, top: L.chip[1] - 16 }} aria-expanded={!fold[b]}
@@ -153,7 +154,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
             </div>
           </div>
         </div>
-        <p className="sub">그림 가운데의 차 방향{cm.heads_text ? `(${cm.heads_text})` : ''}: {cm.heads_basis}. 끌어서 움직이고, 두 손가락이나 휠, [확대 +]·[축소 −]로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
+        <p className="sub">{cm.scene?.status === '그림' ? `그림 가운데의 사고 그림(미확정): ${cm.scene.basis}. ` : `그림 가운데의 차 방향${cm.heads_text ? `(${cm.heads_text})` : ''}: ${cm.heads_basis}. `}끌어서 움직이고, 두 손가락이나 휠, [확대 +]·[축소 −]로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
         {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
       </>}
 
