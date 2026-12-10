@@ -18,6 +18,7 @@ from app.main import app  # noqa: E402
 from app.db.store import case_snapshot, get_created_case  # noqa: E402
 from app.services.analysis_view import build_analysis  # noqa: E402
 from app.services.created_case import case_view  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 KEYS = ("calc", "timeline", "timeline_gaps", "causemap")
 STATEMENT = "교차로에서 직진했습니다. 좌회전 차량과 충돌했습니다. 앞 범퍼가 파손됐습니다."
@@ -25,7 +26,7 @@ STATEMENT = "교차로에서 직진했습니다. 좌회전 차량과 충돌했�
 
 def _client():
     client = TestClient(app)
-    client.put("/api/session", json={"account_id": "dev1"})
+    login(client)
     return client
 
 

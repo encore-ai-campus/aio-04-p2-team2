@@ -82,15 +82,16 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 
 메일의 확인 버튼을 누르면 서버가 토큰을 확인하고 로그인 세션을 만든 뒤 앱으로 돌아옵니다. 이메일 인증 후 Supabase 사용자 ID를 사건 소유자 ID로 사용합니다. 최초 로그인 시 닉네임(한글·영문·숫자·`_` 및 글자 사이 공백, 2~20자)을 중복 확인하고 변경 불가에 동의한 뒤 확정합니다. 앞뒤 공백은 허용하지 않습니다. 간편로그인은 계정 설정에서 제공자별로 연결하며, 연결한 제공자만 앱 로그인에 쓸 수 있습니다. 해제 전에는 기본 이메일로 받은 확인 버튼을 다시 눌러 인증합니다. 모든 간편로그인을 해제해도 이메일 인증으로 로그인할 수 있습니다.
 
-개발용 계정은 기본적으로 비활성화됩니다. Auth 설정 전에 로컬에서 기존 사건 흐름을 보려면 `.env`에 `AUTH_DEV_MODE=1`을 설정해 `run.bat`을 다시 실행합니다. 이 모드는 비밀번호가 없으므로 외부에 공개하는 서버에서는 사용하지 마세요. 기존 개발용 계정 사건은 그 계정으로만 보이고, 로그인 도입 전의 공용 사건은 개발용 계정에서만 보입니다.
+개발과 시험도 같은 이메일 로그인으로 합니다. 비밀번호 없는 개발용 계정은 없습니다.
 
-## 개발용 계정
+## 로그인과 사건 소유자
 
-`AUTH_DEV_MODE=1`일 때 첫 화면의 [개발용 계정으로 계속]에서 계정을 고르면 `dma_dev_user` 쿠키에 저장됩니다. 계정을 고르기 전에는 `/api/cases` 경로가 401을 돌려줍니다. 새 사건에는 만든 계정이 `owner_id`로 저장되고, 사건 목록에는 그 계정으로 만든 사건만 보입니다. 개발용 계정은 소유자가 없는 이전 사건을 ‘공용’으로 볼 수 있습니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 계정 없이 열립니다.
+사건 API(`/api/cases`)는 이메일 로그인과 닉네임 확정을 마친 뒤에만 쓸 수 있고, 로그인 전에는 401을 돌려줍니다. 로그인 세션은 `dma_session` 쿠키에 저장됩니다. 새 사건에는 로그인한 Supabase 사용자 ID가 `owner_id`로 저장되고, 사건 목록에는 그 계정의 사건만 보입니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 로그인 없이 열립니다.
 
-- 계정 목록: `backend/app/data/dev_accounts.py`
 - 현재 사용자와 사건 접근 검사: `backend/app/api/session.py`
-- 계정 선택 화면과 상단 표시줄: `frontend/src/features/session/DevSession.jsx`
+- 로그인 화면과 상단 표시줄: `frontend/src/features/session/LoginScreen.jsx`, `SessionBar.jsx`
+- 테스트와 채점 도구(`scripts/eval_analysis.py`)는 임시 DB에 시험용 로그인 세션을 만들어 씁니다: `backend/tests/login_helper.py`
+- 시연용 가상 사건은 로그인해 닉네임을 정한 계정에 만듭니다: `backend/scripts/seed_fake_demo.py 닉네임 [팀샘플_닉네임]`
 
 첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 새 사건, 입력값, 파일과 업로드 원본을 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
 
@@ -125,7 +126,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 2. URI의 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿔 `setup.bat`/`run.bat`이 물을 때 붙여넣거나, 루트 `.env`에 `SUPABASE_URL=postgresql://...`로 직접 넣습니다. `run.bat`은 이 값을 그대로 읽어 실행합니다.
 3. `SUPABASE_URL`에 예전 `https://프로젝트ID.supabase.co` 주소가 남아 있으면 `run.bat`이 접속 URL을 물어봅니다. 붙여넣은 URL로 연결되면 `.env`에 저장하고, 쓰지 않는 `SUPABASE_SECRET_KEY` 줄은 지웁니다. 비밀번호의 특수문자는 자동으로 URL 인코딩합니다.
 
-이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
+이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 팀 DB의 사건이 보이지 않습니다.
 
 이미 쓰던 프로젝트는 원본 파일 칸 추가를 위해 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행합니다. 실행 전에는 파일 업로드·다운로드가 실패합니다.
 
@@ -147,10 +148,10 @@ alter table accident.case_files alter column storage_path drop not null;
 ## 폴더
 
 - `backend/app/main.py`: FastAPI 진입점
-- `backend/app/api/routes/`: OAuth·개발용 계정, 사건, 분석, 자료, 공유, 마방 API
+- `backend/app/api/routes/`: 이메일 로그인·세션, 사건, 분석, 자료, 공유, 마방 API
 - `backend/app/services/`: 사건 화면 구성, 사고유형·근인맵·견적 분석, 계산, LLM
 - `backend/app/db/`: 저장소 선택, Supabase·SQLite 저장
-- `backend/app/data/`: 사고유형·증거 기준 데이터, 개발용 계정
+- `backend/app/data/`: 사고유형·증거 기준 데이터
 - `backend/app/db/auth_store.py`, `email_crypto.py`: 로그인 계정·세션과 이메일 암복호화
 - `frontend/src/features/session/LoginScreen.jsx`: 이메일 인증·닉네임·간편로그인 연결 화면
 - `backend/.uploads/`: SQLite 모드의 원본 파일(버전 관리 제외)

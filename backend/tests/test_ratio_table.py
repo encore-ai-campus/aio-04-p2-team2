@@ -15,6 +15,7 @@ from app.main import app  # noqa: E402
 from app.services import analysis_memory  # noqa: E402
 from app.services.chart_analysis import CHARTS  # noqa: E402
 from app.services.ratio_table import TABLE, base_ratio  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 
 class TableTest(unittest.TestCase):
@@ -40,7 +41,7 @@ class ApiTest(unittest.TestCase):
     def test_ratio_follows_selected_chart_and_side(self):
         analysis_memory.clear()
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = client.post("/api/cases", json={"title": "비율", "accident_date": "2026-12-05"}).json()["id"]
         base = f"/api/cases/{case_id}/analysis"
         self.assertEqual(client.get(base).json()["ratio"]["status"], "도표 미선택")

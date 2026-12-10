@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.agents import timeband_agent as agent  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import analysis_llm, analysis_memory  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 STATEMENT = ("2026년 12월 5일 오전 8시 20분 교차로에서 직진했습니다. 좌회전 차량과 충돌했습니다. "
              "12월 7일 파손 부위 사진을 찍었습니다.")
@@ -92,7 +93,7 @@ class TimebandApiTest(unittest.TestCase):
     def setUp(self):
         analysis_memory.clear()
         self.client = TestClient(app)
-        self.client.put("/api/session", json={"account_id": "dev1"})
+        login(self.client)
         self.case_id = self.client.post("/api/cases", json={"title": "타임밴드 AI", "accident_date": "2026-12-05"}).json()["id"]
         self.base = f"/api/cases/{self.case_id}/analysis"
 
@@ -124,7 +125,7 @@ class TimebandApiTest(unittest.TestCase):
 
     def test_other_account_is_blocked(self):
         other = TestClient(app)
-        other.put("/api/session", json={"account_id": "dev2"})
+        login(other, "user2")
         self.assertEqual(other.get(self.base).status_code, 403)
         self.assertEqual(other.post(f"{self.base}/timeband/draft").status_code, 403)
 

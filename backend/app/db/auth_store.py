@@ -218,6 +218,19 @@ def nickname_available(value):
     return row is None
 
 
+def user_by_nickname(value):
+    """The app user with this confirmed nickname, or None (for local tools like scripts/seed_fake_demo.py)."""
+    _, key = normalize_nickname(value)
+    with _connection() as connection:
+        if POSTGRES:
+            row = connection.execute("""select id, provider, email_ciphertext, nickname
+                from accident.auth_users where nickname_key = %s""", (key,)).fetchone()
+        else:
+            row = connection.execute("""select id, provider, email_ciphertext, nickname
+                from auth_users where nickname_key = ?""", (key,)).fetchone()
+    return _user(row)
+
+
 def set_nickname(user_id, value):
     nickname, key = normalize_nickname(value)
     try:

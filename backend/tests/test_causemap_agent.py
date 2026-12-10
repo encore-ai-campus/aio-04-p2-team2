@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.agents import causemap_agent as agent  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import analysis_llm, analysis_memory  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 STATEMENT = "신호등 없는 교차로였습니다. 저는 직진했습니다. 좌회전 차량과 충돌했습니다. 앞 범퍼가 파손됐습니다."
 FILES = [{"id": "F1", "name": "front.jpg", "title": "", "evidence_code": "E05", "sha256": "a"}]
@@ -66,7 +67,7 @@ class CausemapApiTest(unittest.TestCase):
     def setUp(self):
         analysis_memory.clear()
         self.client = TestClient(app)
-        self.client.put("/api/session", json={"account_id": "dev1"})
+        login(self.client)
         self.case_id = self.client.post("/api/cases", json={"title": "근인맵 AI", "accident_date": "2026-12-05"}).json()["id"]
         self.base = f"/api/cases/{self.case_id}/analysis"
 
@@ -86,7 +87,7 @@ class CausemapApiTest(unittest.TestCase):
 
     def test_other_account_is_blocked(self):
         other = TestClient(app)
-        other.put("/api/session", json={"account_id": "dev2"})
+        login(other, "user2")
         self.assertEqual(other.post(f"{self.base}/causemap/draft").status_code, 403)
 
 

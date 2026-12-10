@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import CreatedCaseView from './pages/CreatedCaseView.jsx'
 import SharedCaseView from './pages/SharedCaseView.jsx'
-import { DevSessionBar } from './features/session/DevSession.jsx'
+import { SessionBar } from './features/session/SessionBar.jsx'
 import { IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
 
@@ -37,13 +37,13 @@ function PrivateApp() {
   }
   if (err) return <main><p className="warn">{err}</p></main>
   if (user === undefined) return <main><p>불러오는 중…</p></main>
-  if (!user) return <LoginScreen onDevPicked={setUser} onLoggedIn={setUser} />
+  if (!user) return <LoginScreen onLoggedIn={setUser} />
   if (!user.nickname) return <NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />
   if (!list) return <main><p>불러오는 중…</p></main>
-  const withBar = content => <><DevSessionBar user={user} onSwitch={switchAccount} onSettings={() => setScreen('account')} />{content}</>
+  const withBar = content => <><SessionBar user={user} onLogout={switchAccount} onSettings={() => setScreen('account')} />{content}</>
   const openCase = id => { setCaseId(id); setScreen('case') }
   const selected = list.find(c => c.id === caseId)
-  if (screen === 'account' && user.provider !== 'dev') return withBar(<IdentitySettings user={user} onBack={() => setScreen('landing')} />)
+  if (screen === 'account') return withBar(<IdentitySettings user={user} onBack={() => setScreen('landing')} />)
   if (screen === 'landing') return withBar(<Landing user={user} onCreate={() => setScreen('create')} onList={() => setScreen('list')} />)
   if (screen === 'create') return withBar(<CreateCase onBack={() => setScreen('landing')} onCreated={c => {
     setList(current => [c, ...current]); openCase(c.id)
@@ -103,12 +103,10 @@ function CreateCase({ onBack, onCreated }) {
 
 function CaseList({ list, user, onBack, onCreate, onPickCase }) {
   const mine = list.filter(c => c.owner_id === user.id)
-  const shared = list.filter(c => !c.owner_id)
   const item = c => <button className="case-list-item" key={c.id} onClick={() => onPickCase(c.id)}><strong>{c.title}</strong><span>{c.accident_date}{c.case_number && ` · ${c.case_number}`}</span><b aria-hidden="true">→</b></button>
   return <div className="entry-shell"><header className="entry-header"><strong>DMA · 사건 목록</strong><button className="text-button" onClick={onBack}>첫 화면으로</button></header>
     <main className="entry-main case-list-main"><div className="row"><div><span className="landing-kicker">기존 사건</span><h1>어떤 사건을 열까요?</h1></div><button className="solid-button" onClick={onCreate}>새 사건 만들기</button></div>
       <section><h2>내가 만든 사건 <span className="sub">{user.name} · {mine.length}건</span></h2>
         {mine.length ? mine.map(item) : <div className="empty-list">이 계정으로 만든 사건이 없습니다.</div>}</section>
-      {user.provider === 'dev' && shared.length > 0 && <section><h2>공용 사건 <span className="sub">계정 기능 전에 만든 사건 · {shared.length}건</span></h2>{shared.map(item)}</section>}
     </main></div>
 }

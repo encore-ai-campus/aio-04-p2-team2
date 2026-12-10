@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.services.estimate_check import amount_written, check_items, damage_table  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 TEXT = "견적일 2026-12-09\n앞 범퍼 교체 320,000원\n도장 28만원\n합계 600,000원"
 
@@ -50,7 +51,7 @@ class UnitTest(unittest.TestCase):
 class ApiTest(unittest.TestCase):
     def test_confirmed_estimate_is_checked_against_file(self):
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = client.post("/api/cases", json={"title": "계산표 대조", "accident_date": "2026-12-05"}).json()["id"]
         base = f"/api/cases/{case_id}/analysis"
         empty = client.get(base).json()["calc_check"]

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.services import analysis_memory, draft_compare, fake_ai  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 SAMPLE = next(c for c in fake_ai.load()["cases"] if c["id"] == "교통-01")
 FAKE = {"DMA_FAKE_AI": "1", "LLM_API_KEY": ""}
@@ -24,7 +25,7 @@ class DraftCompareTest(unittest.TestCase):
     def setUp(self):
         analysis_memory.clear()
         self.client = TestClient(app)
-        self.client.put("/api/session", json={"account_id": "dev1"})
+        login(self.client)
         self.case_id = self.client.post("/api/cases", json={"title": SAMPLE["title"], "accident_date": SAMPLE["accident_date"]}).json()["id"]
         self.client.put(f"/api/cases/{self.case_id}/input", json=SAMPLE["input"])
 

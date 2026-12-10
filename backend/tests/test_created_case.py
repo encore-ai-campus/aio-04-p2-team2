@@ -17,50 +17,54 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DEMO_DB_PATH"] = str(Path(_tmp.name) / "cases.sqlite3")
 os.environ["DEMO_UPLOAD_DIR"] = str(Path(_tmp.name) / "uploads")
-os.environ["AUTH_DEV_MODE"] = "1"
 os.environ["AUTH_EMAIL_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
 
 from app.main import app  # noqa: E402
 from app.db import store  # noqa: E402
 from app.services import llm  # noqa: E402
 from app.services.estimate_analysis import extract_draft  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 
-def _client(account_id="dev1"):
+def _client(name="user1"):
     client = TestClient(app)
-    client.put("/api/session", json={"account_id": account_id})
+    login(client, name)
     return client
 
 
-class DevSessionTest(unittest.TestCase):
-    def test_session_required_and_unknown_account_rejected(self):
+class LoginRequiredTest(unittest.TestCase):
+    def test_case_api_needs_email_login(self):
         anonymous = TestClient(app)
         self.assertEqual(anonymous.get("/api/session").json()["user"], None)
         self.assertEqual(anonymous.get("/api/cases").status_code, 401)
         self.assertEqual(anonymous.get("/api/cases/CASE-0000000000/workspace").status_code, 401)
-        self.assertEqual(anonymous.put("/api/session", json={"account_id": "admin"}).status_code, 400)
-        self.assertEqual(len(anonymous.get("/api/dev/accounts").json()["accounts"]), 3)
-        started = anonymous.put("/api/session", json={"account_id": "dev2"})
-        self.assertEqual(started.json()["user"]["id"], "dev2")
-        self.assertEqual(anonymous.get("/api/session").json()["user"]["id"], "dev2")
-        self.assertEqual(anonymous.delete("/api/session").status_code, 204)
+        # Password-free development accounts are gone: no way to pick one, and the old cookie is ignored.
+        self.assertEqual(anonymous.put("/api/session", json={"account_id": "dev1"}).status_code, 405)
+        anonymous.cookies.set("dma_dev_user", "dev1")
+        self.assertEqual(anonymous.get("/api/cases").status_code, 401)
+        user = login(anonymous, "user2")
+        self.assertEqual(anonymous.get("/api/session").json()["user"]["id"], user["id"])
+        self.assertEqual(anonymous.get("/api/cases").status_code, 200)
+        with patch("app.services.supabase_auth.sign_out"):
+            self.assertEqual(anonymous.delete("/api/session").status_code, 204)
+        self.assertEqual(anonymous.get("/api/session").json()["user"], None)
         self.assertEqual(anonymous.get("/api/cases").status_code, 401)
 
     def test_cases_are_separated_by_account(self):
-        owner, other = _client("dev1"), _client("dev2")
+        owner, other = _client("user1"), _client("user2")
         created = owner.post("/api/cases", json={"title": "계정 분리", "accident_date": "2026-11-17"}).json()
-        self.assertEqual(created["owner_id"], "dev1")
+        self.assertEqual(created["owner_id"], owner.get("/api/session").json()["user"]["id"])
         case_id = created["id"]
         legacy = store.create_case("소유자 없는 기존 사건", "2026-11-17", None)
 
         self.assertIn(case_id, [row["id"] for row in owner.get("/api/cases").json()["cases"]])
         other_ids = [row["id"] for row in other.get("/api/cases").json()["cases"]]
         self.assertNotIn(case_id, other_ids)
-        self.assertIn(legacy["id"], other_ids)
+        self.assertNotIn(legacy["id"], other_ids)
 
         self.assertEqual(other.get(f"/api/cases/{case_id}/workspace").status_code, 403)
         self.assertEqual(other.put(f"/api/cases/{case_id}/input", json={"statement": "변경"}).status_code, 403)
-        self.assertEqual(other.get(f"/api/cases/{legacy['id']}/workspace").status_code, 200)
+        self.assertEqual(other.get(f"/api/cases/{legacy['id']}/workspace").status_code, 403)
         self.assertEqual(owner.put(f"/api/cases/{case_id}/input", json={"statement": "직진 중 접촉했습니다."}).status_code, 200)
 
         token = owner.post(f"/api/cases/{case_id}/share-links").json()["token"]
@@ -108,7 +112,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertNotIn("insurance_claim_number", saved)
         self.assertNotIn("police_report_number", saved)
         self.assertFalse(saved.get("case_number"))
-        self.assertEqual(_client("dev2").post(draft_url, content=police.encode()).status_code, 403)
+        self.assertEqual(_client("user2").post(draft_url, content=police.encode()).status_code, 403)
 
     def test_scanned_pdf_is_sent_as_visual_document(self):
         client = _client()

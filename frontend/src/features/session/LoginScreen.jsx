@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { AccountPicker } from './DevSession.jsx'
 
 const PROVIDERS = [['google', 'Google'], ['kakao', '카카오'], ['naver', '네이버']]
 const providerStatus = reason => reason === 'supabase_disabled' ? 'Supabase에서 활성화 필요'
@@ -16,9 +15,8 @@ async function post(path, body) {
   return data
 }
 
-export function LoginScreen({ onDevPicked, onLoggedIn }) {
+export function LoginScreen({ onLoggedIn }) {
   const [config, setConfig] = useState(null)
-  const [showDev, setShowDev] = useState(false)
   const [email, setEmail] = useState('')
   const [step, setStep] = useState('email')
   const [busy, setBusy] = useState(false)
@@ -79,7 +77,6 @@ export function LoginScreen({ onDevPicked, onLoggedIn }) {
       setError(cause.message)
     } finally { setBusy(false) }
   }
-  if (showDev) return <AccountPicker onPicked={onDevPicked} />
   return <div className="login-shell"><div className="landing-top"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div>
     <main className="login-main"><div className="login-intro"><span className="landing-kicker">사고 이후, 필요한 정보를 한곳에</span>
       <h1>사건을 차근차근<br />정리해 보세요.</h1><p>사고 내용을 기록하고, 사고유형에 맞는 자료를 확인하세요.</p></div>
@@ -103,7 +100,6 @@ export function LoginScreen({ onDevPicked, onLoggedIn }) {
               <span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{label} · {providerStatus(config?.provider_reasons?.[id])}</span></div>
         })}</div>
         <p className="login-footnote">처음 이용한다면 이메일로 가입한 뒤 계정 설정에서 간편로그인을 연결해 주세요.</p>
-        {config?.dev_mode && <button className="text-button" onClick={() => setShowDev(true)}>개발용 계정으로 계속</button>}
       </section></main></div>
 }
 

@@ -115,7 +115,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   const caseNumber = caseNumberForAccidentDate(savedCase, editing ? form.accident_date : savedCase.accident_date)
   const displayedAccidentDate = editing ? form.accident_date : savedCase.accident_date
   return <>
-    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 로그인 대신 비밀번호 없는 개발용 계정으로 사건을 구분합니다.</div>
+    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 사건은 로그인한 계정에만 보입니다.</div>
     <header className="workspace-header"><div><h1>{savedCase.title}</h1><span className="sub">{caseNumber && `${caseNumber} · `}사고일 {displayedAccidentDate} · 사용자 사건</span></div>
       <div className="workspace-actions"><button className="text-button" onClick={() => changeTab('마방')}>사건 마방</button><button className="text-button" onClick={() => { if (closeInput()) onList() }}>사건 목록</button><button className="text-button" onClick={() => { if (closeInput()) onHome() }}>첫 화면</button></div></header>
     <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => changeTab(name)}>{name}</button>)}</nav>

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.services import analysis_memory, fake_ai  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 CASES = {c["id"]: c for c in fake_ai.load()["cases"]}
 FAKE = {"DMA_FAKE_AI": "1", "LLM_API_KEY": ""}
@@ -23,7 +24,7 @@ class FakeAiTest(unittest.TestCase):
     def setUp(self):
         analysis_memory.clear()
         self.client = TestClient(app)
-        self.client.put("/api/session", json={"account_id": "dev1"})
+        login(self.client)
 
     def _case(self, key):
         case = CASES[key]

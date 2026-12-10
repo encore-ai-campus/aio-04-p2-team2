@@ -82,11 +82,11 @@ def _db():
 
 
 def list_created_cases(owner_id: str):
-    """The owner's cases plus cases created before accounts existed (no owner)."""
+    """Only the logged-in owner's cases."""
     with _db() as connection:
         rows = connection.execute(
             "select id, title, accident_date, created_at, owner_id from created_cases "
-            "where owner_id = ? or owner_id is null order by created_at desc, id desc",
+            "where owner_id = ? order by created_at desc, id desc",
             (owner_id,),
         ).fetchall()
     return [dict(row) for row in rows]

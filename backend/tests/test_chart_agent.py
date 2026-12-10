@@ -16,6 +16,7 @@ from app.agents import chart_agent  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import analysis_llm, analysis_memory  # noqa: E402
 from app.services.ratio_table import TABLE, base_ratio, book_rows  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 LANE = "편도 2차로에서 직진하던 중 뒤에서 오던 차가 제 앞으로 진로변경하다가 부딪쳤습니다."
 SCOOTER = "전동킥보드를 타고 차로 가장자리로 직진하던 중 우회전하던 승용차와 부딪쳤습니다."
@@ -104,7 +105,7 @@ class ApiTest(unittest.TestCase):
     def test_draft_pick_and_shared(self):
         analysis_memory.clear()
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = client.post("/api/cases", json={"title": "도표 후보", "accident_date": "2026-12-05"}).json()["id"]
         base = f"/api/cases/{case_id}/analysis/chart"
         self.assertIsNone(client.get(base).json()["draft"])
@@ -132,7 +133,7 @@ class ApiTest(unittest.TestCase):
     def test_picked_chart_drives_ratio(self):
         analysis_memory.clear()
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = self._case(client, LANE, "253")
         ratio = f"/api/cases/{case_id}/analysis/ratio"
         self.assertEqual(client.get(ratio).json()["current_no"], "차41-1")  # 확인 전: [자료 추천] 선택
@@ -147,7 +148,7 @@ class ApiTest(unittest.TestCase):
     def test_none_hides_numbers_and_skips_ai_ratio(self):
         analysis_memory.clear()
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = self._case(client, DEER, "253")
         with _fake({"result": "없음", "reason_kind": "동물 충돌", "quote": "갑자기 뛰어든 고라니와 부딪쳤습니다."}):
             client.post(f"/api/cases/{case_id}/analysis/chart/draft")
@@ -161,7 +162,7 @@ class ApiTest(unittest.TestCase):
     def test_draft_all_has_chart_step_before_ratio(self):
         analysis_memory.clear()
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = self._case(client, DEER, "253")
         with _fake({"result": "없음", "reason_kind": "동물 충돌", "quote": "갑자기 뛰어든 고라니와 부딪쳤습니다."}):
             steps = client.post(f"/api/cases/{case_id}/analysis/draft-all").json()["steps"]

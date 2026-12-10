@@ -26,11 +26,7 @@ def cases_create(body: CaseCreate, request: Request):
 
 @router.get("/api/cases")
 def cases_list(request: Request):
-    user = current_user(request)
-    cases = list_created_cases(user["id"])
-    if user.get("provider") != "dev":
-        cases = [item for item in cases if item.get("owner_id") == user["id"]]
-    return {"cases": [numbered_case(case) for case in cases]}
+    return {"cases": [numbered_case(case) for case in list_created_cases(current_user(request)["id"])]}
 
 
 @router.get("/api/cases/{case_id}")

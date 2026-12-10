@@ -110,8 +110,8 @@ def _write(sql, params=(), missing="사건이 없습니다"):
 
 
 def list_created_cases(owner_id):
-    """The owner's cases plus cases created before accounts existed (no owner)."""
-    return _all(f"select {_CASE} from accident.created_cases where owner_id = %s or owner_id is null "
+    """Only the logged-in owner's cases."""
+    return _all(f"select {_CASE} from accident.created_cases where owner_id = %s "
                 "order by created_at desc, id desc", (owner_id,))
 
 

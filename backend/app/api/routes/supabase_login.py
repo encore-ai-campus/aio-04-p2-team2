@@ -18,7 +18,7 @@ from pydantic import BaseModel
 from ...db import auth_store
 from ...db.email_crypto import decrypt, encrypt
 from ...services import supabase_auth
-from ..session import AUTH_COOKIE, COOKIE
+from ..session import AUTH_COOKIE
 
 router = APIRouter()
 STATE_COOKIE = "dma_link_state"
@@ -119,8 +119,7 @@ class SocialSessionRequest(BaseModel):
 def available_providers():
     providers, reasons = _provider_status()
     return {"providers": providers, "provider_reasons": reasons,
-            "email_ready": supabase_auth.configured(),
-            "dev_mode": os.getenv("AUTH_DEV_MODE") == "1"}
+            "email_ready": supabase_auth.configured()}
 
 
 def _email_request_wait(request):
@@ -168,7 +167,6 @@ def email_verify(body: CodeRequest, response: Response):
         _auth_error(error)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
-    response.delete_cookie(COOKIE, path="/")
     response.set_cookie(AUTH_COOKIE, token, max_age=auth_store.SESSION_DAYS * 86400,
                         httponly=True, secure=_secure(), samesite="lax", path="/")
     return {"user": auth_store.get_session_user(token)}
@@ -230,7 +228,6 @@ def email_confirm(body: LinkRequest, request: Request, response: Response):
             token = auth_store.create_supabase_session(identity, credentials)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
-        response.delete_cookie(COOKIE, path="/")
         response.set_cookie(AUTH_COOKIE, token, max_age=auth_store.SESSION_DAYS * 86400,
                             httponly=True, secure=_secure(), samesite="lax", path="/")
         action = "email_verified"
@@ -298,7 +295,6 @@ def social_session(body: SocialSessionRequest, request: Request, response: Respo
     except supabase_auth.AuthError as error:
         _auth_error(error)
     response.delete_cookie(LOGIN_STATE_COOKIE, path="/api/auth/social")
-    response.delete_cookie(COOKIE, path="/")
     response.set_cookie(AUTH_COOKIE, token, max_age=auth_store.SESSION_DAYS * 86400,
                         httponly=True, secure=_secure(), samesite="lax", path="/")
     return {"user": auth_store.get_session_user(token)}

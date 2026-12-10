@@ -16,13 +16,14 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app.agents import timeband_agent  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import analysis_memory  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 
 class DraftAllTest(unittest.TestCase):
     def setUp(self):
         analysis_memory.clear()
         self.client = TestClient(app)
-        self.client.put("/api/session", json={"account_id": "dev1"})
+        login(self.client)
         self.case_id = self.client.post("/api/cases", json={"title": "한 번에", "accident_date": "2026-12-05"}).json()["id"]
         self.url = f"/api/cases/{self.case_id}/analysis/draft-all"
 
@@ -60,7 +61,7 @@ class DraftAllTest(unittest.TestCase):
 
     def test_other_account_cannot_run(self):
         other = TestClient(app)
-        other.put("/api/session", json={"account_id": "dev2"})
+        login(other, "user2")
         self.assertEqual(other.post(self.url).status_code, 403)
 
 

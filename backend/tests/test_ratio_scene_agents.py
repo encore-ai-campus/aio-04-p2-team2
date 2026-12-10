@@ -16,6 +16,7 @@ from app.agents import ratio_agent, scene_agent  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import analysis_llm, analysis_memory, scene_layout  # noqa: E402
 from app.services.ratio_table import base_ratio  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 STATEMENT = ("저는 북쪽으로 녹색 신호에 직진하고 있었습니다. 상대 차량이 적색 신호에 좌회전하며 들어왔습니다. "
              "상대 운전자는 휴대폰을 보고 있었다고 말했습니다.")
@@ -109,7 +110,7 @@ class ApiTest(unittest.TestCase):
     def test_ratio_ai_confirm_and_scene(self):
         analysis_memory.clear()
         client = TestClient(app)
-        client.put("/api/session", json={"account_id": "dev1"})
+        login(client)
         case_id = client.post("/api/cases", json={"title": "AI 비율", "accident_date": "2026-12-05"}).json()["id"]
         base = f"/api/cases/{case_id}/analysis"
         client.put(f"/api/cases/{case_id}/input", json={"statement": STATEMENT})
