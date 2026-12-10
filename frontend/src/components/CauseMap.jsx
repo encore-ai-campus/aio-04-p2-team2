@@ -49,7 +49,7 @@ function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, fileBase, readOnly = 
       <p className="sub">시각: {n.time} · 누가 말했나: {n.said_by}</p>
       {n.sources.length === 0
         ? <p className="sub">출처: {n.none_note}</p>
-        : n.sources.map((x, i) => <p className="sub" key={i}>출처: {x.doc} · {x.derived ? '확인한 수치의 요약 · 원문 인용 아님' : x.ok ? <>원문 인용: “{x.quote}”</> : <span className="warn">원문 인용 확인 불가</span>}</p>)}
+        : n.sources.map((x, i) => <p className="sub" key={i}>출처: {x.doc} · {x.derived ? '확인한 수치의 요약 · 사건 자료 인용 아님' : x.ok ? <>사건 자료 인용: “{x.quote}”</> : <span className="warn">사건 자료 인용 확인 불가</span>}</p>)}
       {n.evidence.length > 0 && <table><thead><tr><th>증빙 번호</th><th>이름</th><th>상태</th></tr></thead><tbody>
         {n.evidence.map((e, index) => <tr key={`${e.no}-${index}`}><td><strong>{e.no}</strong></td><td>{e.file_id && fileBase ? <a href={`${fileBase}/${e.file_id}`}>{e.name} 다운로드</a> : e.name}</td>
           <td><span className={'badge ' + ({ '있음': 'conf', '없음': 'none' }[e.status] || '')}>{e.status}</span></td></tr>)}</tbody></table>}

@@ -48,6 +48,37 @@ def step_view(case_id, record, snapshot):
     return {"method": draft["method"], "total": len(draft["candidates"]), "message": text}
 
 
+SIGNAL_WORDS = ("녹색", "적색", "황색", "화살표", "점멸", "비보호")
+
+
+def _pieces(word):
+    """낱말을 사건 자료에서 찾을 조각으로 나눈다. 녹색화살표 → 녹색, 화살표."""
+    found = [w for w in SIGNAL_WORDS if w in word]
+    return found or [word]
+
+
+def choose_conditions(candidates, statement):
+    """[고르는 조건]·[사건 자료에 있나] 칸. AI 없이 프로그램이 계산한다.
+    후보끼리 같은 역할 낱말(예: 직진)은 빼고, 서로 다른 낱말만 남긴다. 그 낱말이 사고 경위 글에 있는지 낱말만 찾는다."""
+    if len(candidates) < 2:
+        return [{"choose": "", "in_case": ""} for _ in candidates]
+    rows = []
+    common = {side: set.intersection(*(set(c[f"{side}_role"].split()) for c in candidates)) for side in ("a", "b")}
+    for c in candidates:
+        parts, words = [], []
+        for side in ("a", "b"):
+            rest = [w for w in c[f"{side}_role"].split() if w not in common[side]]
+            if rest:
+                parts.append(f"{side.upper()} {' '.join(rest)}")
+                words += rest
+        if not parts and c.get("variant"):
+            parts, words = [c["variant"]], c["variant"].split()
+        hits = sorted({piece for w in words for piece in _pieces(w) if piece in statement})
+        rows.append({"choose": " / ".join(parts),
+                     "in_case": (f"낱말 있음: {', '.join(hits)} · 어느 차의 일인지 확인" if hits else "없음") if parts else ""})
+    return rows
+
+
 def chart_view(case_id, record, snapshot):
     draft = memory.get_draft(case_id, CHART)
     selected = chart_agent.current_no(snapshot["input"].get("selected_chart_no", ""))
@@ -59,6 +90,8 @@ def chart_view(case_id, record, snapshot):
                          "differs_from_selected": bool(selected) and draft["result"] in ("있음", "준용") and selected not in chosen
                                                   or (bool(selected) and draft["result"] == "없음")}
         view["draft"].pop("fingerprint", None)
+        statement = snapshot["input"].get("statement", "")
+        view["draft"]["candidates"] = [{**c, **extra} for c, extra in zip(draft["candidates"], choose_conditions(draft["candidates"], statement))]
     return view
 
 

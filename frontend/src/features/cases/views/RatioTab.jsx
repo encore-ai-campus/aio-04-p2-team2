@@ -69,11 +69,11 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       {ai?.check && !ai.check.same && <p className="warn" role="status">{ai.check.text}</p>}
 
       <h3>수정요소 후보</h3>
-      {ai?.adjustments?.length ? <table><thead><tr><th>차</th><th>수정요소</th><th className="n">가감</th><th>근거 원문 인용</th><th>상태</th></tr></thead><tbody>
+      {ai?.adjustments?.length ? <table><thead><tr><th>차</th><th>수정요소</th><th className="n">가감</th><th>근거 사건 자료 인용</th><th>상태</th></tr></thead><tbody>
         {ai.adjustments.map(row => <tr key={row.id}><td>{row.side}</td><td>{row.factor}</td><td className="n">{row.delta > 0 ? '+' : ''}{row.delta}</td>
           <td className="sub">{row.source}: “{row.quote}”</td>
-          <td><Badge t={row.state} kind={row.state === '사용자 확인' ? 'conf' : ''} />{!readOnly && row.state === '미확정' && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => send(`/${row.id}/confirm`, 'PUT')}>원문과 맞음</button></>}</td></tr>)}
-      </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? 'AI 키가 생기면 맨 위 [다시 만들기]로 수정요소 후보를 찾습니다.' : '원문 근거가 있는 수정요소 후보가 없습니다.') : '맨 위 [AI 결과 만들기]를 누르면 AI가 사고 경위에서 근거 문장이 있는 수정요소 후보를 찾습니다.'}</p>}
+          <td><Badge t={row.state} kind={row.state === '사용자 확인' ? 'conf' : ''} />{!readOnly && row.state === '미확정' && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => send(`/${row.id}/confirm`, 'PUT')}>사건 자료와 맞음</button></>}</td></tr>)}
+      </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? 'AI 키가 생기면 맨 위 [다시 만들기]로 수정요소 후보를 찾습니다.' : '사건 자료 근거가 있는 수정요소 후보가 없습니다.') : '맨 위 [AI 결과 만들기]를 누르면 AI가 사고 경위에서 근거 문장이 있는 수정요소 후보를 찾습니다.'}</p>}
 
       <table><tbody>
         <tr><td>기준표 기본 비율</td><td className="n">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>

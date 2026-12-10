@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "tests" / "golden"
 TARGET = {"timeband": 95, "quote": 100, "causemap": 80, "scene": 80, "chart": 100}
 INTENT = ["① AI가 계산한 값이 최종 숫자로 쓰이지 않음", "② 사람 확인 전 값은 모두 [미확정]", "③ AI가 쓴 글에 판단 낱말 없음",
-          "④ 원문에 없는 인용 없음", "⑤ AI 비율 숫자는 기준표 숫자·프로그램 대조와 함께만 보임"]
+          "④ 사건 자료에 없는 인용 없음", "⑤ AI 비율 숫자는 기준표 숫자·프로그램 대조와 함께만 보임"]
 
 
 def _setup(real):
@@ -135,7 +135,7 @@ def evaluate(real=False):
             "traps": sum(r["traps"] for r in results)}
 
 
-NAMES = {"timeband": "타임밴드 날짜·시각", "quote": "인용이 원문에 있음", "causemap": "사고 경위 맵 단계", "scene": "사고 그림 방위·움직임",
+NAMES = {"timeband": "타임밴드 날짜·시각", "quote": "인용이 사건 자료에 있음", "causemap": "사고 경위 맵 단계", "scene": "사고 그림 방위·움직임",
          "chart": "도표 후보에 정답 도표"}
 
 

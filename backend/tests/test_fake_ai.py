@@ -64,7 +64,7 @@ class FakeAiTest(unittest.TestCase):
     def test_case_03_chart_not_in_list(self):
         _, result, view = self._case("교통-03")
         self.assertEqual([s["status"] for s in result["steps"]], ["완료", "완료", "완료", "완료", "건너뜀"])
-        self.assertEqual(view["causemap_ai"]["dropped"], 1)  # 원문에 없는 인용을 버림
+        self.assertEqual(view["causemap_ai"]["dropped"], 1)  # 사건 자료에 없는 인용을 버림
         self.assertEqual((view["ratio"]["status"], view["scene"]["status"]), ("기준표 없음", "도표 없음"))
 
     def test_unknown_case_falls_back_to_rules(self):

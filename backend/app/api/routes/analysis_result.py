@@ -122,7 +122,7 @@ def causemap_confirm(case_id: str, node_id: str):
     return _causemap_view(case_id, record, snapshot)
 
 
-# ---------- [계산표·추정 손해액] 원문 대조 (AI 없음) ----------
+# ---------- [계산표·추정 손해액] 사건 자료 대조 (AI 없음) ----------
 
 def _calc_check(case_id, record, snapshot):
     calc_result = build_analysis(record, snapshot)["calc"]

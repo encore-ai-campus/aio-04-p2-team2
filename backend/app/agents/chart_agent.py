@@ -155,9 +155,9 @@ def run(statement, selected_app_chart=""):
         ok = answer.reason_kind in REASONS and find_source(answer.quote, sources)
         result, reason_kind, quote = ("없음", answer.reason_kind, answer.quote) if ok else ("확인 필요", "", "")
         dropped += 0 if ok else 1
-    note = {"있음": "AI가 사고 경위와 맞는 기준표 도표 후보를 골랐습니다. 원문과 대조한 뒤 도표를 확인해 주세요.",
+    note = {"있음": "AI가 사고 경위와 맞는 기준표 도표 후보를 골랐습니다. 사건 자료와 대조한 뒤 도표를 확인해 주세요.",
             "준용": "딱 맞는 도표가 없어 AI가 비슷한 도표를 빌려 쓰는(준용) 후보를 골랐습니다. 무엇이 다른지 보고 확인해 주세요.",
             "없음": "AI는 기준표에 맞는 도표가 없다고 보았습니다. 비율 숫자를 만들지 않고 담당자 검토로 넘깁니다.",
-            "확인 필요": "AI 답이 검사(목록 밖 번호, 원문에 없는 인용, 판단 낱말)에서 모두 걸러졌습니다. 담당자가 기준표를 직접 확인해 주세요."}[result]
+            "확인 필요": "AI 답이 검사(목록 밖 번호, 사건 자료에 없는 인용, 판단 낱말)에서 모두 걸러졌습니다. 담당자가 기준표를 직접 확인해 주세요."}[result]
     return {"method": "AI", "result": result, "candidates": cards, "reason_kind": reason_kind, "quote": quote,
             "dropped": dropped, "narrowed": len(listed), "kind": kind, "note": note}

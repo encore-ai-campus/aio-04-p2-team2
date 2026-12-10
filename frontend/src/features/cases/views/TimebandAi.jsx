@@ -7,11 +7,11 @@ import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
 const stateBadge = state => <span className={'badge' + (state === '사용자 확인' ? ' conf' : '')}>{state}</span>
 
 function EventRows({ rows, busy, onConfirm }) {
-  return <table><thead><tr><th>일자</th><th>시각</th><th>내용</th><th>출처 · 원문 인용</th><th>상태</th></tr></thead><tbody>
+  return <table><thead><tr><th>일자</th><th>시각</th><th>내용</th><th>출처 · 사건 자료 인용</th><th>상태</th></tr></thead><tbody>
     {rows.map(row => <tr key={row.id}>
       <td>{row.when}</td><td>{row.clock || '미기재'}</td><td>{row.title}</td>
       <td><span className="fixed">{row.doc}</span><br /><span className="sub">“{row.quote}”</span></td>
-      <td>{stateBadge(row.state)}{row.state === '미확정' && onConfirm && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => onConfirm(row.id)}>원문과 맞음</button></>}</td>
+      <td>{stateBadge(row.state)}{row.state === '미확정' && onConfirm && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => onConfirm(row.id)}>사건 자료와 맞음</button></>}</td>
     </tr>)}
   </tbody></table>
 }

@@ -19,7 +19,7 @@ function SceneCard({ scene }) {
       {draft && <CompareNote compare={draft.compare} />}
       {draft?.stale && <p className="warn" role="status">{AGAIN}</p>}
       {draft && <p className="sub">{draft.note}</p>}
-      <table><thead><tr><th>차</th><th>도표 역할</th><th>방위</th><th>움직임(사고 경위)</th><th>근거 원문 인용</th><th>상태</th></tr></thead><tbody>
+      <table><thead><tr><th>차</th><th>도표 역할</th><th>방위</th><th>움직임(사고 경위)</th><th>근거 사건 자료 인용</th><th>상태</th></tr></thead><tbody>
         {scene.vehicles.map(v => <tr key={v.role}><td className="fixed">{v.label}</td><td>{v.move}</td>
           <td>{v.basis ? v.basis.heading : '미상'}</td><td>{v.basis ? v.basis.move : '미상'}</td>
           <td className="sub">{v.basis ? `${v.basis.doc}: “${v.basis.quote}”` : '사고 경위에서 찾지 못함 · 도표 구도만 사용'}</td>

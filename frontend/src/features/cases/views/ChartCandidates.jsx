@@ -49,16 +49,20 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
       <p className="sub">{draft.note} (살펴본 도표 {draft.narrowed}건 · {draft.kind})</p>
       {draft.differs_from_selected && <p className="warn" role="status">AI 후보가 [자료 추천]에서 고른 도표({data.selected})와 다릅니다. 확인 필요.</p>}
       {draft.result === '없음' && <p className="fixed" role="note">이유: {draft.reason_kind} · 근거: “{draft.quote}” — 비율 숫자를 만들지 않습니다.</p>}
-      {draft.candidates.length > 0 && <table><thead><tr><th>도표</th><th>제목 · 역할</th><th>근거 원문 인용</th><th>상태</th></tr></thead><tbody>
+      {draft.candidates.length > 0 && <table><thead><tr><th>도표</th><th>제목 · 역할</th><th>근거 사건 자료 인용</th><th>고르는 조건</th><th>사건 자료에 있나</th><th>상태</th></tr></thead><tbody>
         {draft.candidates.map(c => <tr key={c.chart}>
           <td><span className="fixed">{c.chart}</span><br /><span className="sub">{c.page}쪽</span></td>
           <td>{c.title}{c.variant && ` — ${c.variant}`}<br /><span className="sub">A {c.a_role} / B {c.b_role}</span>
             {draft.result === '준용' && <><br /><span className="badge diff">준용</span> <span className="sub">다른 점: {c.differs}</span></>}</td>
           <td className="sub">{c.quote ? `사고 경위(입력): “${c.quote}”` : c.by}</td>
+          <td>{c.choose || <span className="sub">—</span>}</td>
+          <td>{c.in_case ? <span className={'badge' + (c.in_case === '없음' ? ' diff' : '')}>{c.in_case}</span> : <span className="sub">—</span>}</td>
           <td>{data.pick === c.chart ? <span className="badge conf">확인함</span> : <span className="badge">미확정</span>}
             {!readOnly && data.pick !== c.chart && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(c.chart)}`, 'PUT')}>이 도표로 확인</button></>}</td>
         </tr>)}
       </tbody></table>}
+      {draft.candidates.length > 1 && <p className="sub">고르는 조건: 후보끼리 서로 다른 점만 적었습니다. 이 조건이 사건 자료로 확인되면 도표가 하나로 정해집니다. [사건 자료에 있나]는 사고 경위 글에 그 낱말이 있는지만 찾은 것입니다.</p>}
+      {draft.candidates.length > 1 && new Set(draft.candidates.map(c => c.quote)).size === 1 && <p className="warn" role="status">후보 {draft.candidates.length}건의 근거가 같습니다. 고르는 조건이 사건 자료로 확인되어야 도표가 하나로 정해집니다.</p>}
       {draft.result === '준용' && <p className="fixed" role="note">준용은 딱 맞는 도표가 아니라 비슷한 도표를 빌려 쓴 것입니다. 사람이 확인하기 전에는 비율 숫자를 보여 주지 않습니다.</p>}
     </>}
   </section>

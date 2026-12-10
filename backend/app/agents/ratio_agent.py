@@ -104,6 +104,6 @@ def run(base, statement):
         same = ai["a"] == program_a
         check = {"program_a": program_a, "program_b": 100 - program_a, "same": same,
                  "text": "AI 숫자와 프로그램 재계산(기본 비율 ± 남은 수정요소)이 같습니다." if same else
-                         "AI 숫자와 프로그램 재계산이 다릅니다. 원문에 없는 수정요소가 빠졌거나 AI가 계산을 틀렸을 수 있습니다. 재계산 값을 기준으로 확인해 주세요."}
-    note = "AI가 기준표 기본 비율에 수정요소 후보를 붙여 낸 참고 추정입니다. 확정 비율이 아닙니다. 수정요소마다 원문과 대조한 뒤 확인해 주세요."
+                         "AI 숫자와 프로그램 재계산이 다릅니다. 사건 자료에 없는 수정요소가 빠졌거나 AI가 계산을 틀렸을 수 있습니다. 재계산 값을 기준으로 확인해 주세요."}
+    note = "AI가 기준표 기본 비율에 수정요소 후보를 붙여 낸 참고 추정입니다. 확정 비율이 아닙니다. 수정요소마다 사건 자료와 대조한 뒤 확인해 주세요."
     return {"method": "AI", "note": note, "ai": ai, "adjustments": rows, "dropped": dropped, "check": check}

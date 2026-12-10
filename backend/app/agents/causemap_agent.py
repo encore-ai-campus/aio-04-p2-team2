@@ -82,11 +82,11 @@ def run(statement, accident_date, statement_time, files):
     try:
         answer = analysis_llm.ask_json(SYSTEM, f"사고 경위:\n{statement}")
         raw, method = answer.get("nodes", []), "AI"
-        note = "AI가 사고 경위 문장을 시간 단계로 나눴습니다. 원인이나 책임 판단이 아닙니다. 원문과 대조한 뒤 확인해 주세요."
+        note = "AI가 사고 경위 문장을 시간 단계로 나눴습니다. 원인이나 책임 판단이 아닙니다. 사건 자료와 대조한 뒤 확인해 주세요."
     except (analysis_llm.LlmNotConfigured, analysis_llm.LlmError) as error:
         raw, method = _rule_rows(statement, accident_date, statement_time, files), "규칙 기반"
         reason = "AI 키가 없어" if isinstance(error, analysis_llm.LlmNotConfigured) else "AI 호출이 실패해"
-        note = f"{reason} 낱말 규칙으로 나눴습니다(기존 사고 경위 맵과 같은 방식). 원문과 대조한 뒤 확인해 주세요."
+        note = f"{reason} 낱말 규칙으로 나눴습니다(기존 사고 경위 맵과 같은 방식). 사건 자료와 대조한 뒤 확인해 주세요."
     valid, dropped = [], 0
     for row in raw if isinstance(raw, list) else []:
         try:
