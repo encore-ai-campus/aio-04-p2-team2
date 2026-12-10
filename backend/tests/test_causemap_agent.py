@@ -29,19 +29,19 @@ class FakeAiTest(unittest.TestCase):
     def test_ai_rows_are_checked_by_program(self):
         result = self.run_with([
             {"branch": "충돌", "label": "좌회전 차량과 충돌", "quote": "좌회전 차량과 충돌했습니다.", "evidence": ["E01", "E05", "E77"]},
-            {"branch": "직접 행위", "label": "갑 차 직진", "quote": "저는 직진했습니다.", "evidence": ["E24"]},
+            {"branch": "사고 직전", "label": "갑 차 직진", "quote": "저는 직진했습니다.", "evidence": ["E24"]},
             {"branch": "사고 전", "label": "신호 없는 교차로", "quote": "신호등 없는 교차로였습니다.", "evidence": ["E06"]},
-            {"branch": "사고 후 손해", "label": "앞 범퍼 파손", "quote": "앞 범퍼가 파손됐습니다.", "evidence": []},
+            {"branch": "사고 후", "label": "앞 범퍼 파손", "quote": "앞 범퍼가 파손됐습니다.", "evidence": []},
             {"branch": "충돌", "label": "중복", "quote": "좌회전  차량과 충돌했습니다.", "evidence": []},
             {"branch": "충돌", "label": "상대 과실 충돌", "quote": "좌회전 차량과 충돌했습니다", "evidence": []},
             {"branch": "원인", "label": "없는 가지", "quote": "저는 직진했습니다.", "evidence": []},
-            {"branch": "직접 행위", "label": "지어낸 일", "quote": "상대가 신호를 위반했습니다.", "evidence": []},
+            {"branch": "사고 직전", "label": "지어낸 일", "quote": "상대가 신호를 위반했습니다.", "evidence": []},
         ])
         self.assertEqual(result["method"], "AI")
         nodes = result["nodes"]
         # 문장 순서로 정렬, 같은 인용은 하나로
         self.assertEqual([(n["branch"], n["label"]) for n in nodes], [
-            ("사고 전", "신호 없는 교차로"), ("직접 행위", "갑 차 직진"), ("충돌", "좌회전 차량과 충돌"), ("사고 후 손해", "앞 범퍼 파손")])
+            ("사고 전", "신호 없는 교차로"), ("사고 직전", "갑 차 직진"), ("충돌", "좌회전 차량과 충돌"), ("사고 후", "앞 범퍼 파손")])
         self.assertEqual(result["dropped"], 3)  # 판단 낱말 1, 없는 가지 1, 지어낸 인용 1
         hit = nodes[2]
         # 목록 밖 번호 E77은 버림, 올린 파일이 있는 E05는 파일과 연결

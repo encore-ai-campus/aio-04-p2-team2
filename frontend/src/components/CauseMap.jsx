@@ -4,12 +4,12 @@ import SceneDisc from './SceneDisc.jsx'
 const W = 1000, H = 640, C = [500, 320], BW = 190, BH = 72
 const spread = (n, k, gap) => (k - (n - 1) / 2) * gap
 
-// 가지 위치: 사고 전(왼쪽) / 직접 행위(위) / 충돌(오른쪽) / 사고 후 손해(아래). 노드는 시간순으로 놓는다.
+// 가지 위치: 사고 전(왼쪽) / 사고 직전(위) / 충돌(오른쪽) / 사고 후(아래). 노드는 시간순으로 놓는다.
 // 가지의 위치·크기는 중요도와 관계가 없다.
 const layout = (branch, n) => {
   const ks = Array.from({ length: n }, (_, k) => k)
   if (branch === '사고 전') return { chip: [330, 320], pos: ks.map(k => [140, 320 + spread(n, k, 90)]) }
-  if (branch === '직접 행위') return { chip: [500, 190], pos: ks.map(k => [500 + spread(n, k, 250), 110]) }
+  if (branch === '사고 직전') return { chip: [500, 190], pos: ks.map(k => [500 + spread(n, k, 250), 110]) }
   if (branch === '충돌') return { chip: [670, 320], pos: ks.map(k => [860, 320 + spread(n, k, 90)]) }
   return { chip: [500, 450], pos: ks.map(k => [500 + spread(n, k, 250), 530]) }
 }

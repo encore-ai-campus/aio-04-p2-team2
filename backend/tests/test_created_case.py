@@ -247,7 +247,7 @@ class CreatedCaseTest(unittest.TestCase):
         reviewed = client.get(f"/api/cases/{case_id}/workspace").json()
         self.assertEqual(reviewed["calc"]["recount"], 600000)
         self.assertEqual(reviewed["calc"]["source_file_id"], file_id)
-        self.assertTrue(any(node["branch"] == "사고 후 손해" and node["evidence"] for node in reviewed["causemap"]["nodes"]))
+        self.assertTrue(any(node["branch"] == "사고 후" and node["evidence"] for node in reviewed["causemap"]["nodes"]))
         node_id = reviewed["causemap"]["nodes"][0]["id"]
         self.assertEqual(client.put(f"/api/cases/{case_id}/causemap/nodes/{node_id}/confirm").status_code, 200)
         persisted = client.get(f"/api/cases/{case_id}/workspace").json()

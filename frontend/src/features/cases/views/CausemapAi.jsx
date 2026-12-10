@@ -5,7 +5,7 @@ import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
 // [사고 경위 맵] 위의 "AI 초안" 칸 (분석 담당 파일).
 // AI(키가 없으면 기존 낱말 규칙)가 사고 경위 문장을 시간 단계 4가지로 나눈다. 원인·책임 판단이 아니다.
 // [기존 사고 경위 맵]과 [AI 초안]을 바꿔 볼 수 있다. 서버 메모리에만 두므로 서버를 다시 켜면 다시 만들어야 한다.
-const BRANCHES = ['사고 전', '직접 행위', '충돌', '사고 후 손해']
+const BRANCHES = ['사고 전', '사고 직전', '충돌', '사고 후']
 
 // 가운데 원반 사고 그림의 근거 칸. 방위·움직임은 사고 경위에서 뽑은 초안(미확정)이고, 도로 모양은 기준표 도표 구도다.
 function SceneCard({ scene }) {
@@ -60,7 +60,7 @@ export default function CausemapAi({ caseId, fileBase, original }) {
   return <>
     <section className="card" aria-label="사고 경위 맵 AI 결과">
       <div className="row"><h2>사고 경위 맵 AI 결과</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
-      <p className="sub">사고 경위 문장을 사고 전 · 직접 행위 · 충돌 · 사고 후 손해로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
+      <p className="sub">사고 경위 문장을 사고 전 · 사고 직전 · 충돌 · 사고 후로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
       {!data && !error && <p className="sub">{NOT_YET}</p>}
       <p>
         {data && <>
