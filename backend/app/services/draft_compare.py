@@ -62,3 +62,13 @@ def replace(case_id, kind, new):
     before = dict(rows(kind, old))
     kept = {row_id for row_id, text in rows(kind, new) if before.get(row_id) == text}
     memory.set_confirmed(case_id, kind, memory.confirmed_ids(case_id, kind) & kept)
+
+
+def restore(case_id, kind):
+    """[이전으로]: 바로 앞 결과로 되돌린다. 지금 결과는 이전 결과 자리로 간다(한 번 더 누르면 다시 돌아옴).
+    확인은 replace와 같이 글자 그대로 남은 줄만 유지한다. 이전 결과가 없으면 False."""
+    old = memory.get_previous(case_id, kind)
+    if old is None:
+        return False
+    replace(case_id, kind, old)
+    return True

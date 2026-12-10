@@ -74,6 +74,25 @@ class DraftCompareTest(unittest.TestCase):
         self.assertEqual((view["timeband_ai"]["total"], len(compare["added"])), (1, 1))
         self.assertIn("2026-11-19", compare["added"][0])
 
+    def test_back_to_previous(self):
+        self.redo()
+        changed = dict(SAMPLE["input"], statement=SAMPLE["statement"] + " 현장 사진은 전날 촬영한 사진이 섞여 있어 날짜 확인이 필요합니다.")
+        self.client.put(f"/api/cases/{self.case_id}/input", json=changed)
+        _, view = self.redo()
+        self.assertEqual(view["causemap_ai"]["total"], 4)
+        steps = {s["key"]: s for s in self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()["steps"]}
+        self.assertEqual(steps["causemap"]["status"], "되돌림")
+        view = self.client.get(f"/api/cases/{self.case_id}/analysis").json()
+        self.assertEqual(view["causemap_ai"]["total"], 3)  # 이전 결과(3줄)로 돌아감
+        self.assertEqual(len(view["causemap_ai"]["compare"]["removed"]), 1)  # 방금 결과에만 있던 줄
+        self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous")
+        self.assertEqual(self.client.get(f"/api/cases/{self.case_id}/analysis").json()["causemap_ai"]["total"], 4)  # 한 번 더 누르면 돌아옴
+
+    def test_back_without_previous(self):
+        self.redo()
+        steps = self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()["steps"]
+        self.assertTrue(all(s["status"] == "그대로" for s in steps if s["key"] != "ratio_ai"))
+
     def test_changed_row_loses_confirmation(self):
         old = {"events": [{"id": "T-1", "when": "2026-11-17", "clock": "08:20", "title": "접촉", "quote": "가"}]}
         new = {"events": [{"id": "T-1", "when": "2026-11-17", "clock": "08:20", "title": "접촉", "quote": "나"}]}

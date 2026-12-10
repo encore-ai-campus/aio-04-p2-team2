@@ -325,6 +325,20 @@ def draft_all(case_id: str):
     return {"steps": steps, "fake_ai": fake_ai.on()}
 
 
+@router.post("/api/cases/{case_id}/analysis/restore-previous")
+def restore_previous(case_id: str):
+    """[이전으로] 버튼: 다섯 칸을 바로 앞 결과로 되돌린다. AI를 부르지 않는다. 사람이 고른 도표·갑의 자리는 그대로 둔다."""
+    _case(case_id)
+    steps = []
+    for name, key, _, _ in STEPS:
+        if draft_compare.restore(case_id, key):
+            steps.append({"name": name, "key": key, "status": "되돌림", "compare": draft_compare.compare_saved(case_id, key),
+                          "message": "이전 결과로 돌아갔습니다. 한 번 더 누르면 방금 결과로 돌아옵니다."})
+        else:
+            steps.append({"name": name, "key": key, "status": "그대로", "message": "이전 결과가 없습니다."})
+    return {"steps": steps, "fake_ai": fake_ai.on()}
+
+
 @router.get("/api/analysis/mode")
 def analysis_mode():
     """화면 맨 위에 가짜 AI 모드 표시를 띄우려고 쓴다. 사건 자료는 돌려주지 않는다."""
