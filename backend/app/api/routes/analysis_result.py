@@ -4,12 +4,15 @@
 AI 초안과 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. 서버를 다시 켜면 사라진다.
 """
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 
 from ...agents import causemap_agent, timeband_agent
 from ...db.store import case_snapshot, get_created_case, read_case_file
 from ...services import analysis_memory as memory
-from ...services import estimate_check
+from ...services import estimate_check, ratio_table
 from ...services.analysis_view import build_analysis
 
 router = APIRouter()
@@ -41,7 +44,8 @@ def analysis_result(case_id: str):
     record, snapshot = _case(case_id)
     return {"timeband_ai": _timeband_view(case_id, record, snapshot),
             "causemap_ai": _causemap_view(case_id, record, snapshot),
-            "calc_check": _calc_check(case_id, record, snapshot)}
+            "calc_check": _calc_check(case_id, record, snapshot),
+            "ratio": _ratio(case_id, snapshot)}
 
 
 @router.post("/api/cases/{case_id}/analysis/timeband/draft")
@@ -115,3 +119,25 @@ def _calc_check(case_id, record, snapshot):
         if file:
             text = timeband_agent.text_of(file["name"], read_case_file(case_id, file["id"]))
     return {"check": estimate_check.check_items(calc_result, text), "damage": estimate_check.damage_table(calc_result)}
+
+
+# ---------- [과실비율 추정] 기준표 기본 비율 (AI 없음) ----------
+
+RATIO_SIDE = "ratio_side"
+
+
+class SideReq(BaseModel):
+    side: Literal["A", "B"]
+
+
+def _ratio(case_id, snapshot):
+    side = memory.get_draft(case_id, RATIO_SIDE) or ""
+    return {"notice": ratio_table.NOTICE, **ratio_table.base_ratio(snapshot["input"].get("selected_chart_no", ""), side)}
+
+
+@router.put("/api/cases/{case_id}/analysis/ratio/side")
+def ratio_side(case_id: str, body: SideReq):
+    """갑이 기준표의 A·B 중 어느 자리인지 사람이 고른다. 서버 메모리에 둔다."""
+    _, snapshot = _case(case_id)
+    memory.save_draft(case_id, RATIO_SIDE, body.side)
+    return _ratio(case_id, snapshot)

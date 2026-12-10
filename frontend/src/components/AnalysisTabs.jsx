@@ -1,4 +1,4 @@
-export const ANALYSIS_SECTIONS = ['타임밴드', '계산표·추정 손해액', '근인맵']
+export const ANALYSIS_SECTIONS = ['타임밴드', '근인맵', '과실비율 추정', '계산표·추정 손해액']
 
 export default function AnalysisTabs({ active, onChange }) {
   return <nav className="analysis-tabs" aria-label="분석 결과 종류">{ANALYSIS_SECTIONS.map(name =>
