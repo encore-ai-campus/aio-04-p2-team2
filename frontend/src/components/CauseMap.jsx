@@ -121,7 +121,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
   return (
     <section className="card">
-      <div className="row"><h2>근인맵</h2><span><St t="미확정" /></span></div>
+      <div className="row"><h2>사고 경위 맵</h2><span><St t="미확정" /></span></div>
       <p className="fixed" role="note">{cm.notice}</p>
       <p className="sub">{cm.note} 가지의 위치·크기·색은 중요도나 비중을 뜻하지 않습니다.</p>
       <p>
@@ -134,7 +134,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
       {view === 'map' && <>
         <div className="cmwrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={noClickAfterDrag}
-          aria-label="근인맵 그림. 끌어서 움직이고, 두 손가락 또는 휠로 크기를 바꿉니다">
+          aria-label="사고 경위 맵 그림. 끌어서 움직이고, 두 손가락 또는 휠로 크기를 바꿉니다">
           <div style={{ width: W * z, height: H * z }}>
             <div className="cmmap" style={{ width: W, height: H, transform: `scale(${z})` }}>
               <svg width={W} height={H} className="cmsvg" aria-hidden="true">

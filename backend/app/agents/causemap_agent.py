@@ -86,7 +86,7 @@ def run(statement, accident_date, statement_time, files):
     except (analysis_llm.LlmNotConfigured, analysis_llm.LlmError) as error:
         raw, method = _rule_rows(statement, accident_date, statement_time, files), "규칙 기반"
         reason = "AI 키가 없어" if isinstance(error, analysis_llm.LlmNotConfigured) else "AI 호출이 실패해"
-        note = f"{reason} 낱말 규칙으로 나눴습니다(기존 근인맵과 같은 방식). 원문과 대조한 뒤 확인해 주세요."
+        note = f"{reason} 낱말 규칙으로 나눴습니다(기존 사고 경위 맵과 같은 방식). 원문과 대조한 뒤 확인해 주세요."
     valid, dropped = [], 0
     for row in raw if isinstance(raw, list) else []:
         try:

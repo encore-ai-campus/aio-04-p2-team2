@@ -12,7 +12,7 @@ export default function AnalysisResultTab({ item, view, active, onChange, select
   const [demoConfirmations, setDemoConfirmations] = useState({})
   const [draftRound, setDraftRound] = useState(0)
   const { timeline, timeline_gaps: gaps = [], calc, causemap } = view
-  const originalMap = causemap.nodes.length ? <CauseMap cm={causemap} sel={selectedNode} setSel={onSelectNode} ok={demoConfirmations} setOk={setDemoConfirmations} onConfirm={onConfirmNode} fileBase={fileBase} goTimeline={onTimeline} readOnly={readOnly} /> : <section className="card"><h2>근인맵</h2><p>사고 경위를 입력하면 초안 노드가 표시됩니다.</p></section>
+  const originalMap = causemap.nodes.length ? <CauseMap cm={causemap} sel={selectedNode} setSel={onSelectNode} ok={demoConfirmations} setOk={setDemoConfirmations} onConfirm={onConfirmNode} fileBase={fileBase} goTimeline={onTimeline} readOnly={readOnly} /> : <section className="card"><h2>사고 경위 맵</h2><p>사고 경위를 입력하면 초안 노드가 표시됩니다.</p></section>
   return <>
     {!readOnly && <DraftAll caseId={item.id} onDone={() => setDraftRound(n => n + 1)} />}
     <AnalysisTabs active={active} onChange={onChange} />
@@ -22,6 +22,6 @@ export default function AnalysisResultTab({ item, view, active, onChange, select
     {active === '과실비율 추정' && <RatioTab caseId={item.id} dataBase={fileBase.replace(/\/files$/, '')} readOnly={readOnly} />}
     {active === '계산표·추정 손해액' && <section className="card"><h2>계산표 · 추정 손해액</h2>{calc ? <><p className="sub">출처: {calc.source}{calc.source_file_id && <> · <a href={`${fileBase}/${calc.source_file_id}`}>원본 다운로드</a></>}</p><table><tbody>{calc.items.map((row, index) => <tr key={index}><td>{row.name}</td><td className="n">{won(row.amount)}</td></tr>)}<tr><td>견적서 합계란</td><td className="n">{won(calc.doc_total)}</td></tr><tr><td className="fixed">프로그램 재계산</td><td className="n fixed">{won(calc.recount)}</td></tr><tr><td>차이</td><td className="n">{calc.diff == null ? '합계 미입력' : `${won(Math.abs(calc.diff))} (${calc.diff_text})`}</td></tr></tbody></table><p className="sub">{calc.note}</p></> : <p>확인된 견적 데이터가 없습니다.{!readOnly && ' [자료 추천]에서 수리 견적서를 업로드하고 항목을 확인해 주세요.'}</p>}</section>}
     {active === '계산표·추정 손해액' && !readOnly && <CalcCheck caseId={item.id} />}
-    {active === '근인맵' && (readOnly ? originalMap : <CausemapAi key={draftRound} caseId={item.id} fileBase={fileBase} original={originalMap} />)}
+    {active === '사고 경위 맵' && (readOnly ? originalMap : <CausemapAi key={draftRound} caseId={item.id} fileBase={fileBase} original={originalMap} />)}
   </>
 }

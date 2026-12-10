@@ -48,7 +48,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       </tbody></table>
 
       <h3>갑은 어느 쪽인가요?</h3>
-      <p className="sub">{readOnly ? (data.our_side ? `사건 담당자가 갑 = ${data.our_side}로 골랐습니다.` : '사건 담당자가 아직 고르지 않았습니다.') : '사건 자료를 보고 사람이 고릅니다. 고르면 갑·을 비율로 바꿔 보여 주고, 근인맵 가운데 사고 그림의 갑·을 표시도 따라 바뀝니다.'}</p>
+      <p className="sub">{readOnly ? (data.our_side ? `사건 담당자가 갑 = ${data.our_side}로 골랐습니다.` : '사건 담당자가 아직 고르지 않았습니다.') : '사건 자료를 보고 사람이 고릅니다. 고르면 갑·을 비율로 바꿔 보여 주고, 사고 경위 맵 가운데 사고 그림의 갑·을 표시도 따라 바뀝니다.'}</p>
       {!readOnly && <p>
         <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'A'} onClick={() => send('/side', 'PUT', { side: 'A' })}>갑 = A ({data.a_role})</button>{' '}
         <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'B'} onClick={() => send('/side', 'PUT', { side: 'B' })}>갑 = B ({data.b_role})</button>

@@ -12,7 +12,7 @@ function SceneCard({ scene, busy, onDraw }) {
   const draft = scene.draft
   return <section className="card" aria-label="사고 그림">
     <div className="row"><h2>사고 그림 (원반 가운데)</h2>{draft && <span className="badge">{draft.method === 'AI' ? 'AI 초안' : '규칙 기반'} · 미확정</span>}</div>
-    <p className="sub">충돌 직전 진행 경로와 충돌 지점을 근인맵 가운데 원반에 그립니다. 도로 모양과 배치는 기준표 도표 구도를 단순 도형으로 새로 그린 것이고, 방위와 움직임은 사고 경위 글에서 뽑습니다. 사진·영상 근거는 AI 키가 생긴 뒤에 더합니다.</p>
+    <p className="sub">충돌 직전 진행 경로와 충돌 지점을 사고 경위 맵 가운데 원반에 그립니다. 도로 모양과 배치는 기준표 도표 구도를 단순 도형으로 새로 그린 것이고, 방위와 움직임은 사고 경위 글에서 뽑습니다. 사진·영상 근거는 AI 키가 생긴 뒤에 더합니다.</p>
     {scene.status !== '그림' ? <p>{scene.message}</p> : <>
       <p><button className="pick cmbtn" disabled={busy} onClick={onDraw}>{draft ? '방위·움직임 다시 뽑기' : '방위·움직임 뽑기'}</button></p>
       {draft?.stale && <p className="warn" role="status">사고 경위나 자료가 바뀌었습니다. [방위·움직임 다시 뽑기]를 눌러 주세요.</p>}
@@ -64,13 +64,13 @@ export default function CausemapAi({ caseId, fileBase, original }) {
     notice: '사고 경위 문장을 시간 단계로 나눈 것이며 원인이나 책임 판단이 아닙니다.', note: data.note,
   }
   return <>
-    <section className="card" aria-label="근인맵 AI 초안">
-      <div className="row"><h2>근인맵 AI 초안</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 초안' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
+    <section className="card" aria-label="사고 경위 맵 AI 초안">
+      <div className="row"><h2>사고 경위 맵 AI 초안</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 초안' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
       <p className="sub">사고 경위 문장을 사고 전 · 직접 행위 · 충돌 · 사고 후 손해로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
       <p>
         <button className="pick cmbtn" disabled={busy} onClick={draft}>{busy ? '나누는 중…' : data ? '초안 다시 만들기' : 'AI 초안 만들기'}</button>{' '}
         {data && <>
-          <button className="pick cmbtn" aria-pressed={show === '기존'} onClick={() => setShow('기존')}>기존 근인맵</button>{' '}
+          <button className="pick cmbtn" aria-pressed={show === '기존'} onClick={() => setShow('기존')}>기존 사고 경위 맵</button>{' '}
           <button className="pick cmbtn" aria-pressed={show === 'AI'} onClick={() => setShow('AI')}>AI 초안 보기</button>
         </>}
       </p>
