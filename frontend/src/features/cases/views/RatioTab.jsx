@@ -63,7 +63,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       <table><thead><tr><th>구분</th><th className="n">비율</th><th>상태</th></tr></thead><tbody>
         <tr><td>기준표 기본 비율 ({data.current_no})</td><td className="n fixed">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>
         <tr><td>AI 추정 비율</td><td className="n">{ai?.ai ? ratioText(ai.ai) : (ai ? '없음' : '아직 만들지 않음')}</td><td>{ai?.ai ? <Badge t="AI · 미확정" /> : <Badge t="미작성" />}</td></tr>
-        {program && <tr><td>대조: 기본 비율 ± AI 수정요소 (프로그램 재계산)</td><td className="n">{ratioText(program)}</td>
+        {program && <tr><td>AI 계산 검사: 기본 비율 ± AI 수정요소</td><td className="n">{ratioText(program)}</td>
           <td><Badge t={ai.check.same ? 'AI 숫자와 같음' : 'AI 숫자와 다름'} kind={ai.check.same ? 'conf' : 'diff'} /></td></tr>}
       </tbody></table>
       {ai?.check && !ai.check.same && <p className="warn" role="status">{ai.check.text}</p>}
