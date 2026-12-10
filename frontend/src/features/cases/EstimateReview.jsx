@@ -59,6 +59,7 @@ function ReviewForm({ file, review, caseId, onChanged }) {
   const sum = items.reduce((acc, row) => acc + (Number(row.amount) || 0), 0)
   const gap = total === '' ? null : Number(total) - sum
   const change = (index, key, value) => setItems(current => current.map((row, i) => i === index ? { ...row, [key]: value } : row))
+  const askRef = useRef(null)  // window.confirm은 버튼을 '네/아니오'로 바꿀 수 없다
   const save = async () => {
     setBusy(true); setError('')
     try {
@@ -93,8 +94,15 @@ function ReviewForm({ file, review, caseId, onChanged }) {
     {items.length > 0 && <p className={gap ? 'warn' : 'sub'} style={blank}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
       <button className="pick cmbtn" type="button" style={blank} onClick={() => setItems(current => [...current, { name: '', amount: '' }])} disabled={items.length >= 50}>항목 추가</button>
-      <button className="solid-button" type="button" style={{ margin: 0, minWidth: 120 }} onClick={save} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : '확인'}</button>
+      <button className="solid-button" type="button" style={{ margin: 0, minWidth: 120 }} onClick={() => askRef.current.showModal()} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : '확인'}</button>
     </div>
+    <dialog ref={askRef} aria-labelledby={`ask-${file.id}`} style={{ margin: 'auto', padding: 24, border: '1px solid var(--line)', borderRadius: 12, maxWidth: 'calc(100vw - 32px)', wordBreak: 'keep-all', textAlign: 'center' }}>
+      <p id={`ask-${file.id}`} style={{ margin: '0 0 20px' }}><strong>모든 내용이 일치하는지 확인 하셨습니까?</strong></p>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
+        <button className="solid-button" type="button" style={{ margin: 0, minWidth: 88 }} onClick={() => { askRef.current.close(); save() }}>네</button>
+        <button className="pick cmbtn" type="button" style={{ margin: 0, minWidth: 88 }} onClick={() => askRef.current.close()}>아니오</button>
+      </div>
+    </dialog>
     {error && <p role="alert" className="warn" style={blank}>{error}</p>}
     </div>
     </div>
