@@ -17,7 +17,7 @@ from ..services.quote_check import keep_verified, norm
 from ..services.wording_check import keep_clean
 
 BRANCHES = ["사고 전", "직접 행위", "충돌", "사고 후 손해"]
-KEY = {"사고 전": "PRE", "직접 행위": "ACT", "충돌": "HIT", "사고 후 손해": "LOSS"}
+KEY = {"사고 전": "BEF", "직접 행위": "ACT", "충돌": "HIT", "사고 후 손해": "LOSS"}
 SOURCE_NAME = "사고 경위"
 MAX_NODES = 16
 
