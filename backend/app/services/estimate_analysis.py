@@ -5,6 +5,28 @@ from io import BytesIO
 from datetime import date
 from pypdf import PdfReader
 
+DATE = re.compile(r"(?<!\d)(20\d{2})\s*(?:[-./]|년)\s*(\d{1,2})\s*(?:[-./]|월)\s*(\d{1,2})(?!\d)")
+DATE_LABEL = re.compile(r"(견적|작성|발행)(일|날짜)|((접수|사고|발생|입고|출고|등록|만료)(일|날짜)|생년월일|유효기간)")
+
+
+def _estimate_date(text):
+    """견적일·작성일·발행일 옆 날짜를 먼저 고르고, 없으면 접수일·사고일 같은 말이 붙지 않은 첫 날짜."""
+    # shortcut: 날짜 바로 앞 15글자의 말만 본다. 제목이 여러 칸 나란한 표는 틀릴 수 있어 사용자가 확인한다.
+    plain, end = "", 0
+    for match in DATE.finditer(text):
+        before = re.sub(r"\s", "", text[end:match.start()])[-15:]
+        end = match.end()
+        try:
+            found = date(*map(int, match.groups())).isoformat()
+        except ValueError:
+            continue
+        labels = list(DATE_LABEL.finditer(before))
+        if not labels:
+            plain = plain or found
+        elif labels[-1].group(1):  # 날짜에 가장 가까운 말이 견적·작성·발행
+            return found
+    return plain
+
 
 def extract_draft(name: str, content: bytes):
     draft = {"estimate_date": "", "document_total": None, "items": [], "extraction_note": ""}
@@ -19,20 +41,15 @@ def extract_draft(name: str, content: bytes):
             text = ""
         source = "PDF"
     else:
-        draft["extraction_note"] = "사진은 자동으로 읽지 않습니다. 'AI로 읽기'를 누르거나 원본을 보며 직접 입력해 주세요."
+        draft["extraction_note"] = "사진은 자동으로 읽지 않습니다. 'AI 스캔'을 누르거나 원본을 보며 직접 입력해 주세요."
         return draft
     if not text.strip():
-        draft["extraction_note"] = f"{source}에서 문자를 읽지 못했습니다. 스캔본이면 'AI로 읽기'를 누르거나 직접 입력해 주세요."
+        draft["extraction_note"] = f"{source}에서 문자를 읽지 못했습니다. 스캔본이면 'AI 스캔'을 누르거나 직접 입력해 주세요."
         return draft
-    date_match = re.search(r"\b(20\d{2})[-./](\d{1,2})[-./](\d{1,2})\b", text)
-    if date_match:
-        try:
-            draft["estimate_date"] = date(*map(int, date_match.groups())).isoformat()
-        except ValueError:
-            pass
+    draft["estimate_date"] = _estimate_date(text)
     for line in text.splitlines():
         match = re.match(r"^\s*(.+?)[\s:：₩]+(\d[\d,]*)\s*원?\s*$", line)
-        if not match:
+        if not match or any(d.end() >= match.end(2) > d.start() for d in DATE.finditer(line)):  # 날짜의 끝 숫자는 돈이 아니다
             continue
         label, raw = match.groups()
         amount = int(raw.replace(",", ""))

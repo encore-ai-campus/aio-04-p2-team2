@@ -54,6 +54,7 @@ def read_estimate(content: bytes, mime: str) -> dict:
         "items에는 금액이 청구되는 줄만 넣는다. 부가세(세액) 줄이 따로 있으면 '부가세' 항목으로 반드시 넣는다. "
         "소계·합계·공급가액 줄은 items에 넣지 않는다. "
         "amount는 수량×단가가 반영된 그 줄의 금액이다. "
+        "estimate_date는 견적일(작성일·발행일)이다. 접수일·사고일·입고일·출고일은 넣지 않는다. "
         'JSON 한 개로 답한다: {"estimate_date":"YYYY-MM-DD 또는 빈 문자열","document_total":정수 또는 null,'
         '"items":[{"name":"항목명","amount":정수}]}'
     )
