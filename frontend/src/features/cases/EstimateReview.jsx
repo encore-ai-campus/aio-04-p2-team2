@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 function ReviewForm({ file, review, caseId, onChanged }) {
   const [date, setDate] = useState(review?.estimate_date || '')
@@ -23,8 +23,11 @@ function ReviewForm({ file, review, caseId, onChanged }) {
       await onChanged()
     } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
+  const confirmed = Boolean(review?.confirmed_at)
+  const manual = !confirmed && !items.length  // 글자 추출이 안 돼 초안이 비었다
   return <div className="estimate-review">
-    <div className="row"><strong>{file.title || file.name}</strong><span className="badge">{review?.confirmed_at ? '사용자 확인' : '확인 전'}</span></div>
+    <div className="row"><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></div>
+    {!confirmed && <p role="status" className="warn">{manual ? '직접 입력이 필요합니다. 원본을 보며 견적일과 항목·금액을 입력한 뒤 ' : '새 견적서입니다. 원본과 대조한 뒤 '}'원본 대조 후 확인 저장'을 눌러야 계산표·근인맵에 반영됩니다.</p>}
     <p className="sub">{review?.extraction_note || '원본을 보며 항목과 금액을 입력해 주세요.'} 자동 추출값은 계산에 바로 사용되지 않습니다.</p>
     <div className="estimate-meta"><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /></label></div>
@@ -39,8 +42,17 @@ function ReviewForm({ file, review, caseId, onChanged }) {
   </div>
 }
 
-export default function EstimateReview({ files, reviews, caseId, onChanged }) {
-  return <section className="card"><h2>견적서 확인</h2><p className="sub">위의 ‘수리견적서·수리내역서·영수증’에 파일을 올린 뒤 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
+export default function EstimateReview({ files, reviews, caseId, onChanged, focusKey = 0 }) {
+  const ref = useRef(null)
+  const [flash, setFlash] = useState(false)
+  useEffect(() => { // 견적서를 올리거나 교체한 직후 확인 입력칸으로 이동해 잠깐 강조한다
+    if (!focusKey) return undefined
+    ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    setFlash(true)
+    const timer = setTimeout(() => setFlash(false), 2500)
+    return () => clearTimeout(timer)
+  }, [focusKey])
+  return <section ref={ref} className="card" style={flash ? { outline: '3px solid #f5a623', transition: 'outline-color .4s' } : undefined}><h2>견적서 확인</h2><p className="sub">위의 ‘수리견적서·수리내역서·영수증’에 파일을 올린 뒤 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
     {files.length ? files.map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} />) : <p>수리 견적서 파일을 올리면 확인 입력이 열립니다.</p>}
   </section>
 }

@@ -79,12 +79,15 @@ async def created_file_upload(case_id: str, request: Request):
 
 @router.put("/api/cases/{case_id}/files/{file_id}")
 async def created_file_replace(case_id: str, file_id: str, request: Request):
-    if not get_case_file(case_id, file_id):
+    old = get_case_file(case_id, file_id)
+    if not old:
         raise HTTPException(404, "파일이 없습니다")
     if not get_case_input(case_id).get("selected_chart_no"):
         raise HTTPException(409, "사고유형을 선택한 뒤 파일을 교체해 주세요")
     name, _, _, mime, content, sha256 = await _file_payload(case_id, request, require_code=False)
     replaced = replace_case_file(case_id, file_id, name, mime, content, sha256)
+    if old["title"] in ("", old["name"]):  # 제목을 직접 바꾸지 않았다면 새 파일명을 따라간다
+        replaced = update_case_file_title(case_id, file_id, name)
     if replaced["evidence_code"] == "E16":
         save_case_estimate(case_id, file_id, extract_draft(name, content), False)
     return replaced
