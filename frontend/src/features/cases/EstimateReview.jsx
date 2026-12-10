@@ -1,6 +1,36 @@
 import { useEffect, useRef, useState } from 'react'
 
-function ReviewForm({ file, review, caseId, onChanged }) {
+// 원본 주소는 다운로드 응답이라 바로 넣으면 PDF가 내려받아진다. 받아서 화면용 주소(TXT는 글자)로 바꿔 보여준다.
+function Original({ file, url }) {
+  const isText = /\.txt$/i.test(file.name)  // 서버가 UTF-8 TXT만 받는다
+  const [src, setSrc] = useState(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let alive = true, objectUrl = ''
+    setSrc(null); setFailed(false)
+    fetch(url).then(response => { if (!response.ok) throw new Error(); return response.blob() })
+      .then(async blob => {
+        const text = isText ? await blob.text() : null
+        if (!alive) return
+        if (isText) setSrc(text)
+        else { objectUrl = URL.createObjectURL(blob); setSrc(objectUrl) }
+      })
+      .catch(() => { if (alive) setFailed(true) })
+    return () => { alive = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [url, file.sha256])
+  const box = { width: '100%', border: '1px solid var(--line)', borderRadius: 8 }
+  return <div style={{ flex: '1 1 340px', minWidth: 0 }}><div style={{ display: 'flex', gap: 12, marginBottom: 8 }}><strong>원본</strong><a href={url}>원본 받기</a></div>
+    {failed ? <p role="alert" className="warn">원본을 불러오지 못했습니다. ‘원본 받기’로 열어 주세요.</p>
+      : src === null ? <p className="sub">원본을 불러오는 중…</p>
+        : /\.(png|jpe?g)$/i.test(file.name)
+          ? <div style={{ ...box, maxHeight: '75vh', overflow: 'auto' }}><img src={src} alt={`${file.name} 원본`} style={{ display: 'block', width: '100%' }} /></div>
+          : isText ? <pre aria-label={`${file.name} 원본`} tabIndex={0} style={{ ...box, margin: 0, padding: 12, maxHeight: '75vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#fff', color: '#111' }}>{src}</pre>
+            // PDF 보기의 목차 창을 끄고 너비에 맞춘다. 좁은 화면에서는 110vw로 낮춰 아래 입력칸이 빨리 보이게 한다.
+            : <iframe src={`${src}#navpanes=0&view=FitH`} title={`${file.name} 원본`} style={{ ...box, height: 'min(75vh, 110vw)' }} />}
+  </div>
+}
+
+function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   const [date, setDate] = useState(review?.estimate_date || '')
   const [total, setTotal] = useState(review?.document_total ?? '')
   const [items, setItems] = useState(review?.items || [])
@@ -14,6 +44,10 @@ function ReviewForm({ file, review, caseId, onChanged }) {
     setItems(review?.items || [])
     setAiFilled(false)
   }, [review?.updated_at, file.sha256])
+  // 입력칸 값(글자)과 저장된 값(숫자)을 같은 모양으로 맞춰 비교한다
+  const shape = (d, t, rows) => JSON.stringify([d, String(t), rows.map(row => [row.name, String(row.amount)])])
+  const dirty = shape(date, total, items) !== shape(review?.estimate_date || '', review?.document_total ?? '', review?.items || [])
+  useEffect(() => { onDirty(file.id, dirty); return () => onDirty(file.id, false) }, [dirty])
   const readable = /\.(pdf|png|jpe?g)$/i.test(file.name)
   const readByAi = async () => {
     if (!window.confirm('견적서 원본이 OpenAI로 전송됩니다. 원본에 있는 이름·차량번호·전화번호도 함께 전송됩니다.\n읽은 값으로 아래 입력칸이 바뀝니다. 계속할까요?')) return
@@ -29,6 +63,7 @@ function ReviewForm({ file, review, caseId, onChanged }) {
   const sum = items.reduce((acc, row) => acc + (Number(row.amount) || 0), 0)
   const gap = total === '' ? null : Number(total) - sum
   const change = (index, key, value) => setItems(current => current.map((row, i) => i === index ? { ...row, [key]: value } : row))
+  const askRef = useRef(null)  // window.confirm은 버튼을 '네/아니오'로 바꿀 수 없다
   const save = async () => {
     setBusy(true); setError('')
     try {
@@ -42,28 +77,46 @@ function ReviewForm({ file, review, caseId, onChanged }) {
   }
   const confirmed = Boolean(review?.confirmed_at)
   const manual = !confirmed && !items.length  // 글자 추출이 안 돼 초안이 비었다
+  const lead = aiFilled ? 'AI가 읽은 초안입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
+  const blank = { margin: 0 }
   return <div className="estimate-review">
-    <div className="row"><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></div>
-    {!confirmed && <p role="status" className="warn">{manual ? '입력이 필요합니다. 사진·PDF는 \'AI로 읽기\'를 쓰거나, 원본을 보며 견적일과 항목·금액을 입력한 뒤 ' : '새 견적서입니다. 원본과 대조한 뒤 '}'원본 대조 후 확인 저장'을 눌러야 계산표·근인맵에 반영됩니다.</p>}
-    <p className="sub">{review?.extraction_note || '원본을 보며 항목과 금액을 입력해 주세요.'} 자동 추출값은 계산에 바로 사용되지 않습니다.</p>
-    {readable && <p><button className="pick cmbtn" type="button" onClick={readByAi} disabled={reading || busy}>{reading ? 'AI가 읽는 중…' : 'AI로 읽기'}</button> <span className="sub">사진은 글자가 똑바로 서게 올려 주세요. 눕거나 거꾸로면 잘못 읽을 수 있습니다.</span></p>}
-    {aiFilled && <p role="status" className="warn">AI가 읽은 초안이며 아직 저장되지 않았습니다. 원본과 대조해 주세요.</p>}
-    <div className="estimate-meta"><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
+    <div className="row" style={{ marginBottom: 16 }}><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+    <Original file={file} url={`/api/cases/${caseId}/files/${file.id}`} />
+    <div style={{ flex: '1 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
+    {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교한 뒤 ‘확인’을 눌러야 계산표·사고 경위 맵에 반영됩니다.</p>
+      <p className="sub" style={{ margin: '4px 0 0' }}>견적일에 접수일·사고일이 들어갈 수 있으니 합계·항목과 함께 살펴 주세요.</p></div>}
+    {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="pick cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy}>{reading ? 'AI 스캔 중…' : 'AI 스캔'}</button><span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span></div>}
+    <div className="estimate-meta" style={blank}><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /></label></div>
-    <strong>수리 항목·금액</strong>
-    {items.map((row, index) => <div className="estimate-row" key={index}>
-      <input aria-label={`견적 항목 ${index + 1}`} value={row.name} onChange={e => change(index, 'name', e.target.value)} placeholder="항목명" />
-      <input aria-label={`견적 금액 ${index + 1}`} type="number" min="0" value={row.amount} onChange={e => change(index, 'amount', e.target.value)} placeholder="금액(원)" />
-      <button className="text-button" type="button" onClick={() => setItems(current => current.filter((_, i) => i !== index))}>삭제</button></div>)}
-    {items.length > 0 && <p className={gap ? 'warn' : 'sub'}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}
-    <button className="pick cmbtn" type="button" onClick={() => setItems(current => [...current, { name: '', amount: '' }])} disabled={items.length >= 50}>항목 추가</button>{' '}
-    <button className="solid-button" type="button" onClick={save} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : '원본 대조 후 확인 저장'}</button>
-    {error && <p role="alert" className="warn">{error}</p>}
+    <div style={{ display: 'grid', gap: 8 }}><strong>수리 항목·금액</strong>
+      {items.map((row, index) => <div className="estimate-row" style={blank} key={index}>
+        <input aria-label={`견적 항목 ${index + 1}`} value={row.name} onChange={e => change(index, 'name', e.target.value)} placeholder="항목명" />
+        <input aria-label={`견적 금액 ${index + 1}`} type="number" min="0" value={row.amount} onChange={e => change(index, 'amount', e.target.value)} placeholder="금액(원)" />
+        <button className="text-button" type="button" onClick={() => setItems(current => current.filter((_, i) => i !== index))}>삭제</button></div>)}
+    </div>
+    {items.length > 0 && <p className={gap ? 'warn' : 'sub'} style={blank}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+      <button className="pick cmbtn" type="button" style={blank} onClick={() => setItems(current => [...current, { name: '', amount: '' }])} disabled={items.length >= 50}>항목 추가</button>
+      <button className="solid-button" type="button" style={{ margin: 0, minWidth: 120 }} onClick={() => askRef.current.showModal()} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : '확인'}</button>
+    </div>
+    <dialog ref={askRef} aria-labelledby={`ask-${file.id}`} style={{ margin: 'auto', padding: 24, border: '1px solid var(--line)', borderRadius: 12, maxWidth: 'calc(100vw - 32px)', wordBreak: 'keep-all', textAlign: 'center' }}>
+      <p id={`ask-${file.id}`} style={{ margin: '0 0 20px' }}><strong>모든 내용이 일치하는지 확인 하셨습니까?</strong></p>
+      <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
+        <button className="solid-button" type="button" style={{ margin: 0, minWidth: 88 }} onClick={() => { askRef.current.close(); save() }}>네</button>
+        <button className="pick cmbtn" type="button" style={{ margin: 0, minWidth: 88 }} onClick={() => askRef.current.close()}>아니오</button>
+      </div>
+    </dialog>
+    {error && <p role="alert" className="warn" style={blank}>{error}</p>}
+    </div>
+    </div>
   </div>
 }
 
-export default function EstimateReview({ files, reviews, caseId, onChanged, focusKey = 0 }) {
+export default function EstimateReview({ files, reviews, caseId, onChanged, focusKey = 0, onDirtyChange }) {
   const ref = useRef(null)
+  const dirtyIds = useRef(new Set())  // 견적서가 여러 건이면 하나라도 안 저장했는지 모은다
+  const onDirty = (id, value) => { dirtyIds.current[value ? 'add' : 'delete'](id); onDirtyChange?.(dirtyIds.current.size > 0) }
   const [flash, setFlash] = useState(false)
   useEffect(() => { // 견적서를 올리거나 교체한 직후 확인 입력칸으로 이동해 잠깐 강조한다
     if (!focusKey) return undefined
@@ -73,6 +126,6 @@ export default function EstimateReview({ files, reviews, caseId, onChanged, focu
     return () => clearTimeout(timer)
   }, [focusKey])
   return <section ref={ref} className="card" style={flash ? { outline: '3px solid #f5a623', transition: 'outline-color .4s' } : undefined}><h2>견적서 확인</h2><p className="sub">위의 ‘수리견적서·수리내역서·영수증’에 파일을 올린 뒤 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
-    {files.length ? files.map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} />) : <p>수리 견적서 파일을 올리면 확인 입력이 열립니다.</p>}
+    {files.length ? files.map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} onDirty={onDirty} />) : <p>수리 견적서 파일을 올리면 확인 입력이 열립니다.</p>}
   </section>
 }
