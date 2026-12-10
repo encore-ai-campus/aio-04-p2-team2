@@ -34,7 +34,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 ## Git에서 받은 뒤 로컬 실행
 
 1. Windows에 [Node.js](https://nodejs.org/)와 [uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치합니다. `uv`가 Python 3.12 실행 환경을 만듭니다.
-2. 프로젝트 루트의 `setup.bat`을 실행합니다. `.env.sample`을 `.env`로 복사하고, Python 3.12 가상환경·패키지 설치, `npm ci`, 프론트엔드 빌드를 처리합니다. 기존 `.env`는 덮어쓰지 않습니다. 중간에 Supabase DB 접속 URL을 물으면 공유받은 값을 붙여넣습니다(화면에 보이지 않음). Enter만 누르면 로컬 SQLite를 씁니다.
+2. 프로젝트 루트의 `setup.bat`을 실행합니다. Python 3.12 가상환경·패키지 설치, `npm ci`, 프론트엔드 빌드를 처리합니다. 기존 `.env`는 덮어쓰지 않습니다. 중간에 Supabase DB 접속 URL을 물으면 공유받은 값을 붙여넣습니다(화면에 보이지 않음). 입력하면 `.env`가 자동 생성됩니다. Enter만 누르면 `.env` 없이 로컬 SQLite를 씁니다.
 3. 접속 URL은 루트 `.env`의 `SUPABASE_URL`에 저장되며, 직접 고쳐도 됩니다. `LLM_API_KEY`는 AI 기능을 사용할 때만 설정합니다.
 4. `run.bat -SkipBuild`를 실행하고 `http://localhost:8000`에 접속합니다. 화면 파일을 수정했다면 `run.bat`으로 다시 빌드합니다.
 
@@ -44,7 +44,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 2. URI의 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿔 `setup.bat`/`run.bat`이 물을 때 붙여넣거나, 루트 `.env`에 `SUPABASE_URL=postgresql://...`로 직접 넣습니다. `run.bat`은 이 값을 그대로 읽어 실행합니다.
 3. `SUPABASE_URL`에 예전 `https://프로젝트ID.supabase.co` 주소가 남아 있으면 `run.bat`이 접속 URL을 물어봅니다. 붙여넣은 URL로 연결되면 `.env`에 저장하고, 쓰지 않는 `SUPABASE_SECRET_KEY` 줄은 지웁니다. 비밀번호의 특수문자는 자동으로 URL 인코딩합니다.
 
-이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git(`.env.sample` 포함)에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
+이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
 
 이미 쓰던 프로젝트는 원본 파일 칸 추가를 위해 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행합니다. 실행 전에는 파일 업로드·다운로드가 실패합니다.
 
@@ -76,8 +76,8 @@ alter table accident.case_files alter column storage_path drop not null;
 - `frontend/src/features/cases/`: 사건 입력, 자료 추천과 탭별 화면
 - `frontend/src/components/`: 여러 화면에서 쓰는 UI 컴포넌트
 - `supabase/accident_schema.sql`: 신규 사건 테이블(원본 파일 칸 포함)
-- `.env`, `.env.sample`: 루트 환경 설정과 예시
-- `setup.bat`: 로컬 설치와 `.env` 예시 생성
+- `.env`: 루트 환경 설정(필요할 때 자동 생성, Git 제외)
+- `setup.bat`: 로컬 설치와 선택적 DB 접속 URL 입력
 - `run.bat`, `run.ps1`: 같은 `.venv`를 사용하는 Windows 실행 스크립트
 - `backend/tests/`: 백엔드 기능 테스트
 - `backend/scripts/migrate_sqlite_to_supabase.py`: 기존 SQLite 사건을 Supabase로 복사
@@ -86,7 +86,7 @@ alter table accident.case_files alter column storage_path drop not null;
 - 확인: 서버 계산(12분, 5,000원, 5일), 화면 표시, 유형 고르기와 확인 버튼.
 - 개발 환경에서 확인: Supabase 사건 저장·입력·파일 업로드·교체·다운로드·삭제, 공유 링크, 로컬 사건 이전, 앱 API에서 목록·상세·파일 다운로드.
 - 미확인: 외부 LLM 호출, 실제 로그인과 사용자별 RLS 정책.
-- 키와 주소는 최상단 `.env`에만 적는다. `.env.sample` 참고. 코드는 환경변수만 읽으므로 직접 실행할 때 `--env-file ../.env`로 켜야 `.env`가 적용된다(python-dotenv 필요).
+- 키와 주소는 최상단 `.env`에만 적는다. 코드는 환경변수만 읽으므로 직접 실행할 때 `.env`가 있으면 `--env-file ../.env`로 켜야 설정이 적용된다(python-dotenv 필요).
 
 ## 탭메뉴별 파일 매핑
 1. 사건 정보

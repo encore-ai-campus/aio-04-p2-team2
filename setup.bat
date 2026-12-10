@@ -4,16 +4,6 @@ chcp 65001 >nul
 set "ROOT=%~dp0"
 cd /d "%ROOT%"
 
-if not exist "%ROOT%.env" (
-    if not exist "%ROOT%.env.sample" (
-        echo Missing .env.sample
-        goto failed
-    )
-    copy /Y "%ROOT%.env.sample" "%ROOT%.env" >nul
-    if errorlevel 1 goto failed
-    echo Created .env from .env.sample
-)
-
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%ROOT%run.ps1" -PrepareOnly -AskDbUrl
 if errorlevel 1 goto failed
 
