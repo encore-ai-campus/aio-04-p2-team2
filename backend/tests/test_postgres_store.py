@@ -48,8 +48,12 @@ class PostgresStoreTest(unittest.TestCase):
         self.assertNotIn(case["id"], [row["id"] for row in store.list_created_cases("dev2")])
 
         store.save_case_input(case["id"], {"statement": "직진 중 접촉"})
-        store.save_case_input(case["id"], {"statement": "수정한 경위"})
-        self.assertEqual(store.get_case_input(case["id"]), {"statement": "수정한 경위"})
+        updated = {"statement": "수정한 경위", "case_number": "교통-2026-001"}
+        store.save_case_input(case["id"], updated, title="수정한 사건", accident_date="2026-11-18")
+        self.assertEqual(store.get_case_input(case["id"]), updated)
+        listed = next(row for row in store.list_created_cases("dev1") if row["id"] == case["id"])
+        self.assertEqual(listed["title"], "수정한 사건")
+        self.assertEqual(listed["accident_date"], "2026-11-18")
         with self.assertRaises(ValueError):
             store.save_case_input("CASE-NOPE", {"statement": "x"})  # savepoint keeps the transaction usable
 
@@ -60,7 +64,7 @@ class PostgresStoreTest(unittest.TestCase):
         store.save_node_review(case["id"], "N-01", "fp1")
 
         snapshot = store.case_snapshot(case["id"])
-        self.assertEqual(snapshot["input"], {"statement": "수정한 경위"})
+        self.assertEqual(snapshot["input"], updated)
         self.assertEqual([row["id"] for row in snapshot["files"]], [file["id"]])
         self.assertEqual(snapshot["estimates"][0]["items"][0]["amount"], 1000)
         self.assertTrue(snapshot["estimates"][0]["confirmed_at"])

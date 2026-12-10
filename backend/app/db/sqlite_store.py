@@ -6,8 +6,9 @@ import os
 import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from pathlib import Path
+from .case_record import validate_accident_date
 
 DB_PATH = Path(os.getenv("DEMO_DB_PATH", Path(__file__).resolve().parents[2] / ".demo_state.sqlite3"))
 UPLOAD_DIR = Path(os.getenv("DEMO_UPLOAD_DIR", Path(__file__).resolve().parents[2] / ".uploads"))
@@ -90,14 +91,7 @@ def create_case(title: str, accident_date: str, owner_id: str | None):
     title = title.strip()
     if not 1 <= len(title) <= 100:
         raise ValueError("사건명은 1~100자로 입력해 주세요")
-    try:
-        parsed = date.fromisoformat(accident_date)
-        if parsed.isoformat() != accident_date:
-            raise ValueError
-    except ValueError as error:
-        raise ValueError("사고일을 YYYY-MM-DD 형식으로 입력해 주세요") from error
-    if parsed > date.today():
-        raise ValueError("사고일은 미래일 수 없습니다")
+    validate_accident_date(accident_date)
 
     record = {
         "id": "CASE-" + secrets.token_hex(5).upper(),
@@ -120,11 +114,14 @@ def get_case_input(case_id: str):
     return json.loads(row["data"]) if row else {}
 
 
-def save_case_input(case_id: str, data: dict):
+def save_case_input(case_id: str, data: dict, *, title: str | None = None, accident_date: str | None = None):
     if not get_created_case(case_id):
         raise ValueError("사건이 없습니다")
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with _db() as connection:
+        if title is not None or accident_date is not None:
+            connection.execute("update created_cases set title = coalesce(?, title), "
+                               "accident_date = coalesce(?, accident_date) where id = ?", (title, accident_date, case_id))
         connection.execute("""insert into case_inputs(case_id, data, updated_at) values(?, ?, ?)
             on conflict(case_id) do update set data = excluded.data, updated_at = excluded.updated_at""",
             (case_id, json.dumps(data, ensure_ascii=False), now))

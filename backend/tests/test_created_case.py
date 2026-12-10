@@ -64,6 +64,146 @@ class DevSessionTest(unittest.TestCase):
 
 
 class CreatedCaseTest(unittest.TestCase):
+    def test_uploaded_documents_use_content_without_filling_receipt_numbers(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "사고 서류 분류", "accident_date": "2026-11-17"}).json()
+        endpoint = f"/api/cases/{case['id']}"
+        draft_url = f"{endpoint}/ai/document-draft"
+        insurance = "가상손해보험 자동차보험 사고접수 안내\n사고접수번호: INS-2026-17\n사고 장소: 가상 교차로"
+        police = "가상경찰서 교통사고사실확인원\n교통사고 접수번호: POL-2026-42"
+        statement = "운전자 사고경위서\n앞차와 접촉했습니다."
+        responses = [
+            {"document_type": "insurance_receipt", "fields": {
+                "insurance_claim_number": {"value": "INS-2026-17", "quote": "사고접수번호: INS-2026-17"},
+                "police_report_number": {"value": "INS-2026-17", "quote": "사고접수번호: INS-2026-17"},
+                "place": {"value": "다른 교차로", "quote": "사고 장소: 다른 교차로"},
+            }},
+            {"document_type": "police_confirmation", "fields": {
+                "police_report_number": {"value": "POL-2026-42", "quote": "교통사고 접수번호: POL-2026-42"},
+            }},
+            {"document_type": "statement", "fields": {
+                "statement": {"value": "앞차와 접촉했습니다.", "quote": "앞차와 접촉했습니다."},
+            }},
+            {"document_type": "unknown", "fields": {"place": {"value": insurance, "quote": insurance}}},
+        ]
+        with patch.object(llm, "extract_document_fields", side_effect=responses) as extract:
+            drafts = [client.post(draft_url, content=text.encode(), headers={"X-File-Name": "unknown.pdf"})
+                      for text in (insurance, police, statement, insurance)]
+        self.assertEqual(extract.call_args_list[0].args, (insurance, insurance.encode(), "text/plain"))
+        self.assertTrue(all(draft.status_code == 200 for draft in drafts))
+        self.assertEqual([draft.json()["document_type"] for draft in drafts],
+                         ["insurance_receipt", "police_confirmation", "statement", "unknown"])
+        self.assertEqual([draft.json()["input"] for draft in drafts], [
+            {}, {}, {"statement": "앞차와 접촉했습니다."}, {},
+        ])
+        self.assertFalse(client.get(f"{endpoint}/workspace").json()["input"])
+        fields = {key: value for draft in drafts for key, value in draft.json()["input"].items()}
+        self.assertEqual(client.put(f"{endpoint}/input", json=fields).status_code, 200)
+        client.put(f"{endpoint}/input", json={"statement": "사고 경위를 보완했습니다."})
+        saved = client.get(f"{endpoint}/workspace").json()["input"]
+        self.assertNotIn("insurance_claim_number", saved)
+        self.assertNotIn("police_report_number", saved)
+        self.assertFalse(saved.get("case_number"))
+        self.assertEqual(_client("dev2").post(draft_url, content=police.encode()).status_code, 403)
+
+    def test_scanned_pdf_is_sent_as_visual_document(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "스캔 서류 분류", "accident_date": "2026-11-17"}).json()
+        buffer = BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.write(buffer)
+        payload = buffer.getvalue()
+        with patch.object(llm, "extract_document_fields", return_value={"document_type": "unknown"}) as extract:
+            response = client.post(f"/api/cases/{case['id']}/ai/document-draft", content=payload)
+        self.assertEqual(response.status_code, 200)
+        extract.assert_called_once_with("", payload, "application/pdf")
+
+    def test_date_based_number_is_unique_and_keeps_the_original_case_and_share_link(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "원래 사건명", "accident_date": "2026-11-17"}).json()
+        endpoint = f"/api/cases/{case['id']}"
+        number = f"20261117-{case['id'].removeprefix('CASE-')}"
+        self.assertEqual(case["case_number"], number)
+        another = client.post("/api/cases", json={"title": "같은 날 사고", "accident_date": "2026-11-17"}).json()
+        self.assertNotEqual(case["case_number"], another["case_number"])
+        listed = next(row for row in client.get("/api/cases").json()["cases"] if row["id"] == case["id"])
+        self.assertEqual(listed["case_number"], number)
+        self.assertEqual(client.get(endpoint).json()["case_number"], number)
+        token = client.post(f"{endpoint}/share-links").json()["token"]
+        payload = {"title": "수정한 사건명", "case_number": "교통-2026-001", "statement": "앞차와 접촉했습니다.",
+                   "insurance_claim_number": "INS-2026-17", "police_report_number": "POL-2026-42"}
+
+        invalid = client.put(f"{endpoint}/input", json={**payload, "case_number": "가" * 101})
+        self.assertEqual(invalid.status_code, 400)
+        self.assertEqual(client.get(endpoint).json()["title"], "원래 사건명")
+        self.assertEqual(client.put(f"{endpoint}/input", json=payload).status_code, 200)
+        self.assertEqual(client.put(f"{endpoint}/input", json={"statement": "사고 경위를 보완했습니다."}).status_code, 200)
+
+        listed = next(row for row in client.get("/api/cases").json()["cases"] if row["id"] == case["id"])
+        self.assertEqual((listed["title"], listed["case_number"]), (payload["title"], number))
+        self.assertEqual(client.get(f"{endpoint}/workspace").json()["case"]["case_number"], number)
+        shared = TestClient(app).get(f"/api/shared/{token}").json()
+        self.assertEqual(shared["case"]["id"], case["id"])
+        self.assertEqual(shared["case"]["title"], payload["title"])
+        self.assertEqual(shared["case"]["case_number"], number)
+        stored = store.get_case_input(case["id"])
+        for legacy_field in ("case_number", "insurance_claim_number", "police_report_number"):
+            self.assertNotIn(legacy_field, shared["input"])
+            self.assertEqual(stored[legacy_field], payload[legacy_field])
+
+    def test_accident_date_edit_updates_number_and_preserves_sharing(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "사고일 수정", "accident_date": "2026-11-17"}).json()
+        endpoint = f"/api/cases/{case['id']}"
+        token = client.post(f"{endpoint}/share-links").json()["token"]
+        statement = "앞차와 접촉했습니다."
+        for invalid_date in ("", "2026-02-30", "2026-11-7", "9999-12-31", None):
+            self.assertEqual(client.put(f"{endpoint}/input", json={
+                "accident_date": invalid_date, "title": "저장되지 않을 이름", "statement": statement,
+            }).status_code, 400)
+        self.assertEqual(client.get(endpoint).json(), case)
+        self.assertFalse(store.get_case_input(case["id"]))
+
+        corrected = "2026-11-18"
+        self.assertEqual(client.put(f"{endpoint}/input", json={
+            "accident_date": corrected, "statement": statement,
+        }).status_code, 200)
+        number = "20261118-" + case["case_number"].split("-", 1)[1]
+        updated = client.get(f"{endpoint}/workspace").json()
+        self.assertEqual(updated["case"]["accident_date"], corrected)
+        self.assertEqual(updated["case"]["case_number"], number)
+        self.assertEqual(updated["input"]["statement"], statement)
+        self.assertEqual(TestClient(app).get(f"/api/shared/{token}").json()["case"], updated["case"])
+        listed = next(row for row in client.get("/api/cases").json()["cases"] if row["id"] == case["id"])
+        self.assertEqual(listed["case_number"], number)
+
+    def test_statement_draft_filters_unconfirmed_fields_and_does_not_save(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "경위서 초안", "accident_date": "2026-11-17"})
+        endpoint = f"/api/cases/{case.json()['id']}"
+        statement = "08:20에 새솔동 교차로에서 충돌했습니다."
+        extracted = {
+            "place": {"value": "새솔동 교차로", "quote": "새솔동 교차로에서"},
+            "statement_time": {"value": "8:20", "quote": "08:20에"},
+            "video_time": {"value": "99:99", "quote": "08:20에"},
+            "photo_date": {"value": "2026-11-17", "quote": "사진을 촬영했습니다"},
+        }
+        with patch.object(llm, "extract_case_fields", return_value=extracted) as extract:
+            response = client.post(f"{endpoint}/ai/statement-draft", content=statement.encode(),
+                                   headers={"X-File-Name": "statement.txt"})
+        extract.assert_called_once_with(statement)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["input"], {
+            "statement": statement, "place": "새솔동 교차로", "statement_time": "08:20",
+        })
+        self.assertEqual(client.get(f"{endpoint}/workspace").json()["input"].get("statement", ""), "")
+
+        with patch.object(llm, "extract_case_fields", side_effect=llm.LlmNotConfigured):
+            response = client.post(f"{endpoint}/ai/statement-draft", content=statement.encode())
+        self.assertEqual(response.json()["input"], {"statement": statement})
+        self.assertTrue(response.json()["note"])
+
     def test_text_pdf_estimate_draft(self):
         writer = PdfWriter()
         page = writer.add_blank_page(width=300, height=300)

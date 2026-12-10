@@ -17,6 +17,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
+from .case_record import validate_accident_date
 from .db_url import ENV_KEY, normalize
 
 URL = normalize(os.environ[ENV_KEY])
@@ -122,14 +123,7 @@ def create_case(title, accident_date, owner_id):
     title = title.strip()
     if not 1 <= len(title) <= 100:
         raise ValueError("사건명은 1~100자로 입력해 주세요")
-    try:
-        parsed = date.fromisoformat(accident_date)
-        if parsed.isoformat() != accident_date:
-            raise ValueError
-    except ValueError as error:
-        raise ValueError("사고일을 YYYY-MM-DD 형식으로 입력해 주세요") from error
-    if parsed > date.today():
-        raise ValueError("사고일은 미래일 수 없습니다")
+    validate_accident_date(accident_date)
     record = {"id": "CASE-" + secrets.token_hex(5).upper(), "title": title, "accident_date": accident_date,
               "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "owner_id": owner_id}
     _write("insert into accident.created_cases(id, title, accident_date, created_at, owner_id) "
@@ -142,10 +136,15 @@ def get_case_input(case_id):
     return row["data"] if row else {}
 
 
-def save_case_input(case_id, data):
-    _write("insert into accident.case_inputs(case_id, data, updated_at) values (%s, %s, now()) "
-           "on conflict (case_id) do update set data = excluded.data, updated_at = excluded.updated_at",
-           (case_id, Jsonb(data)))
+def save_case_input(case_id, data, *, title=None, accident_date=None):
+    query = ("insert into accident.case_inputs(case_id, data, updated_at) values (%s, %s, now()) "
+             "on conflict (case_id) do update set data = excluded.data, updated_at = excluded.updated_at")
+    params = (case_id, Jsonb(data))
+    if title is not None or accident_date is not None:
+        query = ("with updated as (update accident.created_cases set title = coalesce(%s, title), "
+                 "accident_date = coalesce(%s::date, accident_date) where id = %s) ") + query
+        params = (title, accident_date, case_id, *params)
+    _write(query, params)
     return data
 
 
