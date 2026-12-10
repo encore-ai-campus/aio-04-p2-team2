@@ -63,7 +63,7 @@ class AgentTest(unittest.TestCase):
         with _fake({"result": "있음", "candidates": [
                 {"chart": "차43-2", "quote": "뒤에서 오던 차가 제 앞으로 진로변경하다가 부딪쳤습니다."},
                 {"chart": "차99-9", "quote": "뒤에서 오던 차가 제 앞으로 진로변경하다가 부딪쳤습니다."},  # 목록 밖
-                {"chart": "차43-3", "quote": "상대가 과속했습니다."}]}):  # 원문에 없는 인용
+                {"chart": "차43-3", "quote": "상대가 과속했습니다."}]}):  # 사건 자료에 없는 인용
             result = chart_agent.run(LANE)
         self.assertEqual((result["result"], [c["chart"] for c in result["candidates"]], result["dropped"]), ("있음", ["차43-2"], 2))
         self.assertNotIn("a", result["candidates"][0])  # 후보에는 비율 숫자가 없다
@@ -175,3 +175,21 @@ class ApiTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChooseConditionTest(unittest.TestCase):
+    def test_signal_colors_are_the_condition(self):
+        from app.api.routes.chart_candidate import choose_conditions
+        cands = [{"chart": "차3-6", "a_role": "녹색 직진", "b_role": "적색 좌회전"},
+                 {"chart": "차3-1", "a_role": "적색 직진", "b_role": "녹색화살표 좌회전"},
+                 {"chart": "차3-2", "a_role": "적색 직진", "b_role": "적색 좌회전"}]
+        rows = choose_conditions(cands, "교차로에서 직진하던 중 좌회전하던 차량과 접촉했습니다.")
+        self.assertEqual([r["choose"] for r in rows], ["A 녹색 / B 적색", "A 적색 / B 녹색화살표", "A 적색 / B 적색"])
+        self.assertTrue(all(r["in_case"] == "없음" for r in rows))
+        rows = choose_conditions(cands, "저는 녹색 신호에 직진했습니다.")
+        self.assertEqual(rows[0]["in_case"], "낱말 있음: 녹색 · 어느 차의 일인지 확인")
+        self.assertEqual(rows[2]["in_case"], "없음")
+
+    def test_one_candidate_needs_no_condition(self):
+        from app.api.routes.chart_candidate import choose_conditions
+        self.assertEqual(choose_conditions([{"chart": "차1", "a_role": "직진", "b_role": "직진"}], ""), [{"choose": "", "in_case": ""}])

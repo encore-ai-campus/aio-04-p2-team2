@@ -1,6 +1,6 @@
 """A1 정리·연표 에이전트: 자료에서 날짜·시각이 적힌 사건을 찾아 [타임밴드] 결과를 만든다.
 
-순서: 원문 모으기 → AI(없으면 규칙 기반) → 형식 검사(Pydantic) → 인용 검증 → 금지어 검사
+순서: 사건 자료 모으기 → AI(없으면 규칙 기반) → 형식 검사(Pydantic) → 인용 검증 → 금지어 검사
       → 날짜·시각이 인용에 실제로 적혀 있는지 프로그램 확인 → 정렬.
 AI는 날짜를 계산하거나 추측하지 않는다. 인용에 적혀 있지 않은 날짜는 "추정 시점"으로, 시각은 지운다.
 """
@@ -57,7 +57,7 @@ class AiEvent(BaseModel):
         return value
 
 
-# ---------- 원문 모으기 ----------
+# ---------- 사건 자료 모으기 ----------
 
 def text_of(name, content):
     """TXT·글자 PDF에서 글을 꺼낸다. 사진·스캔본은 빈 글(OCR 없음)."""
@@ -169,7 +169,7 @@ def _clean_rows(raw_rows, sources):
             dropped += 1
     verified, bad_quote = keep_verified(valid, sources)
     clean, bad_word = keep_clean(verified, ["title"])
-    return clean, {"원문에 없는 인용": len(bad_quote), "형식 오류": dropped, "판단 낱말": len(bad_word)}
+    return clean, {"사건 자료에 없는 인용": len(bad_quote), "형식 오류": dropped, "판단 낱말": len(bad_word)}
 
 
 def _finish(rows, accident_date):
@@ -211,5 +211,5 @@ def run(accident_date, sources):
     events = _finish(rows, accident_date)
     dropped = sum(reasons.values())
     # 버린 줄·찾지 못함 문장은 화면에 쓰지 않는다(12-10 결정). 남은 시점이 있을 때만 안내 문장을 둔다.
-    note = f"{who} 자료에서 날짜·시각이 적힌 문장 {len(events)}건을 찾았습니다. 원문과 대조한 뒤 확인해 주세요." if events else ""
+    note = f"{who} 자료에서 날짜·시각이 적힌 문장 {len(events)}건을 찾았습니다. 사건 자료와 대조한 뒤 확인해 주세요." if events else ""
     return {"method": method, "note": note, "events": events, "dropped": dropped, "drop_reasons": reasons}

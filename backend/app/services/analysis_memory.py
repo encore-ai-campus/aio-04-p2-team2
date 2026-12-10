@@ -10,6 +10,8 @@ _lock = Lock()
 _drafts = {}     # (case_id, 종류) -> 초안 dict
 _confirmed = {}  # (case_id, 종류) -> 확인한 항목 id 집합
 _previous = {}   # (case_id, 종류) -> 바로 앞 초안 1회분 (다시 만들기 비교용, draft_compare.py)
+_rejected = {}   # (case_id, 종류) -> [사건 자료와 다름]을 누른 항목 id 집합
+_changed = {}    # (case_id, 종류) -> {항목 id: {"before": 이전 글, "was": 이전 상태}} 확인했던 줄의 글이 바뀐 것
 
 
 def save_draft(case_id, kind, draft):
@@ -38,8 +40,48 @@ def set_confirmed(case_id, kind, ids):
 
 
 def confirm(case_id, kind, item_id):
+    """[사건 자료와 맞음]. [다름]을 눌렀던 줄이면 그 표시는 지운다."""
     with _lock:
         _confirmed.setdefault((case_id, kind), set()).add(item_id)
+        _rejected.get((case_id, kind), set()).discard(item_id)
+        _changed.get((case_id, kind), {}).pop(item_id, None)
+
+
+def reject(case_id, kind, item_id):
+    """[사건 자료와 다름]. [맞음]을 눌렀던 줄이면 그 표시는 지운다."""
+    with _lock:
+        _rejected.setdefault((case_id, kind), set()).add(item_id)
+        _confirmed.get((case_id, kind), set()).discard(item_id)
+        _changed.get((case_id, kind), {}).pop(item_id, None)
+
+
+def set_rejected(case_id, kind, ids):
+    with _lock:
+        _rejected[(case_id, kind)] = set(ids)
+
+
+def rejected_ids(case_id, kind):
+    with _lock:
+        return set(_rejected.get((case_id, kind), set()))
+
+
+def set_changed(case_id, kind, changed):
+    with _lock:
+        _changed[(case_id, kind)] = dict(changed)
+
+
+def changed_rows(case_id, kind):
+    with _lock:
+        return dict(_changed.get((case_id, kind), {}))
+
+
+def state(case_id, kind, item_id):
+    """줄 상태: 사용자 확인 / 사건 자료와 다름 / 미확정."""
+    if item_id in confirmed_ids(case_id, kind):
+        return "사용자 확인"
+    if item_id in rejected_ids(case_id, kind):
+        return "사건 자료와 다름"
+    return "미확정"
 
 
 def confirmed_ids(case_id, kind):
@@ -53,3 +95,5 @@ def clear():
         _drafts.clear()
         _confirmed.clear()
         _previous.clear()
+        _rejected.clear()
+        _changed.clear()

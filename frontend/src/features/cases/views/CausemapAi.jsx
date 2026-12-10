@@ -1,11 +1,11 @@
 import { cloneElement, useEffect, useState } from 'react'
 import CauseMap from '../../../components/CauseMap.jsx'
-import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
+import CompareNote, { AGAIN, NOT_YET, Judge } from './CompareNote.jsx'
 
 // [사고 경위 맵] 위의 "AI 초안" 칸 (분석 담당 파일).
 // AI(키가 없으면 기존 낱말 규칙)가 사고 경위 문장을 시간 단계 4가지로 나눈다. 원인·책임 판단이 아니다.
 // [기존 사고 경위 맵]과 [AI 초안]을 바꿔 볼 수 있다. 서버 메모리에만 두므로 서버를 다시 켜면 다시 만들어야 한다.
-const BRANCHES = ['사고 전', '직접 행위', '충돌', '사고 후 손해']
+const BRANCHES = ['사고 전', '사고 직전', '충돌', '사고 후']
 
 // 가운데 원반 사고 그림의 근거 칸. 방위·움직임은 사고 경위에서 뽑은 초안(미확정)이고, 도로 모양은 기준표 도표 구도다.
 function SceneCard({ scene }) {
@@ -19,7 +19,7 @@ function SceneCard({ scene }) {
       {draft && <CompareNote compare={draft.compare} />}
       {draft?.stale && <p className="warn" role="status">{AGAIN}</p>}
       {draft && <p className="sub">{draft.note}</p>}
-      <table><thead><tr><th>차</th><th>도표 역할</th><th>방위</th><th>움직임(사고 경위)</th><th>근거 원문 인용</th><th>상태</th></tr></thead><tbody>
+      <table><thead><tr><th>차</th><th>도표 역할</th><th>방위</th><th>움직임(사고 경위)</th><th>근거 사건 자료 인용</th><th>상태</th></tr></thead><tbody>
         {scene.vehicles.map(v => <tr key={v.role}><td className="fixed">{v.label}</td><td>{v.move}</td>
           <td>{v.basis ? v.basis.heading : '미상'}</td><td>{v.basis ? v.basis.move : '미상'}</td>
           <td className="sub">{v.basis ? `${v.basis.doc}: “${v.basis.quote}”` : '사고 경위에서 찾지 못함 · 도표 구도만 사용'}</td>
@@ -48,19 +48,20 @@ export default function CausemapAi({ caseId, fileBase, original }) {
   }
   useEffect(() => { call(`/api/cases/${caseId}/analysis`).then(r => { setData(r.causemap_ai); setScene(r.scene) }).catch(e => setError(e.message)) }, [caseId])
 
-  const confirm = async id => {
+  const confirm = async (id, action = 'confirm') => {
     setBusy(true)
-    try { setData(await call(`/api/cases/${caseId}/analysis/causemap/${id}/confirm`, 'PUT')) } catch (e) { setError(e.message) } finally { setBusy(false) }
+    try { setData(await call(`/api/cases/${caseId}/analysis/causemap/${id}/${action}`, 'PUT')) } catch (e) { setError(e.message) } finally { setBusy(false) }
   }
 
   const cm = data && {
-    branches: BRANCHES, nodes: data.nodes, scene, heads: [], heads_text: '', heads_basis: '방향 정보가 입력되지 않았습니다',
+    // 화면 이름: 단계별 차례 번호(예: 사고 직전 1). 안쪽 번호(AI-ACT-지문)는 확인 유지용으로 그대로 쓴다.
+    branches: BRANCHES, nodes: data.nodes.map((n, k) => ({ ...n, name: `${n.branch} ${data.nodes.slice(0, k + 1).filter(m => m.branch === n.branch).length}` })), scene, heads: [], heads_text: '', heads_basis: '방향 정보가 입력되지 않았습니다',
     notice: '사고 경위 문장을 시간 단계로 나눈 것이며 원인이나 책임 판단이 아닙니다.', note: data.note,
   }
   return <>
     <section className="card" aria-label="사고 경위 맵 AI 결과">
       <div className="row"><h2>사고 경위 맵 AI 결과</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
-      <p className="sub">사고 경위 문장을 사고 전 · 직접 행위 · 충돌 · 사고 후 손해로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
+      <p className="sub">사고 경위 문장을 사고 전 · 사고 직전 · 충돌 · 사고 후로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
       {!data && !error && <p className="sub">{NOT_YET}</p>}
       <p>
         {data && <>
@@ -74,7 +75,7 @@ export default function CausemapAi({ caseId, fileBase, original }) {
     </section>
     <SceneCard scene={scene} />
     {show === 'AI' && cm
-      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} fileBase={fileBase} goTimeline={() => {}} />)
+      ? (cm.nodes.length > 0 && <CauseMap cm={cm} sel={sel} setSel={setSel} ok={{}} setOk={() => {}} onConfirm={confirm} actions={n => <Judge row={n} busy={busy} onJudge={confirm} noBadge />} fileBase={fileBase} goTimeline={() => {}} />)
       : (scene && original?.props?.cm ? cloneElement(original, { cm: { ...original.props.cm, scene } }) : original)}
   </>
 }

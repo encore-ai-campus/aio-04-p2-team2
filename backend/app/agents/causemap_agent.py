@@ -1,4 +1,4 @@
-"""A3 근인 후보 에이전트: 사고 경위 문장을 4가지 가지(사고 전·직접 행위·충돌·사고 후 손해)로 나눠 [근인맵] 결과를 만든다.
+"""A3 근인 후보 에이전트: 사고 경위 문장을 4가지 가지(사고 전·사고 직전·충돌·사고 후)로 나눠 [근인맵] 결과를 만든다.
 
 순서: AI(없으면 기존 낱말 규칙) → 형식 검사(Pydantic) → 인용 검증 → 금지어 검사
       → 증빙 번호는 정해진 목록(types_data.EVIDENCE) 안의 것만 → 올린 파일과 연결 → 문장 순서로 정렬.
@@ -16,15 +16,15 @@ from ..services.causemap_analysis import build_nodes
 from ..services.quote_check import keep_verified, norm
 from ..services.wording_check import keep_clean
 
-BRANCHES = ["사고 전", "직접 행위", "충돌", "사고 후 손해"]
-KEY = {"사고 전": "BEF", "직접 행위": "ACT", "충돌": "HIT", "사고 후 손해": "LOSS"}
+BRANCHES = ["사고 전", "사고 직전", "충돌", "사고 후"]
+KEY = {"사고 전": "BEF", "사고 직전": "ACT", "충돌": "HIT", "사고 후": "LOSS"}
 SOURCE_NAME = "사고 경위"
 MAX_NODES = 16
 
 SYSTEM = (
     "사고 경위 글의 문장을 시간 단계로 나눈다. 가지는 넷 중 하나: "
-    "사고 전(충돌 전 상황·신호·정차·차로), 직접 행위(충돌 직전 각 차의 움직임), 충돌(접촉·충돌 순간), "
-    "사고 후 손해(파손·부상·수리·사고 뒤 조치). 원인이나 책임을 판단하지 않는다. "
+    "사고 전(그때의 상황: 장소·신호·차로·정차), 사고 직전(부딪히기 바로 앞 각 차의 움직임: 직진·좌회전·차로 변경·급제동), "
+    "충돌(차와 차가 닿은 순간), 사고 후(파손·부상·수리·사진·신고 등 사고 뒤의 일). 원인이나 책임을 판단하지 않는다. "
     "label은 그 문장의 사실을 25자 이내 명사형으로 줄인다(예: 갑 차 교차로 직진). "
     "quote는 사고 경위에서 그 문장을 그대로 복사한다. "
     "evidence는 그 사실을 확인할 수 있는 자료 번호를 아래 목록에서만 최대 3개 고른다.\n"
@@ -35,7 +35,7 @@ SYSTEM = (
 
 class AiNode(BaseModel):
     """AI 답 한 줄의 규칙표. 어긋나면 그 줄만 버린다."""
-    branch: Literal["사고 전", "직접 행위", "충돌", "사고 후 손해"]
+    branch: Literal["사고 전", "사고 직전", "충돌", "사고 후"]
     label: str = Field(min_length=1, max_length=40)
     quote: str = Field(min_length=2, max_length=400)
     evidence: list[str] = Field(default_factory=list, max_length=5)
@@ -82,11 +82,11 @@ def run(statement, accident_date, statement_time, files):
     try:
         answer = analysis_llm.ask_json(SYSTEM, f"사고 경위:\n{statement}")
         raw, method = answer.get("nodes", []), "AI"
-        note = "AI가 사고 경위 문장을 시간 단계로 나눴습니다. 원인이나 책임 판단이 아닙니다. 원문과 대조한 뒤 확인해 주세요."
+        note = "AI가 사고 경위 문장을 시간 단계로 나눴습니다. 원인이나 책임 판단이 아닙니다. 사건 자료와 대조한 뒤 확인해 주세요."
     except (analysis_llm.LlmNotConfigured, analysis_llm.LlmError) as error:
         raw, method = _rule_rows(statement, accident_date, statement_time, files), "규칙 기반"
         reason = "AI 키가 없어" if isinstance(error, analysis_llm.LlmNotConfigured) else "AI 호출이 실패해"
-        note = f"{reason} 낱말 규칙으로 나눴습니다(기존 사고 경위 맵과 같은 방식). 원문과 대조한 뒤 확인해 주세요."
+        note = f"{reason} 낱말 규칙으로 나눴습니다(기존 사고 경위 맵과 같은 방식). 사건 자료와 대조한 뒤 확인해 주세요."
     valid, dropped = [], 0
     for row in raw if isinstance(raw, list) else []:
         try:

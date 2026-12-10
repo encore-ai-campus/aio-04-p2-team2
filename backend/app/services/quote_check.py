@@ -1,6 +1,6 @@
 """인용 검증기 (분석 담당 파일).
 
-AI가 "원문 인용"이라고 낸 문구가 실제 원문(사고 경위, 업로드한 글 자료)에 있는지 글자로 확인한다.
+AI가 "사건 자료 인용"이라고 낸 문구가 실제 사건 자료(사고 경위, 업로드한 글 자료)에 있는지 글자로 확인한다.
 띄어쓰기·줄바꿈 차이만 무시하고, 글자가 하나라도 다르면 인용으로 인정하지 않는다.
 """
 
@@ -13,7 +13,7 @@ def norm(text):
 
 
 def find_source(quote, sources):
-    """인용이 들어 있는 원문 이름을 돌려준다. sources는 {원문 이름: 원문 글}. 없으면 None."""
+    """인용이 들어 있는 사건 자료 이름을 돌려준다. sources는 {사건 자료 이름: 사건 자료 글}. 없으면 None."""
     target = norm(quote)
     if not target:
         return None
@@ -24,9 +24,9 @@ def find_source(quote, sources):
 
 
 def keep_verified(rows, sources, field="quote"):
-    """rows 가운데 인용이 원문에 있는 것만 남긴다.
+    """rows 가운데 인용이 사건 자료에 있는 것만 남긴다.
 
-    남긴 행에는 "source"(원문 이름)를 붙인다. 돌려주는 값: (남긴 행, 버린 행).
+    남긴 행에는 "source"(사건 자료 이름)를 붙인다. 돌려주는 값: (남긴 행, 버린 행).
     """
     kept, dropped = [], []
     for row in rows:

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { won } from './format.js'
 
-// [계산표·추정 손해액] 아래 "원문 대조"와 "추정 손해액" 칸 (분석 담당 파일). AI를 쓰지 않는다.
-// 견적 항목 뽑기는 [자료 추천]의 "AI로 읽기"와 사람 확인이 하고, 여기서는 확인된 값이 원문 글에 있는지만 본다.
-const stateBadge = state => <span className={'badge' + (state === '원문에 있음' || state === '프로그램 계산' ? ' conf' : state === '원문에서 못 찾음' ? ' diff' : '')}>{state}</span>
+// [계산표·추정 손해액] 아래 "사건 자료 대조"와 "추정 손해액" 칸 (분석 담당 파일). AI를 쓰지 않는다.
+// 견적 항목 뽑기는 [자료 추천]의 "AI로 읽기"와 사람 확인이 하고, 여기서는 확인된 값이 사건 자료 글에 있는지만 본다.
+const stateBadge = state => <span className={'badge' + (state === '사건 자료에 있음' || state === '프로그램 계산' ? ' conf' : state === '사건 자료에서 못 찾음' ? ' diff' : '')}>{state}</span>
 
 export default function CalcCheck({ caseId }) {
   const [data, setData] = useState(null)
@@ -20,10 +20,10 @@ export default function CalcCheck({ caseId }) {
   if (!data) return null
   const { check, damage } = data
   return <>
-    {check && <section className="card" aria-label="원문 대조">
-      <div className="row"><h2>원문 대조</h2><span className="badge">프로그램 대조 · {check.found}/{check.total}</span></div>
+    {check && <section className="card" aria-label="사건 자료 대조">
+      <div className="row"><h2>사건 자료 대조</h2><span className="badge">프로그램 대조 · {check.found}/{check.total}</span></div>
       <p className="sub">{check.note}</p>
-      <table><thead><tr><th>항목</th><th className="n">금액</th><th>원문 대조</th></tr></thead><tbody>
+      <table><thead><tr><th>항목</th><th className="n">금액</th><th>사건 자료 대조</th></tr></thead><tbody>
         {check.items.map((row, index) => <tr key={index}><td>{row.name}</td><td className="n">{won(row.amount)}</td><td>{stateBadge(row.state)}</td></tr>)}
         <tr><td>견적서 합계란</td><td className="n">{check.doc_total == null ? '미입력' : won(check.doc_total)}</td><td>{stateBadge(check.doc_total_state)}</td></tr>
       </tbody></table>

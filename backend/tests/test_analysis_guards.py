@@ -46,7 +46,7 @@ class WordingCheckTest(unittest.TestCase):
         rows = [{"reason": "충돌 장면을 적은 문장", "quote": "상대 책임이라고 생각합니다"},
                 {"reason": "상대 차량 책임으로 보임", "quote": "충돌했습니다"}]
         kept, dropped = keep_clean(rows, ["reason"])
-        self.assertEqual(kept, [rows[0]])  # 원문 인용 속 낱말은 사용자 글이라 통과
+        self.assertEqual(kept, [rows[0]])  # 사건 자료 인용 속 낱말은 사용자 글이라 통과
         self.assertEqual(dropped, [rows[1]])
 
 
