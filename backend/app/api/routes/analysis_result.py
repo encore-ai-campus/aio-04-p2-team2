@@ -48,17 +48,22 @@ def analysis_result(case_id: str):
             "ratio": _ratio(case_id, snapshot)}
 
 
+def _make_timeband(case_id, record, snapshot):
+    """A1을 돌려 초안을 저장한다. 자료가 없으면 ValueError."""
+    statement = snapshot["input"].get("statement", "")
+    sources = timeband_agent.collect_sources(statement, snapshot["files"], lambda file_id: read_case_file(case_id, file_id))
+    result = timeband_agent.run(record["accident_date"], sources)
+    result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], statement, snapshot["files"])
+    memory.save_draft(case_id, TIMEBAND, result)
+
+
 @router.post("/api/cases/{case_id}/analysis/timeband/draft")
 def timeband_draft(case_id: str):
     record, snapshot = _case(case_id)
-    statement = snapshot["input"].get("statement", "")
-    sources = timeband_agent.collect_sources(statement, snapshot["files"], lambda file_id: read_case_file(case_id, file_id))
     try:
-        result = timeband_agent.run(record["accident_date"], sources)
+        _make_timeband(case_id, record, snapshot)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
-    result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], statement, snapshot["files"])
-    memory.save_draft(case_id, TIMEBAND, result)
     return _timeband_view(case_id, record, snapshot)
 
 
@@ -86,16 +91,21 @@ def _causemap_view(case_id, record, snapshot):
             "confirmed": sum(node["state"] == "사용자 확인" for node in nodes), "total": len(nodes)}
 
 
+def _make_causemap(case_id, record, snapshot):
+    """A3을 돌려 초안을 저장한다. 사고 경위가 없으면 ValueError."""
+    data = snapshot["input"]
+    result = causemap_agent.run(data.get("statement", ""), record["accident_date"], data.get("statement_time", ""), snapshot["files"])
+    result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], data.get("statement", ""), snapshot["files"])
+    memory.save_draft(case_id, CAUSEMAP, result)
+
+
 @router.post("/api/cases/{case_id}/analysis/causemap/draft")
 def causemap_draft(case_id: str):
     record, snapshot = _case(case_id)
-    data = snapshot["input"]
     try:
-        result = causemap_agent.run(data.get("statement", ""), record["accident_date"], data.get("statement_time", ""), snapshot["files"])
+        _make_causemap(case_id, record, snapshot)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
-    result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], data.get("statement", ""), snapshot["files"])
-    memory.save_draft(case_id, CAUSEMAP, result)
     return _causemap_view(case_id, record, snapshot)
 
 
@@ -141,3 +151,29 @@ def ratio_side(case_id: str, body: SideReq):
     _, snapshot = _case(case_id)
     memory.save_draft(case_id, RATIO_SIDE, body.side)
     return _ratio(case_id, snapshot)
+
+
+# ---------- [AI 초안 만들기] 한 번에 실행 (오케스트레이터) ----------
+
+STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("근인맵", CAUSEMAP, _make_causemap, _causemap_view)]
+
+
+@router.post("/api/cases/{case_id}/analysis/draft-all")
+def draft_all(case_id: str):
+    """버튼 순서대로 A1(타임밴드) → A3(근인맵)을 차례로 돌린다. 한쪽이 실패해도 다른 쪽은 계속한다.
+    결과는 순서가 아니라 이름(key)으로 짝짓는다. [과실비율 추정]과 [계산표]는 AI가 없어 여기서 돌리지 않는다."""
+    record, snapshot = _case(case_id)
+    steps = []
+    for name, key, make, view in STEPS:
+        try:
+            make(case_id, record, snapshot)
+        except ValueError as error:
+            steps.append({"name": name, "key": key, "status": "건너뜀", "message": str(error)})
+            continue
+        except Exception:  # AI 호출 오류 등. 키나 내부 내용은 화면에 내지 않는다.
+            steps.append({"name": name, "key": key, "status": "실패", "message": "초안을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요."})
+            continue
+        result = view(case_id, record, snapshot)
+        steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
+                      "message": f"{'AI 초안' if result['method'] == 'AI' else '규칙 기반'} {result['total']}건 · 모두 미확정"})
+    return {"steps": steps}
