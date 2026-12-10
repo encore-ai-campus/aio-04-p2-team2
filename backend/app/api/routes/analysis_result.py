@@ -1,7 +1,7 @@
 """[분석 결과] 탭 API (분석 담당 파일). 이 파일이 에이전트 실행 순서를 정하는 오케스트레이터 자리다.
 
 계정 검사는 main.py의 case_access_guard가 /api/cases/{id}/... 주소마다 한다.
-AI 초안과 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. 서버를 다시 켜면 사라진다.
+AI 결과와 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. 서버를 다시 켜면 사라진다.
 """
 
 from typing import Literal
@@ -13,7 +13,7 @@ from ...agents import causemap_agent, ratio_agent, scene_agent, timeband_agent
 from . import chart_candidate
 from ...db.store import case_snapshot, get_created_case, read_case_file, shared_case
 from ...services import analysis_memory as memory
-from ...services import estimate_check, fake_ai, ratio_table, scene_layout
+from ...services import draft_compare, estimate_check, fake_ai, ratio_table, scene_layout
 from ...services.analysis_view import build_analysis
 
 router = APIRouter()
@@ -36,7 +36,7 @@ def _timeband_view(case_id, record, snapshot):
     current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
     events = [{**event, "state": "사용자 확인" if event["id"] in ok else "미확정"} for event in draft["events"]]
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "events": events,
-            "drop_reasons": draft.get("drop_reasons", {}), "made_at": draft.get("made_at", ""),
+            "drop_reasons": draft.get("drop_reasons", {}), "compare": draft_compare.compare_saved(case_id, TIMEBAND),
             "stale": draft["fingerprint"] != current,
             "confirmed": sum(event["state"] == "사용자 확인" for event in events), "total": len(events)}
 
@@ -52,12 +52,12 @@ def analysis_result(case_id: str):
 
 
 def _make_timeband(case_id, record, snapshot):
-    """A1을 돌려 초안을 저장한다. 자료가 없으면 ValueError."""
+    """A1을 돌려 결과를 저장한다. 자료가 없으면 ValueError."""
     statement = snapshot["input"].get("statement", "")
     sources = timeband_agent.collect_sources(statement, snapshot["files"], lambda file_id: read_case_file(case_id, file_id))
     result = timeband_agent.run(record["accident_date"], sources)
     result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], statement, snapshot["files"])
-    memory.save_draft(case_id, TIMEBAND, result)
+    draft_compare.replace(case_id, TIMEBAND, result)
 
 
 @router.post("/api/cases/{case_id}/analysis/timeband/draft")
@@ -75,7 +75,7 @@ def timeband_confirm(case_id: str, event_id: str):
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, TIMEBAND)
     if not draft or not any(event["id"] == event_id for event in draft["events"]):
-        raise HTTPException(404, "AI 초안에 이 항목이 없습니다. 초안을 다시 만들어 주세요.")
+        raise HTTPException(404, "AI 결과에 이 항목이 없습니다. 결과를 다시 만들어 주세요.")
     memory.confirm(case_id, TIMEBAND, event_id)
     return _timeband_view(case_id, record, snapshot)
 
@@ -90,16 +90,16 @@ def _causemap_view(case_id, record, snapshot):
     current = timeband_agent.sources_fingerprint(record["accident_date"], snapshot["input"].get("statement", ""), snapshot["files"])
     nodes = [{**node, "state": "사용자 확인" if node["id"] in ok else "미확정"} for node in draft["nodes"]]
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "nodes": nodes,
-            "stale": draft["fingerprint"] != current,
+            "compare": draft_compare.compare_saved(case_id, CAUSEMAP), "stale": draft["fingerprint"] != current,
             "confirmed": sum(node["state"] == "사용자 확인" for node in nodes), "total": len(nodes)}
 
 
 def _make_causemap(case_id, record, snapshot):
-    """A3을 돌려 초안을 저장한다. 사고 경위가 없으면 ValueError."""
+    """A3을 돌려 결과를 저장한다. 사고 경위가 없으면 ValueError."""
     data = snapshot["input"]
     result = causemap_agent.run(data.get("statement", ""), record["accident_date"], data.get("statement_time", ""), snapshot["files"])
     result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], data.get("statement", ""), snapshot["files"])
-    memory.save_draft(case_id, CAUSEMAP, result)
+    draft_compare.replace(case_id, CAUSEMAP, result)
 
 
 @router.post("/api/cases/{case_id}/analysis/causemap/draft")
@@ -117,7 +117,7 @@ def causemap_confirm(case_id: str, node_id: str):
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, CAUSEMAP)
     if not draft or not any(node["id"] == node_id for node in draft["nodes"]):
-        raise HTTPException(404, "AI 초안에 이 노드가 없습니다. 초안을 다시 만들어 주세요.")
+        raise HTTPException(404, "AI 결과에 이 노드가 없습니다. 결과를 다시 만들어 주세요.")
     memory.confirm(case_id, CAUSEMAP, node_id)
     return _causemap_view(case_id, record, snapshot)
 
@@ -179,7 +179,7 @@ def _ratio_ai_view(case_id, record, snapshot, base):
     side = base.get("our_side", "")
     return {"method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "adjustments": rows,
             "ai": _with_side(draft["ai"]["a"], side) if draft["ai"] else None, "check": draft["check"],
-            "estimate": _with_side(ratio_agent.recount(base["a"], confirmed), side),
+            "estimate": _with_side(ratio_agent.recount(base["a"], confirmed), side), "compare": draft_compare.compare_saved(case_id, RATIO_AI),
             "stale": draft["fingerprint"] != _fingerprint(record, snapshot) or draft["chart_no"] != base["chart_no"],
             "confirmed": len(confirmed), "total": len(rows)}
 
@@ -193,13 +193,13 @@ def _ratio(case_id, record, snapshot):
 
 
 def _make_ratio(case_id, record, snapshot):
-    """A4를 돌려 초안을 저장한다. 도표나 사고 경위가 없거나 도표 후보가 "기준표 해당 없음"이면 ValueError."""
+    """A4를 돌려 결과를 저장한다. 도표나 사고 경위가 없거나 도표 후보가 "기준표 해당 없음"이면 ValueError."""
     base = _base(case_id, snapshot)
     if base["status"] == "기준표 해당 없음":
         raise ValueError("[도표 후보]가 '기준표 해당 없음'이라 AI 추정 숫자를 만들지 않았습니다.")
     result = ratio_agent.run(base, snapshot["input"].get("statement", ""))
     result["fingerprint"], result["chart_no"] = _fingerprint(record, snapshot), base["chart_no"]
-    memory.save_draft(case_id, RATIO_AI, result)
+    draft_compare.replace(case_id, RATIO_AI, result)
 
 
 def _ratio_step_view(case_id, record, snapshot):
@@ -245,7 +245,7 @@ def ratio_confirm(case_id: str, adjustment_id: str):
     record, snapshot = _case(case_id)
     draft = memory.get_draft(case_id, RATIO_AI)
     if not draft or not any(row["id"] == adjustment_id for row in draft["adjustments"]):
-        raise HTTPException(404, "AI 초안에 이 수정요소가 없습니다. 초안을 다시 만들어 주세요.")
+        raise HTTPException(404, "AI 결과에 이 수정요소가 없습니다. 결과를 다시 만들어 주세요.")
     memory.confirm(case_id, RATIO_AI, adjustment_id)
     return _ratio(case_id, record, snapshot)
 
@@ -256,20 +256,21 @@ SCENE = "scene"
 
 
 def _scene_view(case_id, record, snapshot):
-    """그림은 볼 때마다 프로그램이 짠다. 도표·갑의 자리가 바뀌면 바로 따라 바뀐다. 방위·움직임만 초안에서 가져온다."""
+    """그림은 볼 때마다 프로그램이 짠다. 도표·갑의 자리가 바뀌면 바로 따라 바뀐다. 방위·움직임만 결과에서 가져온다."""
     draft = memory.get_draft(case_id, SCENE)
     scene = scene_layout.compose(snapshot["input"].get("selected_chart_no", ""), memory.get_draft(case_id, RATIO_SIDE) or "", draft)
     scene["draft"] = None if not draft else {
         "method": draft["method"], "note": draft["note"], "dropped": draft["dropped"], "vehicles": draft["vehicles"],
+        "compare": draft_compare.compare_saved(case_id, SCENE),
         "stale": draft["fingerprint"] != _fingerprint(record, snapshot), "total": len(draft["vehicles"])}
     return scene
 
 
 def _make_scene(case_id, record, snapshot):
-    """사고 그림 에이전트를 돌려 방위·움직임 초안을 저장한다. 사고 경위가 없으면 ValueError."""
+    """사고 그림 에이전트를 돌려 방위·움직임 결과를 저장한다. 사고 경위가 없으면 ValueError."""
     result = scene_agent.run(snapshot["input"].get("statement", ""))
     result["fingerprint"] = _fingerprint(record, snapshot)
-    memory.save_draft(case_id, SCENE, result)
+    draft_compare.replace(case_id, SCENE, result)
 
 
 def _scene_step_view(case_id, record, snapshot):
@@ -293,7 +294,7 @@ STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("사고 �
          ("사고 그림", SCENE, _make_scene, _scene_step_view),
          ("도표 후보", chart_candidate.CHART, chart_candidate.make_chart, chart_candidate.step_view),
          ("과실비율 추정", RATIO_AI, _make_ratio, _ratio_step_view)]
-METHOD_TEXT = {"AI": "AI 초안", "규칙 기반": "규칙 기반"}
+METHOD_TEXT = {"AI": "AI 결과", "규칙 기반": "규칙 기반"}
 
 
 @router.post("/api/cases/{case_id}/analysis/draft-all")
@@ -309,15 +310,18 @@ def draft_all(case_id: str):
             steps.append({"name": name, "key": key, "status": "건너뜀", "message": str(error)})
             continue
         except Exception:  # AI 호출 오류 등. 키나 내부 내용은 화면에 내지 않는다.
-            steps.append({"name": name, "key": key, "status": "실패", "message": "초안을 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요."})
+            steps.append({"name": name, "key": key, "status": "실패", "message": "결과를 만들지 못했습니다. 잠시 뒤 다시 눌러 주세요."})
             continue
         result = view(case_id, record, snapshot)
         if result["method"] not in METHOD_TEXT:  # A4는 키가 없으면 숫자를 지어내지 않는다.
             steps.append({"name": name, "key": key, "status": "건너뜀", "method": result["method"], "total": 0,
                           "message": "AI 키가 없어 AI 추정 숫자를 만들지 않았습니다. 기준표 기본 비율만 보여 줍니다."})
             continue
+        compare = draft_compare.compare_saved(case_id, key)
+        # 건수·확인 수는 쓰지 않는다(12-10 결정). 도표 후보의 결과 요약과 이전 결과 비교만 적는다.
+        message = " · ".join(text for text in (result.get("message", ""), compare and compare["text"]) if text)
         steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
-                      "message": result.get("message") or f"{METHOD_TEXT[result['method']]} {result['total']}건 · 모두 미확정"})
+                      "compare": compare, "message": message})
     return {"steps": steps, "fake_ai": fake_ai.on()}
 
 

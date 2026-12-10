@@ -79,7 +79,6 @@ class FakeAiTest(unittest.TestCase):
         result = self.run_with([{"date": "2026-12-05", "time": "18:00", "title": "지어낸 일", "quote": "오후 6시경 교차로에서 접촉했습니다.", "doc": "사고 경위"}])
         self.assertEqual((result["events"], result["drop_reasons"]["원문에 없는 인용"]), ([], 1))
         self.assertEqual((result["note"], self.run_with([])["note"]), ("", ""))
-        self.assertRegex(result["made_at"], r"^\d\d:\d\d:\d\d$")
 
     def test_ai_failure_falls_back_to_rules(self):
         with patch.object(analysis_llm, "ask_json", side_effect=analysis_llm.LlmError("시험")):

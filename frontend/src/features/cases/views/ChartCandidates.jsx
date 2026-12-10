@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
 
 // [과실비율 추정] 맨 위 "도표 후보" 칸 (분석 담당 파일). 설계: 팀미팅용_new/DMA_도표후보에이전트_설계_2026-12-10.md
 // 도표 후보 에이전트가 세 가지 답(있음 / 준용 / 없음) 중 하나를 낸다. 숫자는 쓰지 않는다.
@@ -37,13 +38,14 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
   return <section className="card" aria-label="도표 후보">
     <div className="row"><h2>도표 후보</h2><span className={'badge' + (kind ? ' ' + kind : '')}>{label}</span></div>
     <p className="sub">사고 경위에 맞는 기준표 도표를 고릅니다. 답은 세 가지입니다: 도표 있음 / 비슷한 도표를 빌려 씀(준용) / 기준표 해당 없음. 비율 숫자는 도표를 확인한 뒤 기준표 표에서 프로그램이 꺼냅니다.</p>
-    {!readOnly && <p><button className="pick cmbtn" disabled={busy} onClick={() => send('/draft', 'POST')}>{busy ? '고르는 중…' : draft ? '도표 후보 다시 만들기' : '도표 후보 만들기'}</button></p>}
+    {!readOnly && !draft && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
     <p className="sub">[자료 추천]에서 고른 도표: {data.selected || '없음'} · 확인한 도표: <span className="fixed">{data.pick || '없음'}</span>
       {data.pick && !readOnly && <> <button className="pick cmbtn" disabled={busy} onClick={() => send('/pick', 'DELETE')}>확인 취소</button></>}
       {data.selected && data.pick !== data.selected && !readOnly && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <> <button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>[자료 추천] 도표({data.selected})로 확인</button></>}</p>
     {draft && <>
-      {draft.stale && <p className="warn" role="status">후보를 만든 뒤 사고 경위나 자료가 바뀌었습니다. [도표 후보 다시 만들기]를 눌러 주세요.</p>}
+      <CompareNote compare={draft.compare} />
+      {draft.stale && <p className="warn" role="status">{AGAIN}</p>}
       <p className="sub">{draft.note} (살펴본 도표 {draft.narrowed}건 · {draft.kind})</p>
       {draft.differs_from_selected && <p className="warn" role="status">AI 후보가 [자료 추천]에서 고른 도표({data.selected})와 다릅니다. 확인 필요.</p>}
       {draft.result === '없음' && <p className="fixed" role="note">이유: {draft.reason_kind} · 근거: “{draft.quote}” — 비율 숫자를 만들지 않습니다.</p>}

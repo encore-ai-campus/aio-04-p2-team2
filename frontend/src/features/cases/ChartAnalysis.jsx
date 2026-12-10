@@ -81,7 +81,7 @@ export default function ChartAnalysis({ analysis, estimateReviews = [], caseId, 
     <section className="card"><div className="row"><div><h2>자료 추천</h2><p className="sub">{analysis.selected_chart ? `선택 유형: ${analysis.selected_chart.chart_no === 'other' ? '' : `${analysis.selected_chart.chart_no} · `}${analysis.selected_chart.name}` : '선택된 유형 없음'}</p></div><span className="badge">{analysis.status}</span></div>
       {onEditType && !readOnly && <button type="button" className="text-button" onClick={onEditType}>사고유형 수정</button>}
       <p className="sub">{analysis.scope_note}</p><p className="sub">기준 출처: <a href={analysis.source_url} target="_blank" rel="noreferrer">손해보험협회 기준정보 자료실</a> · 도표 링크 확인일 {analysis.checked_at}</p></section>
-    <section className="card"><h2>확인된 사실과 미상 사실</h2><p className="sub">문장 단서는 자동 추출한 초안입니다. 직접 확인한 값으로 고치면 후보와 추천 자료가 다시 계산됩니다.</p>
+    <section className="card"><h2>확인된 사실과 미상 사실</h2><p className="sub">문장 단서는 자동 추출한 결과입니다. 직접 확인한 값으로 고치면 후보와 추천 자료가 다시 계산됩니다.</p>
       <div className="fact-grid">{analysis.facts.filter(f => f.relevant).map(f => <label key={f.key}>{f.label}<select value={facts[f.key] || 'unknown'} disabled={readOnly} onChange={e => setFacts(current => ({ ...current, [f.key]: e.target.value }))}>{Object.entries(f.options).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><span className="sub">{f.source}</span></label>)}</div>
       {!readOnly && dirty && <p className="warn" role="status">저장하지 않은 변경이 있습니다. 저장해야 후보와 추천 자료가 다시 계산됩니다.</p>}
       {!readOnly && <button className="solid-button" onClick={save} disabled={busy || !dirty}>{busy ? '저장 중…' : '확인 사실 저장'}</button>}{error && <p role="alert" className="warn">{error}</p>}</section>

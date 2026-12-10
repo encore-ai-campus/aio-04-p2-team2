@@ -14,7 +14,7 @@ export default function AnalysisResultTab({ item, view, active, onChange, select
   const [draftRound, setDraftRound] = useState(0)
   const [ratioRound, setRatioRound] = useState(0)
   const { timeline, timeline_gaps: gaps = [], calc, causemap } = view
-  const originalMap = causemap.nodes.length ? <CauseMap cm={causemap} sel={selectedNode} setSel={onSelectNode} ok={demoConfirmations} setOk={setDemoConfirmations} onConfirm={onConfirmNode} fileBase={fileBase} goTimeline={onTimeline} readOnly={readOnly} /> : <section className="card"><h2>사고 경위 맵</h2><p>사고 경위를 입력하면 초안 노드가 표시됩니다.</p></section>
+  const originalMap = causemap.nodes.length ? <CauseMap cm={causemap} sel={selectedNode} setSel={onSelectNode} ok={demoConfirmations} setOk={setDemoConfirmations} onConfirm={onConfirmNode} fileBase={fileBase} goTimeline={onTimeline} readOnly={readOnly} /> : <section className="card"><h2>사고 경위 맵</h2><p>사고 경위를 입력하면 결과 노드가 표시됩니다.</p></section>
   return <>
     {!readOnly && <DraftAll caseId={item.id} onDone={() => setDraftRound(n => n + 1)} />}
     <AnalysisTabs active={active} onChange={onChange} />

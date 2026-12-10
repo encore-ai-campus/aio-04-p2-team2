@@ -77,7 +77,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   }
   const confirmed = Boolean(review?.confirmed_at)
   const manual = !confirmed && !items.length  // 글자 추출이 안 돼 초안이 비었다
-  const lead = aiFilled ? 'AI가 읽은 초안입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
+  const lead = aiFilled ? 'AI가 읽은 결과입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
   const blank = { margin: 0 }
   return <div className="estimate-review">
     <div className="row" style={{ marginBottom: 16 }}><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></div>

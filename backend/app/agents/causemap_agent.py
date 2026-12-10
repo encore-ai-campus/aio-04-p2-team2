@@ -1,4 +1,4 @@
-"""A3 근인 후보 에이전트: 사고 경위 문장을 4가지 가지(사고 전·직접 행위·충돌·사고 후 손해)로 나눠 [근인맵] 초안을 만든다.
+"""A3 근인 후보 에이전트: 사고 경위 문장을 4가지 가지(사고 전·직접 행위·충돌·사고 후 손해)로 나눠 [근인맵] 결과를 만든다.
 
 순서: AI(없으면 기존 낱말 규칙) → 형식 검사(Pydantic) → 인용 검증 → 금지어 검사
       → 증빙 번호는 정해진 목록(types_data.EVIDENCE) 안의 것만 → 올린 파일과 연결 → 문장 순서로 정렬.
@@ -75,7 +75,7 @@ def _rule_rows(statement, accident_date, statement_time, files):
 
 
 def run(statement, accident_date, statement_time, files):
-    """초안을 만든다. 돌려주는 값: {method, note, nodes, dropped}."""
+    """결과를 만든다. 돌려주는 값: {method, note, nodes, dropped}."""
     if not statement or not statement.strip():
         raise ValueError("사고 경위를 먼저 입력해 주세요.")
     sources = {SOURCE_NAME: statement}

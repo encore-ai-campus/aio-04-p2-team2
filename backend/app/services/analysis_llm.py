@@ -2,7 +2,7 @@
 
 llm.py(사고 유형 추천, 견적서 읽기)는 다른 담당이 쓰므로 고치지 않고, 모델 이름과 오류 종류만 같이 쓴다.
 - 키는 환경변수 LLM_API_KEY로만 읽는다. 키 값은 오류 글·로그·화면에 넣지 않는다.
-- AI는 정리·초안만 한다. 계산은 calc.py, 인용 확인은 quote_check.py, 판단 낱말 검사는 wording_check.py.
+- AI는 정리·결과만 한다. 계산은 calc.py, 인용 확인은 quote_check.py, 판단 낱말 검사는 wording_check.py.
 """
 
 import json

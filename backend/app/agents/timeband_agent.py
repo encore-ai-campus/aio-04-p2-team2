@@ -1,4 +1,4 @@
-"""A1 정리·연표 에이전트: 자료에서 날짜·시각이 적힌 사건을 찾아 [타임밴드] 초안을 만든다.
+"""A1 정리·연표 에이전트: 자료에서 날짜·시각이 적힌 사건을 찾아 [타임밴드] 결과를 만든다.
 
 순서: 원문 모으기 → AI(없으면 규칙 기반) → 형식 검사(Pydantic) → 인용 검증 → 금지어 검사
       → 날짜·시각이 인용에 실제로 적혀 있는지 프로그램 확인 → 정렬.
@@ -194,7 +194,7 @@ def _finish(rows, accident_date):
 
 
 def run(accident_date, sources):
-    """초안을 만든다. 돌려주는 값: {method, note, events, dropped, drop_reasons, made_at}.
+    """결과를 만든다. 돌려주는 값: {method, note, events, dropped, drop_reasons}.
     note는 AI가 아니라 프로그램이 결과 개수를 보고 고르는 고정 문장이다."""
     if not sources:
         raise ValueError("읽을 자료가 없습니다. 사고 경위를 입력하거나 TXT·PDF 자료를 올려 주세요.")
@@ -212,5 +212,4 @@ def run(accident_date, sources):
     dropped = sum(reasons.values())
     # 버린 줄·찾지 못함 문장은 화면에 쓰지 않는다(12-10 결정). 남은 시점이 있을 때만 안내 문장을 둔다.
     note = f"{who} 자료에서 날짜·시각이 적힌 문장 {len(events)}건을 찾았습니다. 원문과 대조한 뒤 확인해 주세요." if events else ""
-    return {"method": method, "note": note, "events": events, "dropped": dropped, "drop_reasons": reasons,
-            "made_at": datetime.now().strftime("%H:%M:%S")}
+    return {"method": method, "note": note, "events": events, "dropped": dropped, "drop_reasons": reasons}

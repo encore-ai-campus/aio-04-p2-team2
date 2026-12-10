@@ -1,0 +1,88 @@
+"""[다시 만들기] 이전 결과 비교 시험. 실제 사건처럼 자료가 바뀌면 결과가 달라지는 경우를 가짜 AI 시험 장치(when_added)로 본다."""
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+_tmp = tempfile.TemporaryDirectory()
+os.environ.setdefault("DEMO_DB_PATH", str(Path(_tmp.name) / "cases.sqlite3"))
+os.environ.setdefault("DEMO_UPLOAD_DIR", str(Path(_tmp.name) / "uploads"))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+from app.services import analysis_memory, draft_compare, fake_ai  # noqa: E402
+
+SAMPLE = next(c for c in fake_ai.load()["cases"] if c["id"] == "교통-01")
+FAKE = {"DMA_FAKE_AI": "1", "LLM_API_KEY": ""}
+ESTIMATE = Path(__file__).resolve().parents[2] / "samples" / "견적서_예시.txt"
+
+
+class DraftCompareTest(unittest.TestCase):
+    def setUp(self):
+        analysis_memory.clear()
+        self.client = TestClient(app)
+        self.client.put("/api/session", json={"account_id": "dev1"})
+        self.case_id = self.client.post("/api/cases", json={"title": SAMPLE["title"], "accident_date": SAMPLE["accident_date"]}).json()["id"]
+        self.client.put(f"/api/cases/{self.case_id}/input", json=SAMPLE["input"])
+
+    def redo(self):
+        with mock.patch.dict(os.environ, FAKE):
+            steps = self.client.post(f"/api/cases/{self.case_id}/analysis/draft-all").json()["steps"]
+        return {s["key"]: s for s in steps}, self.client.get(f"/api/cases/{self.case_id}/analysis").json()
+
+    def test_first_draft_has_no_compare(self):
+        steps, view = self.redo()
+        self.assertIsNone(view["causemap_ai"]["compare"])
+        self.assertNotIn("이전 결과", steps["causemap"]["message"])
+
+    def test_same_material_says_same_and_keeps_confirmation(self):
+        _, view = self.redo()
+        node = view["causemap_ai"]["nodes"][0]["id"]
+        self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{node}/confirm")
+        steps, view = self.redo()
+        self.assertEqual(view["causemap_ai"]["compare"]["text"], "이전 결과와 같습니다.")
+        self.assertIn("이전 결과와 같습니다.", steps["causemap"]["message"])
+        self.assertEqual(view["causemap_ai"]["confirmed"], 1)  # 글자 그대로 남은 줄은 확인 유지
+
+    def test_changed_statement_shows_difference(self):
+        _, view = self.redo()
+        for node in view["causemap_ai"]["nodes"]:
+            self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{node['id']}/confirm")
+        changed = dict(SAMPLE["input"], statement=SAMPLE["statement"] + " 현장 사진은 전날 촬영한 사진이 섞여 있어 날짜 확인이 필요합니다.")
+        self.client.put(f"/api/cases/{self.case_id}/input", json=changed)
+        self.assertTrue(self.client.get(f"/api/cases/{self.case_id}/analysis").json()["causemap_ai"]["stale"])
+        steps, view = self.redo()
+        compare = view["causemap_ai"]["compare"]
+        self.assertFalse(compare["same"])
+        self.assertEqual((len(compare["added"]), len(compare["removed"])), (1, 0))
+        self.assertIn("전날 촬영한 사진", compare["added"][0])
+        self.assertIn("이전 결과와 다릅니다: 새로 생김 1건, 없어짐 0건.", steps["causemap"]["message"])
+        self.assertEqual(view["causemap_ai"]["confirmed"], view["causemap_ai"]["total"] - 1)  # 새 줄만 미확정
+
+    def test_uploaded_estimate_adds_timeband_row(self):
+        _, view = self.redo()
+        self.assertEqual(view["timeband_ai"]["total"], 0)
+        self.client.put(f"/api/cases/{self.case_id}/selected-chart", json={"chart_no": "차3-6"})
+        uploaded = self.client.post(f"/api/cases/{self.case_id}/files", content=ESTIMATE.read_bytes(),
+                                    headers={"X-File-Name": "estimate.txt", "X-Evidence-Code": "E99", "X-Document-Title": "estimate"})
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        _, view = self.redo()
+        compare = view["timeband_ai"]["compare"]
+        self.assertEqual((view["timeband_ai"]["total"], len(compare["added"])), (1, 1))
+        self.assertIn("2026-11-19", compare["added"][0])
+
+    def test_changed_row_loses_confirmation(self):
+        old = {"events": [{"id": "T-1", "when": "2026-11-17", "clock": "08:20", "title": "접촉", "quote": "가"}]}
+        new = {"events": [{"id": "T-1", "when": "2026-11-17", "clock": "08:20", "title": "접촉", "quote": "나"}]}
+        analysis_memory.save_draft("C", "timeband", old)
+        analysis_memory.confirm("C", "timeband", "T-1")
+        draft_compare.replace("C", "timeband", new)
+        self.assertEqual(analysis_memory.confirmed_ids("C", "timeband"), set())
+        self.assertEqual(draft_compare.compare_saved("C", "timeband")["text"], "이전 결과와 다릅니다: 새로 생김 1건, 없어짐 1건.")
+
+
+if __name__ == "__main__":
+    unittest.main()

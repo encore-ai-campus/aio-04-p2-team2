@@ -62,7 +62,7 @@ def extract_draft(name: str, content: bytes):
             draft["document_total"] = amount
         elif len(draft["items"]) < 50 and len(label.strip()) <= 100:
             draft["items"].append({"name": label.strip(), "amount": amount})
-    draft["extraction_note"] = f"{source}에서 찾은 초안입니다. 원본과 대조한 뒤 확인 저장해 주세요."
+    draft["extraction_note"] = f"{source}에서 찾은 결과입니다. 원본과 대조한 뒤 확인 저장해 주세요."
     return draft
 
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CompareNote, { AGAIN, NOT_YET } from './CompareNote.jsx'
 
 // [타임밴드] 아래의 "자료에서 찾은 시점" 칸 (분석 담당 파일).
 // AI(키가 없으면 규칙 기반)가 사고 경위와 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾는다.
@@ -29,10 +30,6 @@ export default function TimebandAi({ caseId }) {
   }
   useEffect(() => { call(`/api/cases/${caseId}/analysis`).then(r => setData(r.timeband_ai)).catch(e => setError(e.message)) }, [caseId])
 
-  const draft = async () => {
-    setBusy(true)
-    try { setData(await call(`/api/cases/${caseId}/analysis/timeband/draft`, 'POST')) } catch (e) { setError(e.message) } finally { setBusy(false) }
-  }
   const confirm = async id => {
     setBusy(true)
     try { setData(await call(`/api/cases/${caseId}/analysis/timeband/${id}/confirm`, 'PUT')) } catch (e) { setError(e.message) } finally { setBusy(false) }
@@ -41,14 +38,14 @@ export default function TimebandAi({ caseId }) {
   const written = data ? data.events.filter(row => row.certainty === '적힌 날짜') : []
   const guessed = data ? data.events.filter(row => row.certainty !== '적힌 날짜') : []
   return <section className="card" aria-label="자료에서 찾은 시점">
-    <div className="row"><h2>자료에서 찾은 시점</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 초안' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
-    <p className="sub">사고 경위와 올린 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾습니다. 위 표(사용자 입력)는 바뀌지 않습니다. 사진·스캔본은 읽지 않습니다.</p>
-    <p><button className="pick cmbtn" disabled={busy} onClick={draft}>{busy ? '찾는 중…' : data ? '초안 다시 만들기' : 'AI 초안 만들기'}</button></p>
+    <div className="row"><h2>자료에서 찾은 시점</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
+    <p className="sub">사고 경위와 올린 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾습니다. 위 표(사용자 입력)는 바뀌지 않습니다.</p>
+    {!data && !error && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
     {data && <>
       {data.note && <p className="sub">{data.note}</p>}
-      {data.made_at && <p className="sub" role="status">초안을 만든 시각 {data.made_at}. 자료가 같으면 다시 만들어도 같은 초안이 나옵니다.</p>}
-      {data.stale && <p className="warn" role="status">초안을 만든 뒤 사고 경위나 자료가 바뀌었습니다. [초안 다시 만들기]를 눌러 주세요.</p>}
+      <CompareNote compare={data.compare} />
+      {data.stale && <p className="warn" role="status">{AGAIN}</p>}
       {written.length > 0 && <EventRows rows={written} busy={busy} onConfirm={confirm} />}
       {guessed.length > 0 && <><h3>추정 시점</h3><p className="sub">날짜가 글에 적혀 있지 않아 순서를 확정할 수 없는 항목입니다.</p><EventRows rows={guessed} busy={busy} onConfirm={confirm} /></>}
     </>}
