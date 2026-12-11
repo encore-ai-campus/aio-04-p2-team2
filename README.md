@@ -160,8 +160,33 @@ alter table accident.auth_sessions add column if not exists last_seen_at timesta
 
 직접 켜려면 루트에서 `uv venv --python 3.12 .venv`, `uv pip install --python .venv/Scripts/python.exe -r backend/requirements.txt`를 실행합니다. `frontend` 폴더에서 `npm ci`, `npm run build`를 실행한 뒤, `backend` 폴더에서 `../.venv/Scripts/python.exe -m uvicorn app.main:app --port 8000 --env-file ../.env`로 서버를 켭니다.
 
+## Render 배포와 CI/CD
+
+`main` 브랜치를 Render 웹 서비스 하나로 배포합니다. 설정은 루트 `render.yaml`(Blueprint)에 있습니다. 한 서비스가 프론트엔드를 빌드해 FastAPI와 함께 실행하고, 데이터는 Supabase(PostgreSQL·Auth)에만 저장합니다. Render 서버의 디스크는 재배포 때마다 지워집니다.
+
+1. PR을 올리거나 `main`에 push하면 GitHub Actions(`.github/workflows/ci.yml`)가 백엔드 테스트와 프론트엔드 빌드를 실행합니다. 비밀값 없이 임시 SQLite로 실행됩니다.
+2. `main` 커밋의 검사가 모두 통과하면 Render가 그 커밋을 배포합니다(`autoDeployTrigger: checksPass`). 하나라도 실패하면 배포하지 않고 기존 버전이 계속 실행됩니다.
+3. `README.md`, `docs/`, `samples/`, `backend/tests/`, `.github/`, Windows 실행 스크립트만 바뀐 커밋은 배포하지 않습니다(`buildFilter`). 커밋 메시지에 `[skip render]`를 넣어도 배포를 건너뜁니다.
+4. 배포 후 문제가 생기면 Render 대시보드에서 이전 배포로 되돌립니다. 특정 커밋을 골라 배포하면 자동 배포가 꺼지므로 다시 켭니다.
+
+처음 만들 때는 Render 대시보드 **New → Blueprint**에서 이 저장소를 고릅니다. 서비스 이름, 지역(Frankfurt, 만든 뒤 변경 불가), 플랜(free)은 `render.yaml`에 있습니다. Render가 묻는 값은 아래와 같습니다.
+
+| 변수 | 값 |
+|---|---|
+| `SUPABASE_URL` | 로컬 `.env`와 같은 Session pooler `postgresql://` 주소. 비우면 SQLite로 실행되어 재배포 때 데이터가 사라집니다 |
+| `SUPABASE_AUTH_URL`, `SUPABASE_ANON_KEY` | 로컬 `.env`와 같은 값 |
+| `AUTH_EMAIL_KEY` | **로컬 `.env`와 같은 값**. DB에 저장된 이메일이 이 키로 암호화되어 있습니다 |
+| `AUTH_BASE_URL` | 배포 주소 `https://<서비스 이름>.onrender.com` (끝의 `/` 없음) |
+| `LLM_API_KEY` | AI 기능에 쓰는 OpenAI 키 |
+
+배포 주소가 정해지면 Supabase **Authentication → URL Configuration**의 Redirect URLs에 `https://<서비스 이름>.onrender.com/**`를 추가합니다([3. 앱 주소와 리다이렉트](#3-앱-주소와-리다이렉트)). 메일 확인 링크는 Site URL을 쓰므로 배포 사이트에서 메일 로그인을 하려면 Site URL도 배포 주소로 바꿉니다. 그동안은 로컬에서 요청한 메일 링크도 배포 주소로 열립니다.
+
+Free 플랜은 15분 동안 요청이 없으면 잠들고, 깨는 데 약 1분 걸립니다. 발표처럼 항상 켜져 있어야 하면 `render.yaml`의 `plan`을 `0.5c-512mb`(Starter)로 바꿉니다. Render 서버의 기본 시간대는 UTC라서 `TZ=KST-9`로 한국 시간에 맞춥니다. 사고 날짜 검사와 마방 글 작성 시각이 이 시간을 씁니다.
+
 ## 폴더
 
+- `render.yaml`: Render 배포 설정(Blueprint)
+- `.github/workflows/ci.yml`: PR과 `main` push 검사(백엔드 테스트, 프론트엔드 빌드)
 - `backend/app/main.py`: FastAPI 진입점
 - `backend/app/api/routes/`: 이메일 로그인·세션, 사건, 분석, 자료, 공유, 마방 API
 - `backend/app/services/`: 사건 화면 구성, 사고유형·근인맵·견적 분석, 계산, LLM
