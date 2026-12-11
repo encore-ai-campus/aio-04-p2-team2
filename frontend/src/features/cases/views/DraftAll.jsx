@@ -16,6 +16,7 @@ export default function DraftAll({ caseId, onDone }) {
       .then(r => {
         setMade(!!(r.timeband_ai || r.causemap_ai || r.scene?.draft || r.ratio?.ai_draft))
         setHasPrev(!!(r.timeband_ai?.compare || r.causemap_ai?.compare || r.scene?.draft?.compare || r.ratio?.ai_draft?.compare))
+        if (r.last_run) setSteps(r.last_run)  // 탭을 옮겼다 돌아와도 마지막 진행 보고를 보여 준다
       }).catch(() => {})
   }, [caseId])
 

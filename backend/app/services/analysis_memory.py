@@ -12,6 +12,7 @@ _confirmed = {}  # (case_id, 종류) -> 확인한 항목 id 집합
 _previous = {}   # (case_id, 종류) -> 바로 앞 초안 1회분 (다시 만들기 비교용, draft_compare.py)
 _rejected = {}   # (case_id, 종류) -> [사건 자료와 다름]을 누른 항목 id 집합
 _changed = {}    # (case_id, 종류) -> {항목 id: {"before": 이전 글, "was": 이전 상태}} 확인했던 줄의 글이 바뀐 것
+_last_run = {}   # case_id -> 마지막 [AI 결과 만들기]·[다시 만들기]·[이전으로]의 진행 보고 (탭을 옮겨도 남게)
 
 
 def save_draft(case_id, kind, draft):
@@ -22,6 +23,16 @@ def save_draft(case_id, kind, draft):
 def get_draft(case_id, kind):
     with _lock:
         return _drafts.get((case_id, kind))
+
+
+def save_last_run(case_id, steps):
+    with _lock:
+        _last_run[case_id] = steps
+
+
+def get_last_run(case_id):
+    with _lock:
+        return _last_run.get(case_id)
 
 
 def save_previous(case_id, kind, draft):
@@ -97,3 +108,4 @@ def clear():
         _previous.clear()
         _rejected.clear()
         _changed.clear()
+        _last_run.clear()
