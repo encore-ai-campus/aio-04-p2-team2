@@ -119,9 +119,10 @@ def _ensure_community_schema():
         if _community_schema_ready:
             return
         with _conn() as connection:
-            row = connection.execute("""select to_regclass('accident.bang_comments') is not null
-                and exists(select 1 from information_schema.columns
-                    where table_schema = 'accident' and table_name = 'bang_posts' and column_name = 'title') as ready""").fetchone()
+            row = connection.execute("""select count(*) = 6 as ready from information_schema.columns
+                where table_schema = 'accident' and (table_name, column_name) in
+                    (('bang_posts', 'title'), ('bang_posts', 'author_id'), ('bang_posts', 'edited_at'),
+                     ('bang_comments', 'author_id'), ('bang_comments', 'parent_id'), ('bang_comments', 'edited_at'))""").fetchone()
             if not row["ready"]:
                 with connection.transaction():
                     connection.execute("select pg_advisory_xact_lock(604620202)")
@@ -129,39 +130,78 @@ def _ensure_community_schema():
         _community_schema_ready = True
 
 
-def list_bang_posts(case_id, section):
+def list_bang_posts(case_id, section, *, include_section=None):
     _ensure_community_schema()
-    return _all("""select p.id, p.title, p.text, p.created_at as at,
+    return _all("""select p.id, p.title, p.text, p.author_id, u.nickname as author_name, p.created_at as at, p.edited_at,
         (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
-        from accident.bang_posts p where p.case_id = %s and p.section = %s order by p.id desc""",
-        (case_id, section))
+        from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
+        where p.case_id = %s and p.section in (%s, %s) order by p.id desc""",
+        (case_id, section, include_section or section))
 
 
-def add_bang_post(case_id, section, title, text, limit):
+def add_bang_post(case_id, section, title, text, author_id, limit):
     _ensure_community_schema()
     with _conn() as connection, connection.transaction():
         case = connection.execute("select id from accident.created_cases where id = %s for update", (case_id,)).fetchone()
         if not case:
             raise ValueError("사건이 없습니다")
-        cursor = connection.execute("""insert into accident.bang_posts(case_id, section, title, text)
-            select %s, %s, %s, %s where (select count(*) from accident.bang_posts where case_id = %s and section = %s) < %s""",
-            (case_id, section, title, text, case_id, section, limit))
+        cursor = connection.execute("""insert into accident.bang_posts(case_id, section, title, text, author_id)
+            select %s, %s, %s, %s, %s
+            where (select count(*) from accident.bang_posts where case_id = %s and section = %s) < %s""",
+            (case_id, section, title, text, author_id, case_id, section, limit))
         return cursor.rowcount == 1
+
+
+def update_bang_post(case_id, post_id, author_id, title, text):
+    _ensure_community_schema()
+    row = _write("""update accident.bang_posts set title = %s, text = %s, edited_at = statement_timestamp()
+        where case_id = %s and id = %s and author_id = %s returning edited_at""",
+        (title, text, case_id, post_id, author_id))
+    return _text(row["edited_at"]) if row else None
+
+
+def delete_bang_post(case_id, post_id, author_id):
+    _ensure_community_schema()
+    return _write("delete from accident.bang_posts where case_id = %s and id = %s and author_id = %s",
+                  (case_id, post_id, author_id)) == 1
 
 
 def list_bang_comments(case_id, post_id):
     _ensure_community_schema()
-    rows = _all("""select c.id, c.text, c.created_at as at
+    rows = _all("""select c.id, c.text, c.author_id, c.parent_id, u.nickname as author_name, c.created_at as at, c.edited_at
         from accident.bang_posts p left join accident.bang_comments c on c.post_id = p.id
+        left join accident.auth_users u on u.id = c.author_id
         where p.case_id = %s and p.id = %s order by c.id""", (case_id, post_id))
     return [row for row in rows if row["id"] is not None] if rows else None
 
 
-def add_bang_comment(case_id, post_id, text):
+def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None):
     _ensure_community_schema()
-    return _row(_write("""insert into accident.bang_comments(post_id, text)
-        select id, %s from accident.bang_posts where case_id = %s and id = %s
-        returning id, text, created_at as at""", (text, case_id, post_id)))
+    return _row(_write("""insert into accident.bang_comments(post_id, text, author_id, parent_id)
+        select p.id, %s, %s, %s from accident.bang_posts p where p.case_id = %s and p.id = %s
+        and (%s::bigint is null or exists(select 1 from accident.bang_comments parent
+            where parent.id = %s and parent.post_id = p.id and parent.parent_id is null for key share))
+        for key share
+        returning id, text, author_id, parent_id, created_at as at, edited_at,
+            (select nickname from accident.auth_users where id = bang_comments.author_id) as author_name""",
+        (text, author_id, parent_id, case_id, post_id, parent_id, parent_id)))
+
+
+def update_bang_comment(case_id, post_id, comment_id, author_id, text):
+    _ensure_community_schema()
+    row = _write("""update accident.bang_comments c set text = %s, edited_at = statement_timestamp()
+        from accident.bang_posts p where p.id = c.post_id and p.case_id = %s
+        and c.post_id = %s and c.id = %s and c.author_id = %s returning c.edited_at""",
+        (text, case_id, post_id, comment_id, author_id))
+    return _text(row["edited_at"]) if row else None
+
+
+def delete_bang_comment(case_id, post_id, comment_id, author_id):
+    _ensure_community_schema()
+    return _write("""delete from accident.bang_comments c using accident.bang_posts p
+        where p.id = c.post_id and p.case_id = %s
+        and c.post_id = %s and c.id = %s and c.author_id = %s""",
+        (case_id, post_id, comment_id, author_id)) == 1
 
 
 def list_created_cases(owner_id):

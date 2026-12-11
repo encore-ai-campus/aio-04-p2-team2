@@ -42,8 +42,16 @@ button.cmnode.sel{outline:3px solid var(--navy);outline-offset:2px}
 .bangbox{display:block;width:100%;padding:8px 10px;border:1.5px solid var(--navy);border-radius:10px;font:inherit;resize:vertical}
 .community-board{padding:clamp(14px,3vw,28px)}
 .community-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.community-heading h2{font-size:24px;margin:0}
+.community-heading h2,.community-screen-heading h2{font-size:24px;margin:0;overflow-wrap:anywhere}
 .community-heading p{margin:4px 0 0}
+.community-screen-heading{display:flex;align-items:center;gap:12px;margin-bottom:16px}
+.community-screen-heading h2{min-width:0}
+.community-back{display:grid;flex:0 0 44px;width:44px;height:44px;place-items:center;padding:0;border:0;background:transparent;color:var(--navy);font:inherit;line-height:1;cursor:pointer}
+.community-back span{font-size:18px;font-weight:700}
+.community-back:hover:not(:disabled){color:var(--ink)}
+.community-back:disabled{opacity:.55;cursor:wait}
+.community-back:focus-visible,.community-post-title:focus-visible{outline:3px solid #d38a2c;outline-offset:2px}
+.community-screen-heading .community-action-menu{margin-left:auto}
 .community-notice{margin:14px 0;background:#fff9f0;border:1px solid #eeddbf;border-radius:8px}
 .community-notice summary{padding:10px 12px;color:var(--amber);font-size:14px;font-weight:700;cursor:pointer}
 .community-notice ul{margin:0;padding:0 14px 10px 30px;font-size:14px}
@@ -58,23 +66,48 @@ button.cmnode.sel{outline:3px solid var(--navy);outline-offset:2px}
 .community-compose label{display:grid;gap:5px;font-weight:700}
 .community-compose p{margin:0}
 .community-posts{list-style:none;padding:0;margin:0}
-.community-posts>li{border-bottom:1px solid var(--line)}
-.community-post>summary{padding:12px 4px;color:var(--ink);font-weight:700;overflow-wrap:anywhere;cursor:pointer}
-.community-post>summary:hover,.community-post[open]>summary{color:var(--navy)}
-.community-post-detail{padding:4px 14px 14px}
+.community-posts>li{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;border-bottom:1px solid var(--line)}
+.community-post-title{display:block;min-width:0;min-height:44px;padding:12px 4px;border:0;background:transparent;color:var(--ink);font:inherit;font-weight:700;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.community-post-title:hover{color:var(--navy)}
+.community-list-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0;max-width:100%;padding:0 4px 6px;overflow-wrap:anywhere}
+.community-list-meta time,.community-list-meta>span:last-child{white-space:nowrap}
+.community-activity-time{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.community-edited{color:var(--sub);font-size:.9em;white-space:nowrap}
 .community-post-meta{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px;font-variant-numeric:tabular-nums}
+.community-author{color:var(--ink);font-weight:700}
 .community-category{color:var(--navy);font-size:13px;font-weight:700}
-.community-posts p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+.community-post-detail p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .community-comments{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
 .community-comments h3{margin:0 0 6px;color:var(--navy);font-size:13px}
-.community-comment-list{list-style:none;margin:4px 0 10px;padding:0 0 0 12px;border-left:2px solid var(--line)}
-.community-comment-list li{padding:4px 0}
+.community-comment-list,.community-replies{list-style:none;margin:0;padding:0}
+.community-comment-list>li{padding:14px 0;border-bottom:1px solid #e8edf2}
+.community-comment{display:flex;align-items:flex-start;gap:12px}
+.community-comment-avatar{display:grid;flex:0 0 42px;width:42px;height:42px;place-items:center;border-radius:50%;background:#e8f0f8;color:var(--navy);font-weight:700}
+.community-comment-content{flex:1;min-width:0;overflow-wrap:anywhere}
+.community-comment-content>p{margin:3px 0 6px}
+.community-comment-meta,.community-comment-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.community-reply-button,.community-action-menu summary{border:0;background:transparent;color:var(--sub);font:inherit;cursor:pointer}
+.community-reply-button{min-height:32px;padding:3px 4px;color:var(--navy);font-weight:700}
+.community-replies,.community-reply-form{margin:8px 0 0 54px;padding-left:12px;border-left:2px solid #e1eaf4}
+.community-replies>li{padding:8px 0}
+.community-replies .community-comment-avatar{flex-basis:34px;width:34px;height:34px;font-size:13px}
+.community-action-menu{position:relative;flex:none}
+.community-action-menu summary{display:grid;width:32px;height:36px;place-items:center;border-radius:6px;font-size:20px;line-height:1;list-style:none}
+.community-action-menu summary::-webkit-details-marker{display:none}
+.community-action-menu summary:hover,.community-action-options button:hover:not(:disabled){background:var(--bg)}
+.community-action-options{position:absolute;z-index:2;top:100%;right:0;display:grid;min-width:80px;padding:4px;border:1px solid var(--line);border-radius:8px;background:#fff;box-shadow:0 4px 12px #14253618}
+.community-action-options button{min-height:36px;padding:4px 8px;border:0;border-radius:4px;background:transparent;color:var(--navy);font:inherit;text-align:left;cursor:pointer}
+.community-action-options .community-action-delete{color:#9e2433}
+.community-action-options button:disabled,.community-reply-button:disabled{opacity:.55;cursor:wait}
+.community-action-menu summary:focus-visible,.community-action-options button:focus-visible,.community-reply-button:focus-visible{outline:3px solid #d38a2c;outline-offset:2px}
+.community-comment-actions button{margin:0}
 .community-comment-form{display:grid;gap:8px;margin:10px 0 2px}
 .community-comment-form label{display:grid;gap:4px}
 .community-comment-form button{justify-self:start}
 .community-empty{margin:0;padding:12px 4px}
 @media(max-width:640px){
   .community-filters button{padding-inline:9px}
+  .community-replies,.community-reply-form{margin-left:22px}
 }
 
 .landing-shell{min-height:calc(100vh - 57px);background:linear-gradient(145deg,#e8f0f7 0%,#f5f6f8 52%,#fff5e7 100%)}

@@ -81,6 +81,48 @@ class LoginRequiredTest(unittest.TestCase):
 
 
 class CreatedCaseTest(unittest.TestCase):
+    def test_community_replies_belong_to_a_top_level_comment_on_the_same_post(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "답글 확인", "accident_date": "2026-11-17"}).json()
+        case_url = f"/api/cases/{case['id']}"
+        posts_url = f"{case_url}/bang/Q%26A"
+        post_id = client.post(posts_url, json={"text": "첫 글"}).json()["posts"][0]["id"]
+        other_post_id = client.post(posts_url, json={"text": "다른 글"}).json()["posts"][0]["id"]
+        comments_url = f"{case_url}/bang/{post_id}/comments"
+        parent = client.post(comments_url, json={"text": "원댓글"}).json()
+        self.assertIsNone(parent["parent_id"])
+        response = client.post(comments_url, json={"text": "답글", "parent_id": parent["id"]})
+        self.assertEqual(response.status_code, 201, response.text)
+        reply = response.json()
+        self.assertEqual(reply["parent_id"], parent["id"])
+        self.assertTrue(reply["can_edit"])
+        self.assertEqual(client.post(comments_url, json={"text": "두 번째 단계", "parent_id": reply["id"]}).status_code, 404)
+        self.assertEqual(client.post(f"{case_url}/bang/{other_post_id}/comments",
+                                     json={"text": "다른 글 답글", "parent_id": parent["id"]}).status_code, 404)
+        token = client.post(f"{case_url}/share-links").json()["token"]
+        shared = TestClient(app).get(f"/api/shared/{token}/bang/{post_id}/comments").json()["comments"]
+        self.assertEqual([(item["id"], item["parent_id"]) for item in shared],
+                         [(parent["id"], None), (reply["id"], parent["id"])])
+        self.assertFalse(shared[1]["can_edit"])
+        self.assertEqual(client.delete(f"{comments_url}/{parent['id']}").status_code, 204)
+        self.assertEqual(client.get(comments_url).json()["comments"], [{**reply, "parent_id": None}])
+
+    def test_community_retired_category_is_visible_in_free_board(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "게시판 분류 확인", "accident_date": "2026-11-17"}).json()
+        case_url = f"/api/cases/{case['id']}"
+        board_url = f"{case_url}/bang"
+        self.assertEqual(client.get(board_url).json()["sections"], ["와글와글", "자료공유", "Q&A"])
+        self.assertTrue(store.add_bang_post(case["id"], "기타", "이전 글", "기존 본문", case["owner_id"], 200))
+        legacy = store.list_bang_posts(case["id"], "기타")[0]
+        self.assertEqual(client.post(f"{board_url}/{quote('기타')}", json={"title": "제목", "text": "본문"}).status_code, 404)
+        free = client.get(f"{board_url}/{quote('와글와글')}").json()["posts"]
+        self.assertEqual([post["id"] for post in free], [legacy["id"]])
+        self.assertTrue(free[0]["can_edit"])
+        token = client.post(f"{case_url}/share-links").json()["token"]
+        shared = TestClient(app).get(f"/api/shared/{token}/bang/{quote('와글와글')}").json()["posts"]
+        self.assertEqual([post["id"] for post in shared], [legacy["id"]])
+
     def test_community_migration_keeps_legacy_post_and_comments(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "legacy.sqlite3"
@@ -98,7 +140,12 @@ class CreatedCaseTest(unittest.TestCase):
                                      ("기존 댓글", "2026-11-17T00:00:00+00:00"))
                 post = sqlite_store.list_bang_posts("legacy", "Q&A")[0]
                 self.assertEqual((post["title"], post["text"], post["comment_count"]), ("", "첫 줄\n본문", 1))
-                self.assertEqual(sqlite_store.list_bang_comments("legacy", 1)[0]["text"], "기존 댓글")
+                self.assertIsNone(post["author_id"])
+                self.assertFalse(sqlite_store.delete_bang_post("legacy", 1, "user1"))
+                comment = sqlite_store.list_bang_comments("legacy", 1)[0]
+                self.assertEqual((comment["text"], comment["author_id"]), ("기존 댓글", None))
+                self.assertFalse(sqlite_store.update_bang_comment("legacy", 1, 1, "user1", "변경"))
+                self.assertFalse(sqlite_store.delete_bang_comment("legacy", 1, 1, "user1"))
 
     def test_community_posts_and_comments_survive_a_new_process(self):
         client = _client()
@@ -122,9 +169,9 @@ class CreatedCaseTest(unittest.TestCase):
 
         restarted = subprocess.check_output([
             sys.executable, "-c",
-            "import json, sys; from app.api.routes.bang import case_bang_list, case_bang_comments; "
-            "print(json.dumps([case_bang_list(sys.argv[1], 'Q&A'), case_bang_comments(sys.argv[1], int(sys.argv[2]))]))",
-            case["id"], str(post["id"]),
+            "import json, sys; from app.api.routes.bang import _posts, _comments; "
+            "print(json.dumps([_posts(sys.argv[1], 'Q&A'), _comments(sys.argv[1], int(sys.argv[2]), sys.argv[3])]))",
+            case["id"], str(post["id"]), case["owner_id"],
         ], cwd=Path(__file__).resolve().parents[1],
             env={**os.environ, "DEMO_DB_PATH": str(sqlite_store.DB_PATH)}, timeout=15)
         posts_after_restart, comments_after_restart = loads(restarted)
@@ -141,8 +188,138 @@ class CreatedCaseTest(unittest.TestCase):
         token = client.post(f"{case_url}/share-links").json()["token"]
         shared_url = f"/api/shared/{token}/bang/{post['id']}/comments"
         visitor = TestClient(app)
-        self.assertEqual(visitor.get(shared_url).json(), comments_after_restart)
+        self.assertEqual(visitor.get(shared_url).json(),
+                         {"comments": [{**saved.json(), "can_edit": False, "can_delete": False}]})
         self.assertEqual(visitor.post(shared_url, json={"text": "공유 링크에서 작성"}).status_code, 405)
+
+    def test_community_delete_requires_the_author_and_removes_comments(self):
+        owner, other = _client(), _client("user2")
+        case = owner.post("/api/cases", json={"title": "글 삭제 확인", "accident_date": "2026-11-17"}).json()
+        case_url = f"/api/cases/{case['id']}"
+        posts_url = f"{case_url}/bang/Q%26A"
+        created = owner.post(posts_url, json={"title": "내 글", "text": "내용"})
+        self.assertEqual(created.status_code, 200, created.text)
+        post = created.json()["posts"][0]
+        self.assertTrue(post["can_delete"])
+        self.assertNotIn("author_id", post)
+        post_url = f"{case_url}/bang/{post['id']}"
+        self.assertEqual(owner.post(f"{post_url}/comments", json={"text": "댓글"}).status_code, 201)
+
+        other_id = other.get("/api/session").json()["user"]["id"]
+        self.assertTrue(store.add_bang_post(case["id"], "Q&A", "다른 작성자 글", "내용", other_id, 200))
+        other_post = owner.get(posts_url).json()["posts"][0]
+        self.assertFalse(other_post["can_delete"])
+        self.assertEqual(owner.delete(f"{case_url}/bang/{other_post['id']}").status_code, 404)
+        self.assertEqual(other.delete(post_url).status_code, 403)
+        visitor = TestClient(app)
+        self.assertEqual(visitor.delete(post_url).status_code, 401)
+        token = owner.post(f"{case_url}/share-links").json()["token"]
+        shared = visitor.get(f"/api/shared/{token}/bang/Q%26A").json()["posts"]
+        self.assertTrue(all(not item["can_delete"] and "author_id" not in item for item in shared))
+        self.assertEqual(visitor.delete(f"/api/shared/{token}/bang/{post['id']}").status_code, 405)
+
+        self.assertEqual(owner.delete(post_url).status_code, 204)
+        self.assertEqual(owner.delete(post_url).status_code, 404)
+        self.assertEqual(owner.get(f"{post_url}/comments").status_code, 404)
+        self.assertEqual([item["id"] for item in owner.get(posts_url).json()["posts"]], [other_post["id"]])
+        with closing(sqlite3.connect(sqlite_store.DB_PATH)) as database:
+            count = database.execute("select count(*) from bang_comments where post_id = ?", (post["id"],)).fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_community_edit_requires_the_author_and_preserves_comments(self):
+        owner, other = _client(), _client("user2")
+        case = owner.post("/api/cases", json={"title": "글 수정 확인", "accident_date": "2026-11-17"}).json()
+        case_url = f"/api/cases/{case['id']}"
+        posts_url = f"{case_url}/bang/Q%26A"
+        original = owner.post(posts_url, json={"title": "원래 제목", "text": "원래 본문"}).json()["posts"][0]
+        self.assertTrue(original["can_edit"])
+        post_url = f"{case_url}/bang/{original['id']}"
+        comments_url = f"{post_url}/comments"
+        comment = owner.post(comments_url, json={"text": "기존 댓글"}).json()
+        changes = {"title": "새 제목", "text": "새 본문"}
+
+        self.assertEqual(other.patch(post_url, json=changes).status_code, 403)
+        self.assertEqual(owner.patch(post_url, json={**changes, "title": " "}).status_code, 400)
+        other_id = other.get("/api/session").json()["user"]["id"]
+        self.assertTrue(store.add_bang_post(case["id"], "Q&A", "다른 작성자 글", "본문", other_id, 200))
+        other_post = owner.get(posts_url).json()["posts"][0]
+        self.assertFalse(other_post["can_edit"])
+        self.assertEqual(owner.patch(f"{case_url}/bang/{other_post['id']}", json=changes).status_code, 404)
+
+        updated = owner.patch(post_url, json=changes)
+        self.assertEqual(updated.status_code, 200, updated.text)
+        edited_at = updated.json()["edited_at"]
+        self.assertIsNone(original["edited_at"])
+        self.assertGreaterEqual(datetime.fromisoformat(edited_at), datetime.fromisoformat(original["at"]))
+        self.assertEqual(updated.json(), {**changes, "edited_at": edited_at})
+        saved = next(post for post in owner.get(posts_url).json()["posts"] if post["id"] == original["id"])
+        self.assertEqual(saved, {**original, **changes, "comment_count": 1, "edited_at": edited_at})
+        self.assertEqual(owner.get(comments_url).json(), {"comments": [comment]})
+        token = owner.post(f"{case_url}/share-links").json()["token"]
+        shared = TestClient(app)
+        shared_posts = shared.get(f"/api/shared/{token}/bang/Q%26A").json()["posts"]
+        self.assertTrue(all(not post["can_edit"] for post in shared_posts))
+        self.assertEqual(shared.patch(f"/api/shared/{token}/bang/{original['id']}", json=changes).status_code, 405)
+
+    def test_community_comment_edit_and_delete_are_scoped_to_author_and_post(self):
+        owner, other = _client(), _client("user2")
+        nickname = owner.get("/api/session").json()["user"]["nickname"]
+        case = owner.post("/api/cases", json={"title": "댓글 수정 확인", "accident_date": "2026-11-17"}).json()
+        case_url = f"/api/cases/{case['id']}"
+        posts_url = f"{case_url}/bang/Q%26A"
+        post = owner.post(posts_url, json={"title": "제목", "text": "본문"}).json()["posts"][0]
+        self.assertEqual(post["author_name"], nickname)
+        self.assertNotIn("author_id", post)
+        self.assertNotIn("email", post)
+        comments_url = f"{case_url}/bang/{post['id']}/comments"
+        original = owner.post(comments_url, json={"text": "원래 댓글"}).json()
+        self.assertTrue(original["can_edit"])
+        self.assertTrue(original["can_delete"])
+        self.assertEqual(original["author_name"], nickname)
+        self.assertNotIn("author_id", original)
+        self.assertNotIn("email", original)
+        edit_url = f"{comments_url}/{original['id']}"
+        changes = {"text": "수정한 댓글"}
+        self.assertEqual(other.patch(edit_url, json=changes).status_code, 403)
+        self.assertEqual(other.delete(edit_url).status_code, 403)
+        self.assertEqual(TestClient(app).delete(edit_url).status_code, 401)
+        self.assertEqual(owner.patch(edit_url, json={"text": " "}).status_code, 400)
+
+        other_user = other.get("/api/session").json()["user"]
+        other_comment = store.add_bang_comment(case["id"], post["id"], "다른 댓글", other_user["id"])
+        self.assertEqual(owner.get(comments_url).json()["comments"][1]["author_name"], other_user["nickname"])
+        self.assertEqual(owner.patch(f"{comments_url}/{other_comment['id']}", json=changes).status_code, 404)
+        self.assertFalse(owner.get(comments_url).json()["comments"][1]["can_edit"])
+        self.assertFalse(owner.get(comments_url).json()["comments"][1]["can_delete"])
+        self.assertEqual(owner.delete(f"{comments_url}/{other_comment['id']}").status_code, 404)
+        other_post = owner.post(posts_url, json={"title": "다른 글", "text": "본문"}).json()["posts"][0]
+        self.assertEqual(owner.patch(f"{case_url}/bang/{other_post['id']}/comments/{original['id']}",
+                                     json=changes).status_code, 404)
+        self.assertEqual(owner.delete(f"{case_url}/bang/{other_post['id']}/comments/{original['id']}").status_code, 404)
+
+        saved = owner.patch(edit_url, json=changes)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        edited_at = saved.json()["edited_at"]
+        self.assertIsNone(original["edited_at"])
+        self.assertGreaterEqual(datetime.fromisoformat(edited_at), datetime.fromisoformat(original["at"]))
+        saved_comments = owner.get(comments_url).json()["comments"]
+        self.assertEqual(saved_comments[0], {**original, **changes, "edited_at": edited_at})
+        self.assertIsNone(saved_comments[1]["edited_at"])
+        token = owner.post(f"{case_url}/share-links").json()["token"]
+        shared_url = f"/api/shared/{token}/bang/{post['id']}/comments"
+        shared = TestClient(app)
+        shared_posts = shared.get(f"/api/shared/{token}/bang/Q%26A").json()["posts"]
+        self.assertEqual(next(item["author_name"] for item in shared_posts if item["id"] == post["id"]), nickname)
+        self.assertEqual(shared.get(shared_url).json()["comments"][0],
+                         {**original, **changes, "edited_at": edited_at, "can_edit": False, "can_delete": False})
+        self.assertIn(shared.patch(f"{shared_url}/{original['id']}", json=changes).status_code, (404, 405))
+        self.assertIn(shared.delete(f"{shared_url}/{original['id']}").status_code, (404, 405))
+
+        self.assertEqual(owner.delete(edit_url).status_code, 204)
+        self.assertEqual(owner.delete(edit_url).status_code, 404)
+        self.assertEqual([item["id"] for item in owner.get(comments_url).json()["comments"]], [other_comment["id"]])
+        saved_post = next(item for item in owner.get(posts_url).json()["posts"] if item["id"] == post["id"])
+        self.assertEqual(saved_post["comment_count"], 1)
 
     def test_uploaded_documents_use_content_without_filling_receipt_numbers(self):
         client = _client()

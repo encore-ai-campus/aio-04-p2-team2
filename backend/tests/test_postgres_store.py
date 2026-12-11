@@ -40,6 +40,56 @@ class PostgresStoreTest(unittest.TestCase):
         cls.outer.__exit__(None, None, None)
         cls.connection.close()
 
+    def test_community_author_names_are_resolved_from_profiles(self):
+        store = self.store
+        case_id = store.create_case("작성자 이름 확인", "2026-11-17", "user1")["id"]
+        author_id = f"board-test-{case_id}"
+        nickname = f"테스트 {case_id}"
+        self.connection.execute("""insert into accident.auth_users
+            (id, provider, provider_user_id, email_ciphertext, nickname, nickname_key)
+            values (%s, 'email', %s, %s, %s, %s)""", (author_id, author_id, b"test", nickname, nickname.casefold()))
+        self.assertTrue(store.add_bang_post(case_id, "Q&A", "제목", "본문", author_id, 200))
+        post = store.list_bang_posts(case_id, "Q&A")[0]
+        self.assertEqual(post["author_name"], nickname)
+        comment = store.add_bang_comment(case_id, post["id"], "댓글", author_id)
+        self.assertEqual(comment["author_name"], nickname)
+        self.assertEqual(store.list_bang_comments(case_id, post["id"]), [comment])
+        reply = store.add_bang_comment(case_id, post["id"], "답글", author_id, parent_id=comment["id"])
+        self.assertEqual(reply["parent_id"], comment["id"])
+        self.assertIsNone(store.add_bang_comment(case_id, post["id"], "두 번째 단계", author_id, parent_id=reply["id"]))
+        self.assertTrue(store.delete_bang_comment(case_id, post["id"], comment["id"], author_id))
+        self.assertEqual(store.list_bang_comments(case_id, post["id"]), [{**reply, "parent_id": None}])
+        self.assertTrue(store.add_bang_post(case_id, "기타", "이전 글", "본문", author_id, 200))
+        combined = store.list_bang_posts(case_id, "Q&A", include_section="기타")
+        self.assertEqual([row["title"] for row in combined], ["이전 글", "제목"])
+
+    def test_community_post_edit_and_delete_are_author_scoped(self):
+        store = self.store
+        case_id = store.create_case("게시판 삭제 확인", "2026-11-17", "user1")["id"]
+        self.assertTrue(store.add_bang_post(case_id, "Q&A", "삭제할 글", "본문", "user1", 200))
+        post = store.list_bang_posts(case_id, "Q&A")[0]
+        comment = store.add_bang_comment(case_id, post["id"], "댓글", "user1")
+        self.assertFalse(store.update_bang_comment(case_id, post["id"], comment["id"], "user2", "다른 댓글"))
+        comment_edited_at = store.update_bang_comment(case_id, post["id"], comment["id"], "user1", "수정 댓글")
+        self.assertTrue(comment_edited_at)
+        self.assertFalse(store.update_bang_post(case_id, post["id"], "user2", "다른 제목", "다른 본문"))
+        post_edited_at = store.update_bang_post(case_id, post["id"], "user1", "수정 제목", "수정 본문")
+        self.assertTrue(post_edited_at)
+        self.assertEqual(store.list_bang_posts(case_id, "Q&A"),
+                         [{**post, "title": "수정 제목", "text": "수정 본문", "edited_at": post_edited_at,
+                           "comment_count": 1}])
+        self.assertFalse(store.delete_bang_post(case_id, post["id"], "user2"))
+        edited_comment = {**comment, "text": "수정 댓글", "edited_at": comment_edited_at}
+        self.assertEqual(store.list_bang_comments(case_id, post["id"]), [edited_comment])
+        extra = store.add_bang_comment(case_id, post["id"], "삭제할 댓글", "user2")
+        self.assertFalse(store.delete_bang_comment(case_id, post["id"], extra["id"], "user1"))
+        self.assertTrue(store.delete_bang_comment(case_id, post["id"], extra["id"], "user2"))
+        self.assertEqual(store.list_bang_comments(case_id, post["id"]), [edited_comment])
+        self.assertTrue(store.delete_bang_post(case_id, post["id"], "user1"))
+        self.assertEqual(store.list_bang_posts(case_id, "Q&A"), [])
+        self.assertIsNone(self.connection.execute("select id from accident.bang_comments where id = %s",
+                                                  (comment["id"],)).fetchone())
+
     def test_case_flow_round_trip(self):
         store = self.store
         case = store.create_case("PG 저장소 확인", "2026-11-17", "user1")
