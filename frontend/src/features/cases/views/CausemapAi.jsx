@@ -63,12 +63,10 @@ export default function CausemapAi({ caseId, fileBase, original }) {
       <div className="row"><h2>사고 경위 맵 AI 결과</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
       <p className="sub">사고 경위 문장을 사고 전 · 사고 직전 · 충돌 · 사고 후로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
       {!data && !error && <p className="sub">{NOT_YET}</p>}
-      <p>
-        {data && <>
-          <button className="pick cmbtn" aria-pressed={show === '기존'} onClick={() => setShow('기존')}>기존 사고 경위 맵</button>{' '}
-          <button className="pick cmbtn" aria-pressed={show === 'AI'} onClick={() => setShow('AI')}>AI 결과 보기</button>
-        </>}
-      </p>
+      {data && <div className="segmented" role="group" aria-label="사고 경위 맵 보기">
+          <button type="button" aria-pressed={show === '기존'} onClick={() => setShow('기존')}>기존 사고 경위 맵</button>
+          <button type="button" aria-pressed={show === 'AI'} onClick={() => setShow('AI')}>AI 결과</button>
+        </div>}
       {error && <p role="alert" className="warn">{error}</p>}
       {data && <CompareNote compare={data.compare} />}
       {data && data.stale && <p className="warn" role="status">{AGAIN}</p>}

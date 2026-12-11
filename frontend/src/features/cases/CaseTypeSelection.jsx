@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react'
+import { confirmDialog } from '../../components/ui.jsx'
 
 // 유형 저장. 새 추천 목록에서 빠지는 파일이 있으면 알리고, 취소하면 false를 돌려준다. 자료 추천 화면도 같이 쓴다.
 export async function saveSelectedChart(caseId, chartNo) {
@@ -12,7 +13,7 @@ export async function saveSelectedChart(caseId, chartNo) {
   let { response, body } = await request(false)
   if (response.status === 409 && body.detail?.excluded_files) {
     const names = body.detail.excluded_files.map(file => `• ${file.name}`).join('\n')
-    const approved = window.confirm(`유형을 바꾸면 다음 업로드 자료가 새 추천 목록에서 제외됩니다. 파일은 사건 정보에 보존됩니다.\n\n${names}\n\n계속할까요?`)
+    const approved = await confirmDialog({ title: '사고유형을 바꿀까요?', body: `유형을 바꾸면 다음 업로드 자료가 새 추천 목록에서 제외됩니다. 파일은 사건 정보에 보존됩니다.\n\n${names}`, action: '바꾸기' })
     if (!approved) return false
     ;({ response, body } = await request(true))
   }
@@ -66,7 +67,7 @@ export default function CaseTypeSelection({ caseId, analysis, savedInput, draft,
       let { response, body } = await request(false)
       if (response.status === 409 && body.detail?.excluded_files) {
         const names = body.detail.excluded_files.map(file => `• ${file.name}`).join('\n')
-        const approved = window.confirm(`유형을 바꾸면 다음 업로드 자료가 새 추천 목록에서 제외됩니다. 파일은 사건 정보에 보존됩니다.\n\n${names}\n\n계속할까요?`)
+        const approved = await confirmDialog({ title: '사고유형을 바꿀까요?', body: `유형을 바꾸면 다음 업로드 자료가 새 추천 목록에서 제외됩니다. 파일은 사건 정보에 보존됩니다.\n\n${names}`, action: '바꾸기' })
         if (!approved) return
         ;({ response, body } = await request(true))
       }
@@ -117,7 +118,7 @@ export default function CaseTypeSelection({ caseId, analysis, savedInput, draft,
           </select>
         </span>
       </div>
-      <button type="button" className="pick cmbtn" onClick={() => select(choice)} disabled={!choice || actionsDisabled || pendingAnswers}>{busy === 'select' ? '저장 중…' : '유형 선택 후 자료 추천 보기'}</button>
+      <button type="button" className="pick cmbtn" onClick={() => select(choice)} disabled={!choice || actionsDisabled || pendingAnswers}>{busy === 'select' ? '저장 중…' : '이 사고유형으로 정하기'}</button>
     </div>
     {error && <p role="alert" className="warn">{error}</p>}
   </section>

@@ -25,7 +25,7 @@ function SharedCaseError({ invalid, message }) {
           <div className="shared-error-copy">
             <h1>{message}</h1>
             {invalid ? <p>링크를 보내 주신 분께 문의해 주세요.</p>
-              : <button type="button" className="text-button" onClick={() => window.location.reload()}>다시 시도</button>}
+              : <button type="button" className="cmbtn" onClick={() => window.location.reload()}>다시 시도</button>}
           </div>
         </div>
       </main>

@@ -1,7 +1,32 @@
 import { useEffect, useState } from 'react'
 import CarLoader from '../../components/CarLoader.jsx'
+import { FieldError } from '../../components/ui.jsx'
+import { ChevronLeft } from '../../components/ui.jsx'
 
 const PROVIDERS = [['google', 'Google']]
+// 제공자 공식 마크. 간편로그인 버튼에서만 쓴다.
+const GoogleMark = () => <svg viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+  <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z" />
+  <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z" />
+  <path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05z" />
+  <path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z" /></svg>
+const MARKS = { google: GoogleMark }
+const ProviderMark = ({ id }) => { const Mark = MARKS[id]; return <span className="provider-mark" aria-hidden="true">{Mark ? <Mark /> : null}</span> }
+const Arrow = () => <span className="provider-arrow" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4 10h12M11 5l5 5-5 5" /></svg></span>
+
+// 로그인 화면 왼쪽의 예시 사건 파일. 확인한 자료는 네이비 실선 점, 확인이 남은 자료는 앰버 점선 점(앱 전체와 같은 규칙).
+const SAMPLE_FILE = [
+  [true, '사고 내용 기록', '저장됨'],
+  [true, '블랙박스 영상 원본(앞)', '업로드됨'],
+  [false, '견적서', '합계 확인 필요'],
+  [false, '사고유형', '추천에서 선택 전'],
+]
+function CaseFilePreview() {
+  return <figure className="case-file" aria-label="예시 사건 화면">
+    <div className="case-file-head"><strong>교차로 접촉 사고</strong><span>예시 · 사고일 2026.11.28</span></div>
+    <ul>{SAMPLE_FILE.map(([ok, name, state]) => <li key={name}><span className={`pt${ok ? ' ok' : ''}`} aria-hidden="true" /><span>{name}</span><em className={ok ? '' : 'todo'}>{state}</em></li>)}</ul>
+  </figure>
+}
 const providerStatus = reason => reason === 'supabase_disabled' ? 'Supabase에서 활성화 필요'
   : reason === 'status_unavailable' ? '인증 설정 확인 불가' : '준비 중'
 
@@ -35,6 +60,7 @@ export function LoginScreen({ config, initialError = '' }) {
   const [step, setStep] = useState('email')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(initialError)
+  const [emailError, setEmailError] = useState('')
   const [cooldownUntil, setCooldownUntil] = useState(0)
   const [remaining, setRemaining] = useState(0)
   useEffect(() => {
@@ -65,6 +91,9 @@ export function LoginScreen({ config, initialError = '' }) {
   const send = async event => {
     event?.preventDefault()
     if (busy || remaining) return
+    const typed = email.trim()
+    const problem = !typed ? '이메일을 적어 주세요.' : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed) ? '이메일 형식을 확인해 주세요. 예: name@example.com' : ''
+    if (problem) { setEmailError(problem); document.getElementById('login-email')?.focus(); return }
     setBusy(true); setError('')
     try {
       const result = await post('/api/auth/email/start', { email })
@@ -80,26 +109,29 @@ export function LoginScreen({ config, initialError = '' }) {
     } finally { setBusy(false) }
   }
   return <div className="login-shell">
-    <main className="login-main"><div className="login-intro"><span className="landing-kicker">사고 이후, 필요한 정보를 한곳에</span>
-      <h1>사건을 차근차근<br />정리해 보세요.</h1><p>사고 내용을 기록하고, 사고유형에 맞는 자료를 확인하세요.</p></div>
-      <section className="login-card" aria-labelledby="login-title"><span className="landing-kicker">이메일 인증</span>
+    <main className="login-main"><div className="login-intro">
+      <h1>사고 기록과 필요한 자료를<br />사건 하나로 모읍니다</h1><p>사고 내용을 적고 원본 파일을 올리면, 사고유형에 맞춰 확인할 자료를 알려 드립니다.</p>
+      <CaseFilePreview /></div>
+      <section className="login-card" aria-labelledby="login-title">
         <h2 id="login-title">{step === 'email' ? '이메일로 시작하기' : '메일을 확인해 주세요'}</h2>
         <p>{step === 'email' ? '대표 이메일로 가입하거나 로그인합니다. 간편로그인은 가입 후 연결할 수 있습니다.' : `${email}로 보낸 메일에서 [확인하고 로그인] 버튼을 누르면 자동으로 로그인됩니다.`}</p>
         {error && <p className="warn" role="alert">{error}</p>}
-        {step === 'email' ? <form className="signup-form" onSubmit={send}><label htmlFor="login-email">이메일</label>
-          <input id="login-email" type="email" required value={email} onChange={event => setEmail(event.target.value)} autoComplete="email" />
+        {step === 'email' ? <form className="signup-form" onSubmit={send} noValidate><label htmlFor="login-email">이메일</label>
+          <input id="login-email" type="email" required value={email} onChange={event => { setEmail(event.target.value); setEmailError('') }} autoComplete="email"
+            aria-invalid={emailError ? true : undefined} aria-describedby={emailError ? 'login-email-error' : undefined} />
+          <FieldError id="login-email-error">{emailError}</FieldError>
           <button className="solid-button" disabled={busy || remaining > 0 || !config?.email_ready}>{busy ? '보내는 중…' : remaining ? `${remaining}초 후 다시 요청` : '로그인 링크 받기'}</button></form>
-          : <div className="signup-form"><button className="text-button" onClick={() => setStep('email')}>이메일 다시 입력</button>
-            <button className="text-button" onClick={() => send()} disabled={busy || remaining > 0}>{busy ? '보내는 중…' : remaining ? `${remaining}초 후 다시 요청` : '메일 다시 보내기'}</button></div>}
+          : <div className="signup-form"><button className="cmbtn" onClick={() => send()} disabled={busy || remaining > 0}>{busy ? '보내는 중…' : remaining ? `${remaining}초 후 다시 요청` : '메일 다시 보내기'}</button>
+            <button className="btn-quiet" onClick={() => setStep('email')}>이메일 다시 입력</button></div>}
         {config && !config.email_ready && <p className="login-hint">Supabase Auth 설정이 필요합니다.</p>}
         <div className="login-divider"><span>또는 연결한 계정으로 로그인</span></div>
         <div className="login-providers">{PROVIDERS.map(([id, label]) => {
           const enabled = Boolean(config?.providers?.[id])
           return enabled ? <a key={id} className={`login-provider ${id}`}
             href={`/api/auth/social/${id}/start`}>
-            <span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{label}로 로그인</span><span aria-hidden="true">→</span></a>
+            <ProviderMark id={id} /><span>{label}로 로그인</span><Arrow /></a>
             : <div key={id} className={`login-provider ${id} disabled`} aria-label={`${label} ${providerStatus(config?.provider_reasons?.[id])}`}>
-              <span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{label} · {providerStatus(config?.provider_reasons?.[id])}</span></div>
+              <ProviderMark id={id} /><span>{label} · {providerStatus(config?.provider_reasons?.[id])}</span></div>
         })}</div>
         <p className="login-footnote">처음 이용한다면 이메일로 가입한 뒤 [간편인증 관리]에서 간편로그인을 연결해 주세요.</p>
       </section></main></div>
@@ -108,35 +140,46 @@ export function LoginScreen({ config, initialError = '' }) {
 export function NicknameSetup({ user, onDone, onLogout }) {
   const [nickname, setNickname] = useState('')
   const [checked, setChecked] = useState('')
+  const [nickError, setNickError] = useState('')
+  const [consentError, setConsentError] = useState(false)
   const [available, setAvailable] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const check = async () => {
-    setBusy(true); setError(''); setChecked(''); setAvailable(false)
+    if (!nickname.trim()) { setNickError('닉네임을 적어 주세요.'); document.getElementById('nickname')?.focus(); return }
+    setBusy(true); setError(''); setNickError(''); setChecked(''); setAvailable(false)
     try { const response = await fetch(`/api/auth/nickname/check?nickname=${encodeURIComponent(nickname)}`)
       const data = await response.json(); if (!response.ok) throw new Error(data.detail || '중복 확인에 실패했습니다.')
       setChecked(nickname); setAvailable(data.available)
     } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
   const confirm = async event => {
-    event.preventDefault(); if (checked !== nickname || !available || !acknowledged) return
+    event.preventDefault(); if (busy) return
+    if (!nickname.trim()) { setNickError('닉네임을 적어 주세요.'); document.getElementById('nickname')?.focus(); return }
+    if (checked !== nickname) { setNickError('[중복 확인]을 먼저 눌러 주세요.'); return }
+    if (!available) { setNickError('다른 닉네임을 적고 다시 확인해 주세요.'); document.getElementById('nickname')?.focus(); return }
+    if (!acknowledged) { setConsentError(true); return }
     setBusy(true); setError('')
     try { const data = await post('/api/auth/nickname', { nickname }); onDone(data.user) }
     catch (cause) { setChecked(''); setAvailable(false); setError(cause.message) } finally { setBusy(false) }
   }
   return <div className="login-shell">
     <main className="login-main nickname-main"><section className="login-card" aria-labelledby="nickname-title">
-      <span className="landing-kicker">첫 로그인 · 마지막 단계</span><h1 id="nickname-title">닉네임을 정해 주세요</h1>
+      <h1 id="nickname-title">닉네임을 정해 주세요</h1>
       <p>Supabase Auth에서 이메일 인증을 마쳤습니다.</p><div className="nickname-email"><span>이메일</span><strong>{user.email}</strong></div>
-      <form onSubmit={confirm}><label htmlFor="nickname">닉네임</label><div className="nickname-input-row">
-        <input id="nickname" value={nickname} maxLength={20} autoComplete="off" onChange={event => { setNickname(event.target.value); setChecked(''); setAvailable(false) }} placeholder="2~20자 · 글자 사이 공백 가능" required />
-        <button type="button" className="analysis-tab" onClick={check} disabled={busy || !nickname.trim()}>중복 확인</button></div>
-        {checked === nickname && <p className={available ? 'nickname-ok' : 'warn'} role="status">{available ? '사용할 수 있는 닉네임입니다.' : '이미 사용 중인 닉네임입니다.'}</p>}
+      <form onSubmit={confirm} noValidate><label htmlFor="nickname">닉네임</label><div className="nickname-input-row">
+        <input id="nickname" value={nickname} maxLength={20} autoComplete="off" onChange={event => { setNickname(event.target.value); setChecked(''); setAvailable(false); setNickError('') }} placeholder="2~20자 · 글자 사이 공백 가능" required
+          aria-invalid={nickError || (checked === nickname && checked && !available) ? true : undefined} aria-describedby={nickError ? 'nickname-error' : undefined} />
+        <button type="button" className="cmbtn" onClick={check} disabled={busy}>중복 확인</button></div>
+        <FieldError id="nickname-error">{nickError}</FieldError>
+        {checked && checked === nickname && <p className={available ? 'nickname-ok' : 'warn'} role="status">{available ? '사용할 수 있는 닉네임입니다.' : '이미 사용 중인 닉네임입니다.'}</p>}
         {error && <p className="warn" role="alert">{error}</p>}
-        <label className="nickname-consent"><input type="checkbox" checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)} /><span>확정한 닉네임은 나중에 변경할 수 없음을 확인했습니다.</span></label>
-        <button className="solid-button" type="submit" disabled={busy || checked !== nickname || !available || !acknowledged}>{busy ? '저장 중…' : '닉네임 확정하고 시작'}</button>
-      </form><button className="text-button nickname-exit" onClick={onLogout}>다른 계정으로 로그인</button>
+        <label className="nickname-consent"><input type="checkbox" checked={acknowledged} onChange={event => { setAcknowledged(event.target.checked); setConsentError(false) }}
+          aria-invalid={consentError || undefined} aria-describedby={consentError ? 'consent-error' : undefined} /><span>확정한 닉네임은 나중에 변경할 수 없음을 확인했습니다.</span></label>
+        <FieldError id="consent-error">{consentError && '위 내용을 확인했다면 체크해 주세요.'}</FieldError>
+        <button className="solid-button" type="submit" disabled={busy}>{busy ? '저장 중…' : '닉네임 확정하고 시작'}</button>
+      </form><button className="btn-quiet nickname-exit" onClick={onLogout}>다른 계정으로 로그인</button>
     </section></main></div>
 }
 
@@ -196,25 +239,25 @@ export function IdentitySettings({ user, onBack }) {
     catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
   return <div className="login-shell">
-    <main className="login-main account-main"><div className="login-intro"><span className="landing-kicker">간편인증 관리</span>
-      <h1>자주 쓰는 계정으로<br />편하게 로그인하세요.</h1><p>연결할 서비스를 선택하면 해당 서비스의 인증 화면으로 이동합니다.</p>
-      <button className="text-button" onClick={onBack}>← 첫 화면으로</button></div>
-      <section className="login-card" aria-labelledby="account-title"><span className="landing-kicker">연결 상태</span>
+    <main className="login-main account-main"><div className="login-intro">
+      <button type="button" className="btn-quiet btn-sm back-btn" onClick={onBack}><ChevronLeft size={16} />첫 화면</button>
+      <h1 style={{ marginTop: 16 }}>간편인증 관리</h1><p>연결할 서비스를 선택하면 해당 서비스의 인증 화면으로 이동합니다.</p></div>
+      <section className="login-card" aria-labelledby="account-title">
         <h2 id="account-title">계정 연결</h2><p>인증된 기본 이메일</p>
         <div className="nickname-email"><strong>{user.email}</strong></div>
         {authError && <p className="warn" role="alert">{authError}</p>}{error && <p className="warn" role="alert">{error}</p>}{notice && <p className="account-notice" role="status">{notice}</p>}
         <div className="login-providers account-providers">{data ? PROVIDERS.map(([id, label]) => {
           const linked = data.linked.includes(id)
           const enabled = Boolean(data.providers[id])
-          if (!enabled) return <div key={id} className={`login-provider ${id} disabled`}><span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{label} · {providerStatus(data.provider_reasons?.[id])}</span></div>
+          if (!enabled) return <div key={id} className={`login-provider ${id} disabled`}><ProviderMark id={id} /><span>{label} · {providerStatus(data.provider_reasons?.[id])}</span></div>
           return <div className="account-provider" key={id}>
-            {linked ? <div className={`login-provider ${id} connected`}><span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{label} 연결됨</span><span className="account-connected-mark" aria-hidden="true">✓</span></div>
+            {linked ? <div className={`login-provider ${id} connected`}><ProviderMark id={id} /><span>{label} 연결됨</span><span className="account-connected-mark" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 10.5 8 14l7.5-8" /></svg></span></div>
               : <a className={`login-provider ${id}`} href={`/api/auth/link/${id}/start`}
                   onClick={() => { setStarting(id); setError(''); setNotice('') }}>
-                  <span className="provider-mark" aria-hidden="true">{label[0]}</span><span>{starting === id ? `${label} 인증 화면으로 이동 중…` : `${label} 연결하기`}</span><span aria-hidden="true">→</span></a>}
-            {linked && <button className="text-button account-unlink" disabled={busy} onClick={() => startUnlink(id)}>연결 해제</button>}
+                  <ProviderMark id={id} /><span>{starting === id ? `${label} 인증 화면으로 이동 중…` : `${label} 연결하기`}</span><Arrow /></a>}
+            {linked && <button className="btn-danger btn-sm account-unlink" disabled={busy} onClick={() => startUnlink(id)}>연결 해제</button>}
           </div>
-        }) : error ? <button className="text-button" onClick={reload}>연결 정보 다시 불러오기</button> : <CarLoader label="연결 정보를 불러오는 중" />}</div>
+        }) : error ? <button className="cmbtn" onClick={reload}>다시 시도</button> : <CarLoader label="연결 정보를 불러오는 중" />}</div>
         <p className="login-footnote">연결을 해제해도 기본 이메일로 로그인할 수 있습니다.</p>
       </section></main></div>
 }

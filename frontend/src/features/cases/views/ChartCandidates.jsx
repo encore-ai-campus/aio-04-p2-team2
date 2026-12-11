@@ -41,8 +41,8 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
     {!readOnly && !draft && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
     <p className="sub">[자료 추천]에서 고른 도표: {data.selected || '없음'} · 확인한 도표: <span className="fixed">{data.pick || '없음'}</span>
-      {data.pick && !readOnly && <> <button className="pick cmbtn" disabled={busy} onClick={() => send('/pick', 'DELETE')}>확인 취소</button></>}
-      {data.selected && data.pick !== data.selected && !readOnly && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <> <button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>[자료 추천] 도표({data.selected})로 확인</button></>}</p>
+      {data.pick && !readOnly && <> <button className="pick cmbtn" disabled={busy} onClick={() => send('/pick', 'DELETE')}>확인 해제</button></>}
+      {data.selected && data.pick !== data.selected && !readOnly && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <> <button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>자료 추천 도표({data.selected})로 확인</button></>}</p>
     {draft && <>
       <CompareNote compare={draft.compare} />
       {draft.stale && <p className="warn" role="status">{AGAIN}</p>}

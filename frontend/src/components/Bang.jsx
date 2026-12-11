@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import CarLoader from './CarLoader.jsx'
+import { ChevronLeft, FieldError, FileRow, MoreIcon, UploadIcon, confirmDialog } from './ui.jsx'
 
 export const COMMUNITY_TAB = '공유자 소통공간'
 const EXAMPLE_POSTS = [
@@ -92,14 +93,15 @@ function PostAttachments({ path }) {
   return (
     <section className="community-attachments" aria-label="첨부 파일">
       <h3>첨부 파일</h3>
-      <ul>
-        {files.map(file => (
-          <li key={file.id}>
-            {file.mime.startsWith('image/') && <img src={`${path}/${file.id}`} loading="lazy" alt={file.name} />}
-            <a href={`${path}/${file.id}?download=1`} download>{file.name} 다운로드</a>
-          </li>
+      {files.some(file => file.mime.startsWith('image/')) && <ul className="file-thumbs">
+        {files.filter(file => file.mime.startsWith('image/')).map(file => (
+          <li key={file.id}><a href={`${path}/${file.id}`} target="_blank" rel="noreferrer" title={`${file.name} 크게 보기`}>
+            <img src={`${path}/${file.id}`} loading="lazy" alt={file.name} /><span>{file.name}</span></a></li>
         ))}
-      </ul>
+      </ul>}
+      {files.some(file => !file.mime.startsWith('image/')) && <ul className="file-list">
+        {files.filter(file => !file.mime.startsWith('image/')).map(file => <FileRow key={file.id} name={file.name} href={`${path}/${file.id}?download=1`} />)}
+      </ul>}
     </section>
   )
 }
@@ -126,7 +128,7 @@ function ActionsMenu({ label, busy, onEdit, onDelete, onShare, onReport }) {
   }
   return (
     <details className="community-action-menu" name="community-action-menu">
-      <summary aria-label={label}>⋮</summary>
+      <summary aria-label={label}><MoreIcon /></summary>
       <div className="community-action-options">
         {onEdit && <button type="button" disabled={busy} onClick={onEdit}>수정</button>}
         {onDelete && <button type="button" className="community-action-delete" disabled={busy}
@@ -139,16 +141,24 @@ function ActionsMenu({ label, busy, onEdit, onDelete, onShare, onReport }) {
 }
 
 function CommentEditor({ label, text, maxText, busy, error, action, onChange, onSubmit, onCancel }) {
+  const errorId = useId()
+  const [empty, setEmpty] = useState(false)
+  const submit = event => {
+    if (!text.trim()) { event.preventDefault(); setEmpty(true); event.currentTarget.querySelector('textarea')?.focus(); return }
+    onSubmit(event)
+  }
   return (
-    <form className="community-comment-form" onSubmit={onSubmit}>
+    <form className="community-comment-form" onSubmit={submit} noValidate>
       <label>{label}
         <textarea className="bangbox" rows={2} maxLength={maxText} value={text} disabled={busy}
-          onChange={event => onChange(event.target.value)} required />
+          aria-invalid={empty || undefined} aria-describedby={empty ? errorId : undefined}
+          onChange={event => { setEmpty(false); onChange(event.target.value) }} required />
       </label>
+      <FieldError id={errorId}>{empty && '내용을 적어 주세요.'}</FieldError>
       {error && <p className="warn" role="alert">{error}</p>}
-      <div className="community-comment-actions">
-        {onCancel && <button type="button" className="pick cmbtn" disabled={busy} onClick={onCancel}>취소</button>}
-        <button type="submit" className="solid-button" disabled={busy || !text.trim()}>
+      <div className="community-comment-actions form-actions" style={{ marginTop: 0 }}>
+        {onCancel && <button type="button" className="btn-quiet" disabled={busy} onClick={onCancel}>취소</button>}
+        <button type="submit" className="solid-button" disabled={busy}>
           {busy ? '저장 중…' : action}
         </button>
       </div>
@@ -234,7 +244,7 @@ function BangComments({ path, count, maxText, onCountChange, exampleComments, ba
   }
 
   async function deleteComment(commentId) {
-    if (busy || !window.confirm('이 댓글을 삭제할까요? 삭제 후에는 복구할 수 없습니다.')) return
+    if (busy || !await confirmDialog({ title: '이 댓글을 삭제할까요?', body: '삭제 후에는 복구할 수 없습니다.', action: '삭제', danger: true })) return
     setBusy(true)
     setDeleteError(null)
     try {
@@ -337,9 +347,9 @@ function BangComments({ path, count, maxText, onCountChange, exampleComments, ba
 
 function BackButton({ onClick, disabled, label = '목록으로 돌아가기' }) {
   return (
-    <button type="button" className="community-back" aria-label={label}
+    <button type="button" className="btn-quiet btn-sm back-btn" aria-label={label}
       onClick={onClick} disabled={disabled}>
-      <span aria-hidden="true">←</span>
+      <ChevronLeft size={16} />목록
     </button>
   )
 }
@@ -370,6 +380,10 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
   const [actionMessage, setActionMessage] = useState('')
   const [shareLink, setShareLink] = useState('')
   const [reportReason, setReportReason] = useState('')
+  const [reportEmpty, setReportEmpty] = useState(false)
+  const [draftErrors, setDraftErrors] = useState({})
+  useEffect(() => { if (!draft) setDraftErrors({}) }, [!draft])
+  useEffect(() => setReportEmpty(false), [postAction])
   const actionPanel = useRef(null)
   const visibilityHintId = useId()
   const screen = draft ? 'form' : openedPost ? 'post' : 'list'
@@ -445,7 +459,13 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || !draft.title.trim() || !draft.text.trim()) return
+    if (busy) return
+    const missing = { title: !draft.title.trim() && '제목을 적어 주세요.', text: !draft.text.trim() && '본문을 적어 주세요.' }
+    if (missing.title || missing.text) {
+      setDraftErrors(missing)
+      document.getElementById(missing.title ? 'compose-title' : 'compose-text')?.focus()
+      return
+    }
     setBusy(true)
     setWriteError('')
     try {
@@ -505,7 +525,7 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
   }
 
   async function deletePost() {
-    if (busy || !window.confirm('이 게시글을 목록에서 숨길까요? 게시글과 첨부 자료는 보관됩니다.')) return
+    if (busy || !await confirmDialog({ title: '이 게시글을 목록에서 숨길까요?', body: '게시글과 첨부 자료는 보관됩니다.', action: '숨기기', danger: true })) return
     setBusy(true)
     setDeleteError('')
     try {
@@ -586,7 +606,8 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
 
   async function reportPost(event) {
     event.preventDefault()
-    if (busy || !reportReason.trim()) return
+    if (busy) return
+    if (!reportReason.trim()) { setReportEmpty(true); document.getElementById('report-reason')?.focus(); return }
     setBusy(true)
     setActionError('')
     try {
@@ -646,16 +667,18 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
         </div>}
         {postAction === 'share' && <div className="share-link-box" ref={actionPanel}>
           {shareLink && <><label>{actionLabel} 공유 링크<input readOnly value={shareLink} onFocus={event => event.target.select()} /></label>
-            <button type="button" className="pick cmbtn" onClick={() => copyShareLink(shareLink, actionComment)}>복사</button></>}
+            <button type="button" className="cmbtn" onClick={() => copyShareLink(shareLink, actionComment)}>링크 복사</button></>}
           {busy && !shareLink && <p role="status">공유 링크를 만드는 중…</p>}
-          <button type="button" className="pick cmbtn" disabled={busy} onClick={resetPostAction}>닫기</button>
+          <button type="button" className="btn-quiet" disabled={busy} onClick={resetPostAction}>닫기</button>
         </div>}
-        {postAction === 'report' && <form className="community-compose" onSubmit={reportPost} ref={actionPanel}>
-          <label>{actionLabel} 신고 사유<textarea className="bangbox" rows={2} value={reportReason} maxLength={500} required disabled={busy}
-            onChange={event => setReportReason(event.target.value)} /></label>
-          <div className="community-comment-actions">
-            <button type="submit" className="solid-button" disabled={busy || !reportReason.trim()}>{busy ? '접수 중…' : '신고하기'}</button>
-            <button type="button" className="pick cmbtn" disabled={busy} onClick={resetPostAction}>취소</button>
+        {postAction === 'report' && <form className="community-compose" onSubmit={reportPost} ref={actionPanel} noValidate>
+          <label>{actionLabel} 신고 사유<textarea id="report-reason" className="bangbox" rows={2} value={reportReason} maxLength={500} required disabled={busy}
+            aria-invalid={reportEmpty || undefined} aria-describedby={reportEmpty ? 'report-reason-error' : undefined}
+            onChange={event => { setReportEmpty(false); setReportReason(event.target.value) }} /></label>
+          <FieldError id="report-reason-error">{reportEmpty && '신고 사유를 적어 주세요.'}</FieldError>
+          <div className="form-actions" style={{ marginTop: 0 }}>
+            <button type="button" className="btn-quiet" disabled={busy} onClick={resetPostAction}>취소</button>
+            <button type="submit" className="solid-button" disabled={busy}>{busy ? '접수 중…' : '신고하기'}</button>
           </div>
         </form>}
         {actionError && <p className="warn" role="alert">{actionError}</p>}
@@ -687,7 +710,7 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
             label={openedPost ? '글 상세로 돌아가기' : undefined} />
           <h2 id="community-title" ref={heading} tabIndex={-1}>{openedPost ? '글 수정' : '글쓰기'}</h2>
         </div>
-        <form className="community-compose" onSubmit={submit}>
+        <form className="community-compose" onSubmit={submit} noValidate>
           {token && <p className="community-compose-note">작성자 · {meta.share_label || '공유자'}</p>}
           <p className="community-compose-note">글과 첨부파일에 이름, 연락처, 차량번호가 보이지 않도록 확인해 주세요.</p>
           {!openedPost && (
@@ -699,13 +722,17 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
             </label>
           )}
           <label>제목
-            <input className="bangbox" type="text" maxLength={meta.max_title} value={draft.title} disabled={busy}
-              onChange={event => setDraft({ ...draft, title: event.target.value })} required />
+            <input id="compose-title" className="bangbox" type="text" maxLength={meta.max_title} value={draft.title} disabled={busy}
+              aria-invalid={draftErrors.title ? true : undefined} aria-describedby={draftErrors.title ? 'compose-title-error' : undefined}
+              onChange={event => { setDraftErrors(current => ({ ...current, title: '' })); setDraft({ ...draft, title: event.target.value }) }} required />
           </label>
+          <FieldError id="compose-title-error">{draftErrors.title}</FieldError>
           <label>본문
-            <textarea className="bangbox" rows={4} maxLength={meta.max_text} value={draft.text} disabled={busy}
-              onChange={event => setDraft({ ...draft, text: event.target.value })} required />
+            <textarea id="compose-text" className="bangbox" rows={4} maxLength={meta.max_text} value={draft.text} disabled={busy}
+              aria-invalid={draftErrors.text ? true : undefined} aria-describedby={draftErrors.text ? 'compose-text-error' : undefined}
+              onChange={event => { setDraftErrors(current => ({ ...current, text: '' })); setDraft({ ...draft, text: event.target.value }) }} required />
           </label>
+          <FieldError id="compose-text-error">{draftErrors.text}</FieldError>
           {meta.attachments && <div className="community-attachment-picker">
             <strong>사진 및 자료 첨부</strong>
             <div className={`drop-box${dropOver ? ' over' : ''}`}
@@ -713,20 +740,19 @@ export default function Bang({ caseId, token, postToken, commentAnchor, shareRev
               onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropOver(false) }}
               onDrop={event => { event.preventDefault(); setDropOver(false); if (!busy) addAttachments(event.dataTransfer.files) }}>
               <input id="community-files" type="file" multiple accept={meta.attachments.extensions.join(',')} disabled={busy} onChange={selectAttachments} hidden />
-              {draft.existing?.length > 0 && <ol aria-label="기존 첨부 파일">{draft.existing.map(file => <li key={file.id}>
-                <a href={`${base}/${openedPost.id}/attachments/${file.id}?download=1`} download>{file.name}</a>
-                <button type="button" className="remove" disabled={busy} aria-label={`${file.name} 첨부 빼기`}
-                  onClick={() => setDraft(current => ({ ...current, existing: current.existing.filter(item => item.id !== file.id) }))}>×</button>
-              </li>)}</ol>}
-              {draft.files.length > 0 && <ol aria-label="선택한 첨부 파일">{draft.files.map((file, index) => <li key={`${file.name}-${index}`}>{file.name}<button type="button" className="remove" disabled={busy} aria-label={`${file.name} 첨부 빼기`} onClick={() => setDraft(current => ({ ...current, files: current.files.filter((_, position) => position !== index) }))}>×</button></li>)}</ol>}
-              <button type="button" className="drop-hint" disabled={busy} onClick={() => document.getElementById('community-files')?.click()}>파일을 끌어다 놓거나 눌러서 선택</button>
+              {draft.existing?.length > 0 && <ul className="file-list" aria-label="기존 첨부 파일">{draft.existing.map(file =>
+                <FileRow key={file.id} name={file.name} href={`${base}/${openedPost.id}/attachments/${file.id}?download=1`} busy={busy} removeLabel={`${file.name} 첨부 빼기`}
+                  onDismiss={() => setDraft(current => ({ ...current, existing: current.existing.filter(item => item.id !== file.id) }))} />)}</ul>}
+              {draft.files.length > 0 && <ul className="file-list" aria-label="선택한 첨부 파일">{draft.files.map((file, index) => <FileRow key={`${file.name}-${index}`} name={file.name}
+                meta="아직 등록 전 · 글을 저장하면 올라갑니다" busy={busy} removeLabel={`${file.name} 첨부 빼기`} onDismiss={() => setDraft(current => ({ ...current, files: current.files.filter((_, position) => position !== index) }))} />)}</ul>}
+              <button type="button" className="drop-hint" disabled={busy} onClick={() => document.getElementById('community-files')?.click()}><UploadIcon size={16} />파일을 끌어다 놓거나 <b>파일 선택</b></button>
             </div>
             <p className="sub">JPG, PNG, WEBP, PDF, TXT · 최대 5개 · 개당 10MB, 합계 20MB</p>
           </div>}
           {writeError && <p className="warn" role="alert">{writeError}</p>}
           <div className="community-heading">
             <span className="sub">{draft.text.length} / {meta.max_text}자</span>
-            <button type="submit" className="solid-button" disabled={busy || !draft.title.trim() || !draft.text.trim()}>
+            <button type="submit" className="solid-button" disabled={busy}>
               {openedPost ? (busy ? '저장 중…' : '저장') : (busy ? '등록 중…' : '등록')}
             </button>
           </div>

@@ -9,7 +9,7 @@ export default function CaseInfoTab({ item, view, onEdit, onBack, editor, typeSe
           <h2>사건 정보</h2>
           {!readOnly && <p className="sub">문서를 넣고 AI 자동입력을 누르면 빈 항목을 채웁니다</p>}
         </div>
-        {!readOnly && <button type="button" className="pick cmbtn" onClick={editor ? onBack : onEdit}>{editor ? '이전 화면으로' : '수정'}</button>}
+        {!readOnly && <button type="button" className={editor ? 'btn-quiet' : 'cmbtn'} onClick={editor ? onBack : onEdit}>{editor ? '취소' : '수정'}</button>}
       </div>
       <div className="case-info-content">{editor || <CaseInfoFields item={item} view={view} />}</div>
     </section>

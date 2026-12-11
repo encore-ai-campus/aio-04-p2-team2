@@ -26,6 +26,9 @@ backend/.uploads/
 
 # Local Claude Code settings
 .claude/
+skills-lock.json
+Claude outputs/
+.vscode/
 
 # OS files
 .DS_Store

@@ -1,3 +1,4 @@
+import { FoldIcon, MinusIcon, PlusIcon, ResetIcon } from './ui.jsx'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import SceneDisc from './SceneDisc.jsx'
 
@@ -127,13 +128,16 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
       <div className="row"><h2>사고 경위 맵</h2><span><St t="미확정" /></span></div>
       <p className="fixed" role="note">{cm.notice}</p>
       <p className="sub">{cm.note} 가지의 위치·크기·색은 중요도나 비중을 뜻하지 않습니다.</p>
-      <p>
-        <button className="pick cmbtn" aria-pressed={view === 'map'} onClick={() => setView('map')}>그림으로 보기</button>{' '}
-        <button className="pick cmbtn" aria-pressed={view === 'list'} onClick={() => setView('list')}>목록으로 보기</button>
-        {view === 'map' && <>{' '}<button className="pick cmbtn" onClick={() => zoomBtn(1.25)}>확대 +</button>{' '}
-          <button className="pick cmbtn" onClick={() => zoomBtn(1 / 1.25)}>축소 −</button>{' '}
-          <button className="pick cmbtn" onClick={reset}>처음</button></>}
-      </p>
+      <div className="segmented-row">
+        <div className="segmented" role="group" aria-label="사고 경위 맵 보기">
+          <button type="button" aria-pressed={view === 'map'} onClick={() => setView('map')}>그림</button>
+          <button type="button" aria-pressed={view === 'list'} onClick={() => setView('list')}>목록</button>
+        </div>
+        {view === 'map' && <span className="card-actions" style={{ marginLeft: 'auto' }}>
+          <button type="button" className="icon-btn" aria-label="확대" title="확대" onClick={() => zoomBtn(1.25)}><PlusIcon /></button>
+          <button type="button" className="icon-btn" aria-label="축소" title="축소" onClick={() => zoomBtn(1 / 1.25)}><MinusIcon /></button>
+          <button type="button" className="icon-btn" aria-label="처음 크기로" title="처음 크기로" onClick={reset}><ResetIcon /></button></span>}
+      </div>
 
       {view === 'map' && <>
         <div className="cmwrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={noClickAfterDrag}
@@ -149,7 +153,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
               </svg>
               {byBranch.map(({ b, nodes }) => { const L = layout(b, nodes.length); return <div key={b}>
                 <button className="cmchip" style={{ left: L.chip[0] - 60, top: L.chip[1] - 16 }} aria-expanded={!fold[b]}
-                  onClick={() => setFold({ ...fold, [b]: !fold[b] })}>{b} {fold[b] ? '▸' : '▾'} {nodes.length}</button>
+                  onClick={() => setFold({ ...fold, [b]: !fold[b] })}><FoldIcon open={!fold[b]} />{b} {nodes.length}</button>
                 {!fold[b] && nodes.map((n, k) => { const s = shownState(n, ok); return (
                   <button key={n.id} className={'cmnode ' + stClass(s) + (sel === n.id ? ' sel' : '')} aria-pressed={sel === n.id}
                     style={{ left: L.pos[k][0] - BW / 2, top: L.pos[k][1] - BH / 2, width: BW, height: BH }} onClick={() => setSel(n.id)}>
@@ -157,7 +161,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
             </div>
           </div>
         </div>
-        <p className="sub">{cm.scene?.status === '그림' ? `그림 가운데의 사고 그림(미확정): ${cm.scene.basis}. ` : `그림 가운데의 차 방향${cm.heads_text ? `(${cm.heads_text})` : ''}: ${cm.heads_basis}. `}끌어서 움직이고, 두 손가락이나 휠, [확대 +]·[축소 −]로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
+        <p className="sub">{cm.scene?.status === '그림' ? `그림 가운데의 사고 그림(미확정): ${cm.scene.basis}. ` : `그림 가운데의 차 방향${cm.heads_text ? `(${cm.heads_text})` : ''}: ${cm.heads_basis}. `}끌어서 움직이고, 두 손가락이나 휠, 확대·축소 버튼으로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
         {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
       </>}
 

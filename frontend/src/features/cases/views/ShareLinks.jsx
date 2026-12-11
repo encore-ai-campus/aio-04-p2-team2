@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { CloseIcon, FieldError } from '../../../components/ui.jsx'
 
 const shareUrl = token => `${window.location.origin}${window.location.pathname}#/share/${token}`
 
@@ -8,6 +9,7 @@ export default function ShareLinks({ caseId, caseTitle, onChanged }) {
   const titleId = useId()
   const [links, setLinks] = useState(null)
   const [label, setLabel] = useState('')
+  const [labelEmpty, setLabelEmpty] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -28,7 +30,8 @@ export default function ShareLinks({ caseId, caseTitle, onChanged }) {
   }
   const create = async event => {
     event.preventDefault()
-    if (busy || !label.trim()) return
+    if (busy) return
+    if (!label.trim()) { setLabelEmpty(true); event.currentTarget.querySelector('input')?.focus(); return }
     setBusy(true); setError(''); setMessage('')
     try {
       const response = await fetch(`/api/cases/${caseId}/share-links`, {
@@ -62,11 +65,13 @@ export default function ShareLinks({ caseId, caseTitle, onChanged }) {
     <button ref={trigger} type="button" className="workspace-action" aria-haspopup="dialog" onClick={open}>사건 공유</button>
     <dialog ref={dialog} className="share-dialog" aria-labelledby={titleId}>
       <header className="share-dialog-header"><h2 id={titleId}>사건 공유</h2>
-        <form method="dialog"><button className="text-button">닫기</button></form></header>
+        <form method="dialog"><button className="btn-quiet btn-sm"><CloseIcon size={16} />닫기</button></form></header>
       <p className="sub share-description">링크를 받은 사람은 <strong>「{caseTitle}」</strong>의 사건 정보와 자료를 열람할 수 있습니다. 공유를 끄면 접근이 중단되고, 다시 켜면 같은 링크로 열 수 있습니다.</p>
-      <form className="share-create-form" onSubmit={create}><label>공유 대상 이름
-        <input value={label} maxLength={60} placeholder="예: 담당 변호사" onChange={event => setLabel(event.target.value)} required />
-      </label><button className="solid-button" disabled={busy || !label.trim()}>공유 링크 만들기</button></form>
+      <form className="share-create-form" onSubmit={create} noValidate><label>공유 대상 이름
+        <input value={label} maxLength={60} placeholder="예: 담당 변호사" onChange={event => { setLabel(event.target.value); setLabelEmpty(false) }} required
+          aria-invalid={labelEmpty || undefined} aria-describedby={labelEmpty ? `${titleId}-label-error` : undefined} />
+      </label><button className="solid-button" disabled={busy}>공유 링크 만들기</button></form>
+      <FieldError id={`${titleId}-label-error`}>{labelEmpty && '누구에게 공유하는지 이름을 적어 주세요.'}</FieldError>
       <div className="share-feedback">
         <p role="alert" className="warn">{error}</p>
         <p role="status">{error ? '' : message}</p>

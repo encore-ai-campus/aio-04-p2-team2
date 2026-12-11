@@ -12,6 +12,7 @@ import ShareLinks from '../features/cases/views/ShareLinks.jsx'
 import TimelineFooter from '../features/cases/views/TimelineFooter.jsx'
 import { caseNumberForAccidentDate } from '../features/cases/views/format.js'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
+import { confirmDialog } from '../components/ui.jsx'
 
 const EMPTY = { place: '', statement_time: '', video_time: '', photo_date: '', statement: '', estimate_date: '', doc_total: '', items: [], type_id: '', fact_overrides: {}, selected_chart_no: '' }
 const EDITABLE_FIELDS = ['title', 'accident_date', 'statement', 'place', 'statement_time', 'video_time', 'photo_date']
@@ -53,31 +54,31 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   }, [tab])
 
   const unsaved = useRef(false)
-  const canLeave = () => !unsaved.current || window.confirm('저장하지 않은 변경이 있습니다. 저장하지 않고 이동할까요?')
-  const openInput = () => {
-    if (!canLeave()) return
+  const canLeave = async () => !unsaved.current || confirmDialog({ title: '저장하지 않고 이동할까요?', body: '저장하지 않은 변경이 있습니다.', action: '이동' })
+  const openInput = async () => {
+    if (!await canLeave()) return
     setForm(inputForm(view))
     setError('')
     setMessage('')
     setEditing(true)
   }
-  const closeInput = () => {
-    if (!canLeave()) return false
+  const closeInput = async () => {
+    if (!await canLeave()) return false
     if (!editing) return true
     if (saving) return false
     const savedForm = inputForm(view)
     const changed = EDITABLE_FIELDS.some(key => form[key] !== savedForm[key])
-    if (changed && !window.confirm('저장하지 않은 수정 내용을 버릴까요?')) return false
+    if (changed && !await confirmDialog({ title: '수정 내용을 버릴까요?', body: '저장하지 않은 수정 내용이 사라집니다.', action: '버리기', danger: true })) return false
     setForm(savedForm)
     setError('')
     setEditing(false)
     return true
   }
-  const changeTab = next => {
-    if (next !== tab && closeInput()) setTab(next)
+  const changeTab = async next => {
+    if (next !== tab && await closeInput()) setTab(next)
   }
-  const goTimeline = number => {
-    if (!closeInput()) return
+  const goTimeline = async number => {
+    if (!await closeInput()) return
     setSelectedTimeline(number)
     setAnalysisSection('타임밴드')
     setTab('분석 결과')
@@ -114,7 +115,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   return <>
     <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 공유 중인 링크로는 사건을 열람할 수 있습니다.</div>
     <CaseHeader title={savedCase.title} meta={`${caseNumber ? `${caseNumber} · ` : ''}사고일 ${displayedAccidentDate} · 사용자 사건`}
-      onHome={() => { if (closeInput()) onHome() }} onList={() => { if (closeInput()) onList() }}
+      onHome={async () => { if (await closeInput()) onHome() }} onList={async () => { if (await closeInput()) onList() }}
       shareAction={<ShareLinks caseId={item.id} caseTitle={savedCase.title} onChanged={() => setShareRevision(current => current + 1)} />}
       bangOpen={tab === COMMUNITY_TAB} onBang={() => changeTab(tab === COMMUNITY_TAB ? '대시보드' : COMMUNITY_TAB)} />
     <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => changeTab(name)}>{name}</button>)}</nav>

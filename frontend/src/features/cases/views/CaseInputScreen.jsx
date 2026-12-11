@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import CaseInfoFields from './CaseInfoFields.jsx'
+import { FieldError } from '../../../components/ui.jsx'
 
 const DOCUMENT_LABELS = {
   statement: '사고경위서',
@@ -53,12 +54,13 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
   const [files, setFiles] = useState([])
   const [documents, setDocuments] = useState([])
   const [extracting, setExtracting] = useState(false)
+  const [nothingToRead, setNothingToRead] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const fileInput = useRef(null)
   const pendingExtraction = useRef(null)
   useEffect(() => () => pendingExtraction.current?.abort(), [])
-  const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
+  const update = (key, value) => { if (key === 'statement') setNothingToRead(false); setForm(current => ({ ...current, [key]: value })) }
   const comparisons = groupDraftFields(documents).flatMap(field => {
     const current = comparable(form[field.key])
     const choices = field.choices.filter(choice => comparable(choice.value) !== current)
@@ -67,6 +69,8 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
   })
   const uploadedDocuments = documents.filter(document => document.filename)
   const extract = async () => {
+    if (!(files.length || form.statement.trim())) { setNothingToRead(true); return }
+    setNothingToRead(false)
     if (files.length > 6 || files.some(file => file.size > 10 * 1024 * 1024)) {
       setError('문서는 한 번에 6개, 파일 하나당 10MB까지 선택할 수 있습니다.')
       return
@@ -115,13 +119,16 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
   }
   return <form aria-label="사건 정보 수정" onSubmit={onSubmit} className="created-form case-info-edit-form">
         <CaseInfoFields item={item} view={view} form={form} onUpdate={update} disabled={busy || extracting} />
-        <label>사고 관련 서류 (PDF·PNG·JPG·UTF-8 TXT)<input ref={fileInput} type="file" accept="application/pdf,image/png,image/jpeg,text/plain,.pdf,.png,.jpg,.jpeg,.txt" multiple disabled={busy || extracting} onChange={e => {
-          setFiles(Array.from(e.target.files || [])); setDocuments([]); setError(''); setNote('')
-        }} /></label>
-        <div className="case-draft-action">
-          <button type="button" className="pick cmbtn" onClick={extract} disabled={busy || extracting || !(files.length || form.statement.trim())}>{extracting ? '서류 읽는 중…' : 'AI로 사건 정보 채우기'}</button>
+        <div className="wide" style={{ display: 'grid', gap: 8 }}><span style={{ fontWeight: 600 }}>사고 관련 서류</span>
+          <div className="file-pick">
+            <label className="btn-secondary">파일 선택<input ref={fileInput} type="file" accept="application/pdf,image/png,image/jpeg,text/plain,.pdf,.png,.jpg,.jpeg,.txt" multiple disabled={busy || extracting} onChange={e => {
+              setFiles(Array.from(e.target.files || [])); setDocuments([]); setError(''); setNote(''); setNothingToRead(false)
+            }} /></label>
+            <span className="file-pick-names">{files.length ? files.map(file => file.name).join(', ') : 'PDF·PNG·JPG·UTF-8 TXT · 6개까지, 개당 10MB'}</span>
+            <button type="button" className="cmbtn" style={{ marginLeft: 'auto' }} onClick={extract} aria-describedby={nothingToRead ? 'extract-error' : undefined} disabled={busy || extracting}>{extracting ? '서류 읽는 중…' : 'AI로 채우기'}</button>
+          </div>
+          <FieldError id="extract-error">{nothingToRead && '서류 파일을 고르거나 사고 경위를 먼저 적어 주세요.'}</FieldError>
         </div>
-        {files.length > 0 && <p className="wide sub">선택한 파일 {files.length}개</p>}
         {uploadedDocuments.length > 0 && <ul className="wide" aria-label="서류별 분석 결과" aria-live="polite">
           {uploadedDocuments.map((document, index) => <li key={index}>{document.filename} · {document.error || DOCUMENT_LABELS[document.document_type] || DOCUMENT_LABELS.unknown}</li>)}
         </ul>}
@@ -131,7 +138,7 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
             <div className="case-draft-difference" key={key}>
               <h4>{label} <span className="badge diff">{comparable(current) ? '다름' : '서류 간 다름'}</span></h4>
               <dl>
-                <div><dt>현재 사건 정보</dt><dd>{comparable(current) ? current : '미입력'}</dd></div>
+                <div><dt>현재 사건 정보</dt><dd>{comparable(current) ? current : '입력 전'}</dd></div>
                 {choices.map(choice => (
                   <div key={choice.value}>
                     <dt>AI가 읽은 값 <span className="sub">· {[...choice.sources].join(', ')}</span></dt>
@@ -149,6 +156,6 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
         </aside>}
         {error && <p className="wide warn" role="alert">{error}</p>}
         {note && <p className="wide sub" role="status">{note}</p>}
-        <div className="wide"><button className="solid-button" disabled={busy || extracting}>{busy ? '저장 중…' : '사고 내용 저장'}</button></div>
+        <div className="wide form-actions" style={{ marginTop: 0 }}><button className="solid-button" disabled={busy || extracting}>{busy ? '저장 중…' : '사고 내용 저장'}</button></div>
     </form>
 }

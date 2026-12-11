@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { FileRow as FileItem, UploadIcon, confirmDialog, fileMeta } from '../../components/ui.jsx'
 
 // 업로드 공통 코드: 자료 추천 칸(ChartAnalysis)도 같이 쓴다.
 const MB = 1024 * 1024
@@ -64,7 +65,7 @@ export function FileRow({ name, head, headers, blocked = '', files, caseId, file
         try {
           try { await send() } catch (cause) {
             if (cause.message !== DUPLICATE) throw cause
-            if (!window.confirm(`${DUPLICATE}. 중복 등록하시겠습니까?\n(파일: ${file.name})`)) continue
+            if (!await confirmDialog({ title: `'${file.name}' 파일을 한 번 더 올릴까요?`, body: `${DUPLICATE}.`, action: '중복 등록' })) continue
             await send({ 'X-Allow-Duplicate': '1' })
           }
         } catch (cause) { failed.push(`${file.name}: ${cause.message}`); continue }
@@ -78,8 +79,8 @@ export function FileRow({ name, head, headers, blocked = '', files, caseId, file
   const take = input => { const picked = [...input.files]; input.value = ''; upload(picked) }  // 비워야 같은 파일을 다시 고를 수 있다
   const drop = e => { e.preventDefault(); setOver(false); upload([...e.dataTransfer.files]) }
   const remove = async file => {
-    const effect = confirmedFileIds.includes(file.id) ? '\n확인한 견적서라 계산표·수리 견적일·견적서 합계·사고 경위 맵의 견적 값에서도 빠지거나 바뀝니다.' : ''
-    if (!window.confirm(`'${file.name}' 파일을 삭제할까요?${effect}`)) return
+    const effect = confirmedFileIds.includes(file.id) ? '확인한 견적서라 계산표·수리 견적일·견적서 합계·사고 경위 맵의 견적 값에서도 빠지거나 바뀝니다. ' : ''
+    if (!await confirmDialog({ title: `'${file.name}' 파일을 삭제할까요?`, body: `${effect}되돌릴 수 없습니다.`, action: '삭제', danger: true })) return
     setBusy(true); setError('')
     try {
       await sendChange(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' }, '삭제하지 못했습니다.')
@@ -90,13 +91,12 @@ export function FileRow({ name, head, headers, blocked = '', files, caseId, file
     <div>{head}</div>
     <div className="material-actions">
       <div className={`drop-box${over ? ' over' : ''}`} {...(canUpload ? { onDrop: drop, onDragOver: e => { e.preventDefault(); setOver(true) }, onDragLeave: e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false) } } : {})}>
-        {files.length > 0 && <ol>{[...files].reverse().map(file => <li key={file.id}>
-          <a href={`${fileBase}/${file.id}`} title="눌러서 내려받기">{file.name}</a>
-          {!readOnly && <button type="button" className="remove" aria-label={`${file.name} 삭제`} title="삭제" onClick={() => remove(file)} disabled={busy}>×</button>}
-        </li>)}</ol>}
+        {(files.length > 0 || (busy && sending)) && <ul className="file-list">{[...files].reverse().map(file =>
+          <FileItem key={file.id} name={file.name} href={`${fileBase}/${file.id}`} meta={fileMeta(file)} busy={busy} onRemove={readOnly ? undefined : () => remove(file)} />)}
+          {busy && sending && <FileItem name={sending} meta=""><span className="file-progress"><span><i style={{ width: `${Math.round(progress)}%` }} /></span><span>{progressLabel(progress)}</span></span></FileItem>}
+        </ul>}
         {!canUpload ? !files.length && <span className="sub">올린 파일 없음</span> : <>
-          <button type="button" className="drop-hint" aria-label={`${name} 파일 올리기`} onClick={() => blocked ? setError(blocked) : addInput.current.click()} disabled={busy}>{busy ? `${sending} · ${progressLabel(progress)}` : '파일을 끌어다 놓거나 눌러서 선택'}</button>
-          {busy && <progress max="100" value={progress} aria-label="업로드 진행률" />}
+          <button type="button" className="drop-hint" aria-label={`${name} 파일 올리기`} onClick={() => blocked ? setError(blocked) : addInput.current.click()} disabled={busy}>{busy ? '올리는 중…' : <><UploadIcon size={16} />파일을 끌어다 놓거나 <b>파일 선택</b></>}</button>
           <input ref={addInput} type="file" multiple hidden accept=".txt,.pdf,.png,.jpg,.jpeg,.mp4,.mov" onChange={e => take(e.target)} />
         </>}
       </div>
@@ -122,7 +122,7 @@ function TitleHead({ title, ids, caseId, onChanged }) {
   }
   return <form className="title-edit" onSubmit={save}>
     <input aria-label={`${title} 자료 제목`} value={value} maxLength={100} onChange={event => setValue(event.target.value)} />
-    {next && next !== title && <button type="submit" disabled={busy}>저장</button>}
+    {next && next !== title && <button type="submit" className="cmbtn btn-sm" disabled={busy}>저장</button>}
     {error && <span role="alert" className="warn">{error}</span>}
   </form>
 }

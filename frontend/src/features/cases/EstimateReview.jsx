@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { FileRow, DUPLICATE, sendChange, refresh } from './ExtraMaterial.jsx'
 import CarLoader from '../../components/CarLoader.jsx'
+import { FieldError, FoldIcon, HelpIcon, confirmDialog } from '../../components/ui.jsx'
 
 // 동그란 ? 버튼. 설명은 다시 누르거나, 바깥을 누르거나, Esc를 누르면 닫는다.
 export function Help({ label, children }) {
@@ -12,7 +13,7 @@ export function Help({ label, children }) {
     document.addEventListener('pointerdown', close); document.addEventListener('keydown', close)
     return () => { document.removeEventListener('pointerdown', close); document.removeEventListener('keydown', close) }
   }, [show])
-  return <span className="help" ref={ref}><button type="button" aria-label={label} aria-expanded={show} onClick={() => setShow(value => !value)}>?</button>
+  return <span className="help" ref={ref}><button type="button" aria-label={label} aria-expanded={show} onClick={() => setShow(value => !value)}><HelpIcon /></button>
     {show && <span className="help-text" role="status">{children}</span>}</span>
 }
 
@@ -40,7 +41,7 @@ function Original({ file, url }) {
       : src === null ? <CarLoader label="원본을 불러오는 중" />
         : /\.(png|jpe?g)$/i.test(file.name)
           ? <div style={{ ...box, maxHeight: '75vh', overflow: 'auto' }}><img src={src} alt={`${file.name} 원본`} style={{ display: 'block', width: '100%' }} /></div>
-          : isText ? <pre aria-label={`${file.name} 원본`} tabIndex={0} style={{ ...box, margin: 0, padding: 12, maxHeight: '75vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: '#fff', color: '#111' }}>{src}</pre>
+          : isText ? <pre aria-label={`${file.name} 원본`} tabIndex={0} style={{ ...box, margin: 0, padding: 12, maxHeight: '75vh', overflow: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: 'var(--surface)', color: 'var(--ink)' }}>{src}</pre>
             // PDF 보기의 목차 창을 끄고 너비에 맞춘다. 좁은 화면에서는 110vw로 낮춰 아래 입력칸이 빨리 보이게 한다.
             : <iframe src={`${src}#navpanes=0&view=FitH`} title={`${file.name} 원본`} style={{ ...box, height: 'min(75vh, 110vw)' }} />}
   </div>
@@ -66,7 +67,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   useEffect(() => { onDirty(file.id, dirty); return () => onDirty(file.id, false) }, [dirty])
   const readable = /\.(pdf|png|jpe?g)$/i.test(file.name)
   const readByAi = async () => {
-    if (!window.confirm('견적서 원본이 OpenAI로 전송됩니다. 원본에 있는 이름·차량번호·전화번호도 함께 전송됩니다.\n읽은 값으로 아래 입력칸이 바뀝니다. 계속할까요?')) return
+    if (!await confirmDialog({ title: '견적서 원본을 AI로 읽을까요?', body: '원본이 OpenAI로 전송됩니다. 원본에 있는 이름·차량번호·전화번호도 함께 전송됩니다.\n읽은 값으로 아래 입력칸이 바뀝니다.', action: 'AI로 읽기' })) return
     setReading(true); setError('')
     try {
       const response = await fetch(`/api/cases/${caseId}/estimates/${file.id}/ai-read`, { method: 'POST' })
@@ -74,7 +75,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
       if (!response.ok) throw new Error(draft.detail || 'AI가 견적서를 읽지 못했습니다.')
       if (!draft.items?.length) throw new Error('견적 항목을 읽지 못했습니다. 원본을 보며 직접 입력해 주세요.')
       // 취소하면 올린 파일을 지운다. 이미 '확인'한 견적서는 지우지 않고 입력칸만 그대로 둔다.
-      if (draft.duplicate && !window.confirm(`${DUPLICATE}. 중복 등록하시겠습니까?\n(파일: ${file.name})`)) {
+      if (draft.duplicate && !await confirmDialog({ title: `'${file.name}' 파일을 한 번 더 올릴까요?`, body: `${DUPLICATE}.`, action: '중복 등록' })) {
         if (!confirmed) {
           await sendChange(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' }, '삭제하지 못했습니다.')
           await refresh(onChanged)
@@ -86,8 +87,17 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   }
   const sum = items.reduce((acc, row) => acc + (Number(row.amount) || 0), 0)
   const gap = total === '' ? null : Number(total) - sum
-  const change = (index, key, value) => setItems(current => current.map((row, i) => i === index ? { ...row, [key]: value } : row))
-  const askRef = useRef(null)  // window.confirm은 버튼을 '네/아니오'로 바꿀 수 없다
+  const [rowErrors, setRowErrors] = useState(null)  // 저장을 눌렀을 때 비어 있던 칸
+  const change = (index, key, value) => { setRowErrors(null); setItems(current => current.map((row, i) => i === index ? { ...row, [key]: value } : row)) }
+  const errorId = `estimate-${file.id}-error`
+  const checkRows = () => {
+    if (!items.length) { setRowErrors({ message: '수리 항목을 하나 이상 넣어 주세요.' }); return false }
+    const empty = items.map(row => ({ name: !row.name.trim(), amount: row.amount === '' }))
+    const count = empty.filter(row => row.name || row.amount).length
+    if (!count) return true
+    setRowErrors({ rows: empty, message: `항목명이나 금액이 빈 줄이 ${count}개 있습니다. 채우거나 [삭제]해 주세요.` })
+    return false
+  }
   const save = async () => {
     setBusy(true); setError('')
     try {
@@ -101,40 +111,34 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   }
   const confirmed = Boolean(review?.confirmed_at)
   const manual = !confirmed && !items.length  // 글자 추출이 안 돼 초안이 비었다
-  const lead = aiFilled ? 'AI가 읽은 결과입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI 스캔’을 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
+  const lead = aiFilled ? 'AI가 읽은 결과입니다.' : !manual ? '새 견적서입니다.' : readable ? '‘AI로 채우기’를 누르거나 직접 입력해 주세요.' : '직접 입력해 주세요.'
   const blank = { margin: 0 }
   // 접어도 입력값은 이 컴포넌트에 남는다. 이름을 다시 누르기 전까지 열린 채로 둔다.
   const [open, setOpen] = useState(false)
   const boxRef = useRef(null)
   useEffect(() => { if (open) boxRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [open])
   return <div className="estimate-review" ref={boxRef}>
-    <button type="button" className="estimate-head" aria-expanded={open} onClick={() => setOpen(value => !value)}><span aria-hidden="true">{open ? '▾' : '▸'}</span><strong>{file.title || file.name}</strong><span className="badge">{confirmed ? '사용자 확인' : '확인 전'}</span></button>
+    <button type="button" className="estimate-head" aria-expanded={open} onClick={() => setOpen(value => !value)}><FoldIcon open={open} /><strong>{file.title || file.name}</strong><span className={confirmed ? 'badge conf' : 'badge'}>{confirmed ? '확인됨' : '확인 필요'}</span></button>
     {open && <div className="estimate-body">
     <Original file={file} url={`/api/cases/${caseId}/files/${file.id}`} />
     <div style={{ flex: '1 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
     {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교한 뒤<br />‘확인’을 눌러야 계산표·사고 경위 맵에 반영됩니다.</p>
       <p className="sub" style={{ margin: '4px 0 0' }}>견적일에 접수일·사고일이 들어갈 수 있으니 합계·항목과 함께 살펴 주세요.</p></div>}
-    {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="pick cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy}>{reading ? 'AI 스캔 중…' : 'AI 스캔'}</button><span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span></div>}
+    {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy}>{reading ? 'AI로 읽는 중…' : 'AI로 채우기'}</button><span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span></div>}
     <div className="estimate-meta" style={blank}><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /><span className="sub">{total === '' ? '' : `${Number(total).toLocaleString()}원`}</span></label></div>
     <div style={{ display: 'grid', gap: 8 }}><strong>수리 항목·금액</strong>
       {items.map((row, index) => <div className="estimate-row" style={blank} key={index}>
-        <input aria-label={`견적 항목 ${index + 1}`} value={row.name} onChange={e => change(index, 'name', e.target.value)} placeholder="항목명" />
-        <input aria-label={`견적 금액 ${index + 1}`} type="number" min="0" value={row.amount} onChange={e => change(index, 'amount', e.target.value)} placeholder="금액(원)" />
-        <button className="text-button" type="button" onClick={() => setItems(current => current.filter((_, i) => i !== index))}>삭제</button></div>)}
+        <input aria-label={`견적 항목 ${index + 1}`} aria-invalid={rowErrors?.rows?.[index]?.name || undefined} aria-describedby={rowErrors?.rows?.[index]?.name ? errorId : undefined} value={row.name} onChange={e => change(index, 'name', e.target.value)} placeholder="항목명" />
+        <input aria-label={`견적 금액 ${index + 1}`} aria-invalid={rowErrors?.rows?.[index]?.amount || undefined} aria-describedby={rowErrors?.rows?.[index]?.amount ? errorId : undefined} type="number" min="0" value={row.amount} onChange={e => change(index, 'amount', e.target.value)} placeholder="금액(원)" />
+        <button className="btn-danger btn-sm" type="button" aria-label={`견적 항목 ${index + 1} 삭제`} onClick={() => { setRowErrors(null); setItems(current => current.filter((_, i) => i !== index)) }}>삭제</button></div>)}
     </div>
     {items.length > 0 && <p className={gap ? 'warn' : 'sub'} style={blank}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <button className="pick cmbtn" type="button" style={blank} onClick={() => setItems(current => [...current, { name: '', amount: '' }])} disabled={items.length >= 50}>항목 추가</button>
-      <button className="solid-button" type="button" style={{ margin: 0, minWidth: 120, ...(confirmed ? { background: '#c62828', color: '#fff' } : {}) }} onClick={() => askRef.current.showModal()} disabled={busy || !items.length || items.some(row => !row.name.trim() || row.amount === '')}>{busy ? '저장 중…' : confirmed ? '수정' : '확인'}</button>
+      <button className="cmbtn" type="button" style={blank} onClick={() => { setRowErrors(null); setItems(current => [...current, { name: '', amount: '' }]) }} disabled={items.length >= 50}>항목 추가</button>
+      <button className={confirmed ? 'cmbtn' : 'solid-button'} type="button" style={{ margin: 0, minWidth: 120 }} onClick={async () => { if (!checkRows()) return; if (await confirmDialog({ title: confirmed ? '고친 견적 내용을 저장할까요?' : '견적서 내용을 확인 완료로 저장할까요?', body: '원본과 날짜·합계·항목이 모두 일치하는지 다시 살펴 주세요. 저장하면 계산표·사고 경위 맵에 반영됩니다.', action: confirmed ? '수정 저장' : '확인' })) save() }} disabled={busy}>{busy ? '저장 중…' : confirmed ? '수정 저장' : '확인'}</button>
     </div>
-    <dialog ref={askRef} aria-labelledby={`ask-${file.id}`} style={{ margin: 'auto', padding: 24, border: '1px solid var(--line)', borderRadius: 12, maxWidth: 'calc(100vw - 32px)', wordBreak: 'keep-all', textAlign: 'center' }}>
-      <p id={`ask-${file.id}`} style={{ margin: '0 0 20px' }}><strong>모든 내용이 일치하는지 확인 하셨습니까?</strong></p>
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
-        <button className="solid-button" type="button" style={{ margin: 0, minWidth: 88 }} onClick={() => { askRef.current.close(); save() }}>네</button>
-        <button className="pick cmbtn" type="button" style={{ margin: 0, minWidth: 88 }} onClick={() => askRef.current.close()}>아니오</button>
-      </div>
-    </dialog>
+    <FieldError id={errorId}>{rowErrors?.message}</FieldError>
     {error && <p role="alert" className="warn" style={blank}>{error}</p>}
     </div>
     </div>}
@@ -158,7 +162,7 @@ export default function EstimateReview({ row, reviews, caseId, onChanged, focusK
     return () => clearTimeout(timer)
   }, [focusKey])
   const confirmedIds = reviews.filter(r => r.confirmed_at).map(r => r.file_id)
-  return <section ref={ref} className="card" style={flash ? { outline: '3px solid #f5a623', transition: 'outline-color .4s' } : undefined}>
+  return <section ref={ref} className="card" style={flash ? { outline: '3px solid var(--focus)', transition: 'outline-color .4s' } : undefined}>
     <h2>견적서 확인</h2>
     {row && <FileRow name={row.name} head={<><strong>{row.name}</strong><Help label={`${row.name} 설명`}>{row.fact} 확인 · {row.reason}</Help></>}
       headers={() => ({ 'X-Evidence-Code': 'E16' })} files={row.files} caseId={caseId} fileBase={`/api/cases/${caseId}/files`} onChanged={onChanged} confirmedFileIds={confirmedIds} onSaved={onSaved} />}

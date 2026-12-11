@@ -14,7 +14,7 @@ export default function CaseInfoFields({ item, view, form, onUpdate, disabled = 
     ['진술 시각', input.statement_time, 'statement_time', { type: 'time' }],
     ['영상 시계', input.video_time, 'video_time', { type: 'time' }],
     ['사진 촬영일', input.photo_date, 'photo_date', { type: 'date' }],
-    ['선택한 사고유형', analysis.selected_chart?.name || '미선택'],
+    ['선택한 사고유형', analysis.selected_chart?.name || '선택 전'],
     ...(estimateDate ? [['수리 견적일', estimateDate]] : []),
     ...(input.doc_total != null ? [['기존 입력 견적서 합계', won(input.doc_total)]] : [])
   ]
@@ -28,7 +28,7 @@ export default function CaseInfoFields({ item, view, form, onUpdate, disabled = 
           <dt>{editable ? <label htmlFor={fieldId}>{label}</label> : label}</dt>
           <dd className={editable ? undefined : form ? 'case-info-locked' : 'case-info-value'}>
             {editable ? <input id={fieldId} {...options} disabled={disabled}
-              value={form[key]} onChange={event => onUpdate(key, event.target.value)} /> : value || '미입력'}
+              value={form[key]} onChange={event => onUpdate(key, event.target.value)} /> : value || <span className="empty-value">입력 전</span>}
           </dd>
         </div>
       })}

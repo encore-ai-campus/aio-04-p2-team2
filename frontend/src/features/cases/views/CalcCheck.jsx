@@ -25,7 +25,7 @@ export default function CalcCheck({ caseId }) {
       <p className="sub">{check.note}</p>
       <table><thead><tr><th>항목</th><th className="n">금액</th><th>사건 자료 대조</th></tr></thead><tbody>
         {check.items.map((row, index) => <tr key={index}><td>{row.name}</td><td className="n">{won(row.amount)}</td><td>{stateBadge(row.state)}</td></tr>)}
-        <tr><td>견적서 합계란</td><td className="n">{check.doc_total == null ? '미입력' : won(check.doc_total)}</td><td>{stateBadge(check.doc_total_state)}</td></tr>
+        <tr><td>견적서 합계란</td><td className="n">{check.doc_total == null ? '입력 전' : won(check.doc_total)}</td><td>{stateBadge(check.doc_total_state)}</td></tr>
       </tbody></table>
     </section>}
     <section className="card" aria-label="추정 손해액">
