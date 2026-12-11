@@ -1,6 +1,6 @@
 import { COMMUNITY_TAB } from '../../../components/Bang.jsx'
 
-// 사건 탐색과 사고해결방 진입을 제공하는 공통 헤더.
+// 사건 탐색과 공유자 소통공간 진입을 제공하는 공통 헤더.
 const HomeIcon = () => <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
   <path d="M3.5 9 10 3.5 16.5 9M5.5 7.5V16h3.5v-4.5h2V16h3.5V7.5" /></svg>
 const BoardIcon = () => <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">

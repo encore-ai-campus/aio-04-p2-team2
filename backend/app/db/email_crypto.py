@@ -43,3 +43,15 @@ def decrypt(value):
     return AESGCM(_key()).decrypt(raw[1:13], raw[13:], AAD).decode("utf-8")
 
 
+def encrypt_share_token(token):
+    nonce = secrets.token_bytes(12)
+    return VERSION + nonce + AESGCM(_key()).encrypt(nonce, token.encode("utf-8"), b"dma-share-token-v1")
+
+
+def decrypt_share_token(value):
+    raw = bytes(value)
+    if not raw.startswith(VERSION) or len(raw) < 30:
+        raise ValueError("저장된 공유 링크 형식이 올바르지 않습니다")
+    return AESGCM(_key()).decrypt(raw[1:13], raw[13:], b"dma-share-token-v1").decode("utf-8")
+
+

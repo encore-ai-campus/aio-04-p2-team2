@@ -89,8 +89,14 @@ create table if not exists accident.case_node_reviews (
 create table if not exists accident.share_links (
   token_hash text primary key,
   case_id text not null references accident.created_cases(id) on delete cascade,
-  created_at timestamptz not null default now()
+    created_at timestamptz not null default now(),
+    label text not null default '기존 공유 링크',
+    token_ciphertext bytea,
+    revoked_at timestamptz
 );
+alter table accident.share_links add column if not exists label text not null default '기존 공유 링크';
+alter table accident.share_links add column if not exists token_ciphertext bytea;
+alter table accident.share_links add column if not exists revoked_at timestamptz;
 create index if not exists share_links_case_id_idx on accident.share_links(case_id);
 
 alter table accident.created_cases enable row level security;

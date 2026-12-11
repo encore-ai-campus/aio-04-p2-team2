@@ -8,6 +8,8 @@ create table if not exists accident.bang_posts (
   created_at timestamptz not null default now(),
   edited_at timestamptz
 );
+alter table accident.bang_posts add column if not exists deleted_at timestamptz;
+alter table accident.bang_posts add column if not exists visible_to_all boolean not null default false;
 alter table accident.bang_posts add column if not exists title text not null default '';
 alter table accident.bang_posts add column if not exists author_id text;
 alter table accident.bang_posts add column if not exists edited_at timestamptz;

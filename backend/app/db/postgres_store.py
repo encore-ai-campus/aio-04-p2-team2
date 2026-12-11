@@ -20,12 +20,15 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 from .case_record import validate_accident_date
 from .db_url import ENV_KEY, normalize
+from .email_crypto import decrypt_share_token, encrypt_share_token
 
 URL = normalize(os.environ[ENV_KEY])
 _pool = None
 _pool_lock = threading.Lock()
 _community_schema_lock = threading.Lock()
 _community_schema_ready = False
+_share_schema_lock = threading.Lock()
+_share_schema_ready = False
 _COMMUNITY_SCHEMA = Path(__file__).resolve().parents[3] / "supabase" / "accident_community.sql"
 
 _CASE = "id, title, accident_date, created_at, owner_id"
@@ -115,17 +118,19 @@ def _write(sql, params=(), missing="사건이 없습니다"):
 
 def _ensure_community_schema():
     global _community_schema_ready
+    _ensure_share_schema()
     with _community_schema_lock:
         if _community_schema_ready:
             return
         with _conn() as connection:
-            row = connection.execute("""select count(*) = 7 and to_regclass('accident.bang_attachments') is not null
+            row = connection.execute("""select count(*) = 9 and to_regclass('accident.bang_attachments') is not null
                 and to_regclass('accident.bang_post_shares') is not null
                 and to_regclass('accident.bang_post_reports') is not null
                 and to_regclass('accident.bang_comment_reports') is not null as ready
                 from information_schema.columns
                 where table_schema = 'accident' and (table_name, column_name) in
                     (('bang_posts', 'title'), ('bang_posts', 'author_id'), ('bang_posts', 'edited_at'),
+                     ('bang_posts', 'deleted_at'), ('bang_posts', 'visible_to_all'),
                      ('bang_comments', 'author_id'), ('bang_comments', 'parent_id'),
                      ('bang_comments', 'example_parent_id'), ('bang_comments', 'edited_at'))""").fetchone()
             if not row["ready"]:
@@ -135,12 +140,26 @@ def _ensure_community_schema():
         _community_schema_ready = True
 
 
+def _ensure_share_schema():
+    global _share_schema_ready
+    with _share_schema_lock:
+        if _share_schema_ready:
+            return
+        with _conn() as connection:
+            connection.execute("alter table accident.share_links add column if not exists label text not null default '기존 공유 링크'")
+            connection.execute("alter table accident.share_links add column if not exists token_ciphertext bytea")
+            connection.execute("alter table accident.share_links add column if not exists revoked_at timestamptz")
+        _share_schema_ready = True
+
+
 def list_bang_posts(case_id, section, *, include_section=None):
     _ensure_community_schema()
-    return _all("""select p.id, p.section, p.title, p.text, p.author_id, u.nickname as author_name, p.created_at as at, p.edited_at,
+    return _all("""select p.id, p.section, p.title, p.text, p.author_id,
+        coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at,
         (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
         from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
-        where p.case_id = %s and p.section in (%s, %s) order by p.id desc""",
+        left join accident.share_links sl on sl.token_hash = substring(p.author_id from 7)
+        where p.case_id = %s and p.section in (%s, %s) and p.deleted_at is null order by p.id desc""",
         (case_id, section, include_section or section))
 
 
@@ -152,7 +171,7 @@ def add_bang_post(case_id, section, title, text, author_id, limit, *, attachment
             raise ValueError("사건이 없습니다")
         post = connection.execute("""insert into accident.bang_posts(case_id, section, title, text, author_id)
             select %s, %s, %s, %s, %s
-            where (select count(*) from accident.bang_posts where case_id = %s and section = %s) < %s
+            where (select count(*) from accident.bang_posts where case_id = %s and section = %s and deleted_at is null) < %s
             returning id""", (case_id, section, title, text, author_id, case_id, section, limit)).fetchone()
         if not post:
             return False
@@ -165,25 +184,26 @@ def add_bang_post(case_id, section, title, text, author_id, limit, *, attachment
 
 def list_bang_attachments(case_id, post_id):
     _ensure_community_schema()
-    return _all("""select a.id, a.name, a.mime from accident.bang_attachments a
-        join accident.bang_posts p on p.id = a.post_id where p.case_id = %s and p.id = %s order by a.id""",
+    return _all("""select a.id, a.name, a.mime, octet_length(a.content) as size from accident.bang_attachments a
+        join accident.bang_posts p on p.id = a.post_id where p.case_id = %s and p.id = %s and p.deleted_at is null order by a.id""",
         (case_id, post_id))
 
 
 def get_bang_attachment(case_id, post_id, attachment_id):
     _ensure_community_schema()
     return _first("""select a.name, a.mime, a.content from accident.bang_attachments a
-        join accident.bang_posts p on p.id = a.post_id where p.case_id = %s and p.id = %s and a.id = %s""",
+        join accident.bang_posts p on p.id = a.post_id where p.case_id = %s and p.id = %s and a.id = %s and p.deleted_at is null""",
         (case_id, post_id, attachment_id))
 
 
 def get_bang_post(case_id, post_id):
     _ensure_community_schema()
     return _first("""select p.id, p.section, p.title, p.text, p.author_id,
-        u.nickname as author_name, p.created_at as at, p.edited_at,
+        coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at,
         (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
         from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
-        where p.case_id = %s and p.id = %s""", (case_id, post_id))
+        left join accident.share_links sl on sl.token_hash = substring(p.author_id from 7)
+        where p.case_id = %s and p.id = %s and p.deleted_at is null""", (case_id, post_id))
 
 
 def create_bang_post_share(case_id, post_id, *, source_token=None):
@@ -200,9 +220,11 @@ def resolve_bang_post_share(token):
     _ensure_community_schema()
     digest = hashlib.sha256(token.encode()).hexdigest()
     return _first("""select p.case_id, p.id from accident.bang_post_shares s
-        join accident.bang_posts p on p.id = s.post_id where s.token_hash = %s
+        join accident.bang_posts p on p.id = s.post_id where s.token_hash = %s and p.deleted_at is null
+        and (p.author_id is null or p.author_id not like 'share:%%' or p.visible_to_all)
         and (s.source_share_hash is null or exists (select 1 from accident.share_links source
-            where source.token_hash = s.source_share_hash and source.case_id = p.case_id))""", (digest,))
+            where source.token_hash = s.source_share_hash and source.case_id = p.case_id
+            and source.revoked_at is null))""", (digest,))
 
 
 def add_bang_post_report(case_id, post_id, reporter_id, reason):
@@ -223,36 +245,74 @@ def add_bang_comment_report(case_id, post_id, comment_key, reporter_id, reason):
 def update_bang_post(case_id, post_id, author_id, title, text):
     _ensure_community_schema()
     row = _write("""update accident.bang_posts set title = %s, text = %s, edited_at = statement_timestamp()
-        where case_id = %s and id = %s and author_id = %s returning edited_at""",
+        where case_id = %s and id = %s and author_id = %s and deleted_at is null returning edited_at""",
         (title, text, case_id, post_id, author_id))
     return _text(row["edited_at"]) if row else None
 
 
+def update_bang_post_with_attachments(case_id, post_id, author_id, title, text, keep_ids, attachments):
+    _ensure_community_schema()
+    with _conn() as connection, connection.transaction():
+        post = connection.execute("""select id from accident.bang_posts where case_id = %s and id = %s
+            and author_id = %s and deleted_at is null for update""", (case_id, post_id, author_id)).fetchone()
+        if not post:
+            return None
+        rows = connection.execute("""select id, octet_length(content) as size from accident.bang_attachments
+            where post_id = %s for update""", (post_id,)).fetchall()
+        by_id = {row["id"]: row["size"] for row in rows}
+        retained = set(keep_ids)
+        if len(retained) != len(keep_ids) or not retained.issubset(by_id):
+            raise ValueError("유지할 첨부 파일 목록이 올바르지 않습니다")
+        if len(retained) + len(attachments) > 5 or sum(by_id[file_id] for file_id in retained) + sum(len(data) for _, _, data in attachments) > 20 * 1024 * 1024:
+            raise ValueError("파일은 최대 5개, 합계 20MB까지 첨부할 수 있습니다")
+        edited = connection.execute("""update accident.bang_posts set title = %s, text = %s,
+            edited_at = statement_timestamp() where id = %s returning edited_at""",
+            (title, text, post_id)).fetchone()
+        connection.execute("delete from accident.bang_attachments where post_id = %s and id <> all(%s::bigint[])",
+                           (post_id, keep_ids))
+        if attachments:
+            with connection.cursor() as cursor:
+                cursor.executemany("insert into accident.bang_attachments(post_id, name, mime, content) values (%s, %s, %s, %s)",
+                                   [(post_id, *attachment) for attachment in attachments])
+        return _text(edited["edited_at"])
+
+
 def delete_bang_post(case_id, post_id, author_id):
     _ensure_community_schema()
-    return _write("delete from accident.bang_posts where case_id = %s and id = %s and author_id = %s",
+    return _write("""update accident.bang_posts set deleted_at = statement_timestamp()
+        where case_id = %s and id = %s and author_id = %s and deleted_at is null""",
                   (case_id, post_id, author_id)) == 1
+
+
+def set_bang_post_visibility(case_id, post_id, visible):
+    _ensure_community_schema()
+    return _write("""update accident.bang_posts set visible_to_all = %s
+        where case_id = %s and id = %s and author_id like 'share:%%' and deleted_at is null""",
+        (visible, case_id, post_id)) == 1
 
 
 def list_bang_comments(case_id, post_id):
     _ensure_community_schema()
-    rows = _all("""select c.id, c.text, c.author_id, c.parent_id, c.example_parent_id, u.nickname as author_name,
+    rows = _all("""select c.id, c.text, c.author_id, c.parent_id, c.example_parent_id,
+        coalesce(u.nickname, sl.label) as author_name,
         c.created_at as at, c.edited_at
         from accident.bang_posts p left join accident.bang_comments c on c.post_id = p.id
         left join accident.auth_users u on u.id = c.author_id
-        where p.case_id = %s and p.id = %s order by c.id""", (case_id, post_id))
+        left join accident.share_links sl on sl.token_hash = substring(c.author_id from 7)
+        where p.case_id = %s and p.id = %s and p.deleted_at is null order by c.id""", (case_id, post_id))
     return [row for row in rows if row["id"] is not None] if rows else None
 
 
 def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None, example_parent_id=None):
     _ensure_community_schema()
     return _row(_write("""insert into accident.bang_comments(post_id, text, author_id, parent_id, example_parent_id)
-        select p.id, %s, %s, %s, %s from accident.bang_posts p where p.case_id = %s and p.id = %s
+        select p.id, %s, %s, %s, %s from accident.bang_posts p where p.case_id = %s and p.id = %s and p.deleted_at is null
         and (%s::bigint is null or exists(select 1 from accident.bang_comments parent
             where parent.id = %s and parent.post_id = p.id for key share))
         for key share
         returning id, text, author_id, parent_id, example_parent_id, created_at as at, edited_at,
-            (select nickname from accident.auth_users where id = bang_comments.author_id) as author_name""",
+            coalesce((select nickname from accident.auth_users where id = bang_comments.author_id),
+                (select label from accident.share_links where token_hash = substring(bang_comments.author_id from 7))) as author_name""",
         (text, author_id, parent_id, example_parent_id, case_id, post_id, parent_id, parent_id)))
 
 
@@ -409,21 +469,38 @@ def case_snapshot(case_id):
             "estimates": [_estimate(estimate) for estimate in row["estimates"]], "reviews": row["reviews"]}
 
 
-def create_share_link(case_id):
+def create_share_link(case_id, label="공유자"):
+    _ensure_share_schema()
     token = secrets.token_urlsafe(32)
-    _write("insert into accident.share_links(token_hash, case_id) values (%s, %s)",
-           (hashlib.sha256(token.encode()).hexdigest(), case_id))
+    _write("""insert into accident.share_links(token_hash, case_id, label, token_ciphertext)
+        values (%s, %s, %s, %s)""",
+        (hashlib.sha256(token.encode()).hexdigest(), case_id, label, encrypt_share_token(token)))
     return token
 
 
+def list_share_links(case_id):
+    _ensure_share_schema()
+    rows = _all("""select token_hash, label, token_ciphertext, created_at, revoked_at
+        from accident.share_links where case_id = %s order by created_at desc, token_hash desc""", (case_id,))
+    return [{"id": row["token_hash"], "label": row["label"],
+             "token": decrypt_share_token(row["token_ciphertext"]) if row["token_ciphertext"] else None,
+             "created_at": row["created_at"], "revoked_at": row["revoked_at"]} for row in rows]
+
+
 def shared_case(token):
-    return _first(f"""select {', '.join('c.' + field.strip() for field in _CASE.split(','))}
+    _ensure_share_schema()
+    return _first(f"""select {', '.join('c.' + field.strip() for field in _CASE.split(','))}, s.label as share_label
         from accident.share_links s join accident.created_cases c on c.id = s.case_id
-        where s.token_hash = %s""", (hashlib.sha256(token.encode()).hexdigest(),))
+        where s.token_hash = %s and s.revoked_at is null""", (hashlib.sha256(token.encode()).hexdigest(),))
 
 
 def revoke_share_link(case_id, token):
+    return revoke_share_link_by_id(case_id, hashlib.sha256(token.encode()).hexdigest())
+
+
+def revoke_share_link_by_id(case_id, link_id):
+    _ensure_share_schema()
     if not get_created_case(case_id):
         raise ValueError("사건이 없습니다")
-    _write("delete from accident.share_links where case_id = %s and token_hash = %s",
-           (case_id, hashlib.sha256(token.encode()).hexdigest()))
+    return _write("""update accident.share_links set revoked_at = statement_timestamp()
+        where case_id = %s and token_hash = %s and revoked_at is null""", (case_id, link_id)) == 1

@@ -29,7 +29,7 @@ export default function SharedCaseView({ token }) {
   const fileBase = `/api/shared/${encodeURIComponent(token)}/files`
   const goTimeline = number => { setSelectedTimeline(number); setAnalysisSection('타임밴드') }
   return <>
-    <div className="notice">공유받은 사건 · 읽기 전용입니다. 게시글과 댓글도 열람할 수 있습니다.</div>
+    <div className="notice">공유받은 사건의 정보와 자료는 읽기 전용입니다. 공유자 소통공간에서는 {view.share_label || '공유자'} 이름으로 글과 댓글을 작성할 수 있습니다.</div>
     <CaseHeader title={item.title} meta={`사고일 ${item.accident_date} · 공유 열람`} badge={<span className="badge">읽기 전용</span>}
       bangOpen={tab === COMMUNITY_TAB} onBang={() => setTab(tab === COMMUNITY_TAB ? '대시보드' : COMMUNITY_TAB)} />
     <nav className="tabs" role="tablist" aria-label="공유 사건 탭">{CASE_TABS.map(name => <button key={name} className="tab" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}</nav>

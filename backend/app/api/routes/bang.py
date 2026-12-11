@@ -1,4 +1,4 @@
-"""사건별 사고해결방 게시글과 댓글."""
+"""사건별 공유자 소통공간 게시글과 댓글."""
 from base64 import b64decode
 from hashlib import sha256
 import re
@@ -14,7 +14,8 @@ from starlette.concurrency import run_in_threadpool
 from ...db.store import (
     add_bang_comment, add_bang_comment_report, add_bang_post, add_bang_post_report, create_bang_post_share, delete_bang_comment,
     delete_bang_post, get_bang_attachment, get_bang_post, get_case_input, get_created_case, list_bang_attachments, list_bang_comments,
-    list_bang_posts, resolve_bang_post_share, shared_case, update_bang_comment, update_bang_post,
+    list_bang_posts, list_share_links, resolve_bang_post_share, set_bang_post_visibility, shared_case,
+    update_bang_comment, update_bang_post, update_bang_post_with_attachments,
 )
 from ...services.chart_analysis import chart_options
 from ..session import current_user
@@ -74,6 +75,10 @@ class BangReport(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class BangVisibility(BaseModel):
+    visible_to_all: bool
+
+
 class BangAttachment(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     data: str = Field(min_length=1, max_length=((MAX_ATTACHMENT_BYTES + 2) // 3) * 4)
@@ -81,6 +86,11 @@ class BangAttachment(BaseModel):
 
 class BangPostWithAttachments(BangPost):
     attachments: list[BangAttachment] = Field(min_length=1, max_length=MAX_ATTACHMENTS)
+
+
+class BangEditWithAttachments(BangEdit):
+    keep_attachment_ids: list[int] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
+    attachments: list[BangAttachment] = Field(default_factory=list, max_length=MAX_ATTACHMENTS)
 
 
 def _decode_attachments(files: list[BangAttachment]):
@@ -128,7 +138,7 @@ def _community_scope(case_id: str, board: str | None):
         raise HTTPException(409, "사고유형을 먼저 선택해 주세요")
     chart_no = chart["chart_no"]
     if board is not None and board != chart_no:
-        raise HTTPException(409, "사고유형이 바뀌었습니다. 사고해결방을 다시 열어 주세요")
+        raise HTTPException(409, "사고유형이 바뀌었습니다. 공유자 소통공간을 다시 열어 주세요")
     return chart_no
 
 
@@ -161,7 +171,7 @@ def _title(value: str):
     return title
 
 
-def _post_view(post: dict, viewer_id: str | None, reporter_id: str | None):
+def _post_view(post: dict, viewer_id: str | None, reporter_id: str | None, owner_id: str | None = None):
     author_id = post.pop("author_id")
     is_author = viewer_id is not None and viewer_id == author_id
     post["title"] = post["title"] or _legacy_title(post["text"])
@@ -169,17 +179,25 @@ def _post_view(post: dict, viewer_id: str | None, reporter_id: str | None):
     post["can_edit"] = is_author
     post["can_delete"] = is_author
     post["can_report"] = reporter_id is None or reporter_id != author_id
+    post["visible_to_all"] = bool(post.get("visible_to_all"))
+    post["can_publish"] = bool(owner_id and viewer_id == owner_id and author_id and author_id.startswith("share:"))
     if "section" in post:
         post["section"] = _section_label(post["section"])
     return post
 
 
-def _posts(case_id: str, section: str, viewer_id: str | None = None, reporter_id: str | None = None, *, chart_no: str):
+def _posts(case_id: str, section: str, viewer_id: str | None = None, reporter_id: str | None = None,
+           *, chart_no: str, share_filter: str | None = None):
     rows = list_bang_posts(case_id, _scoped_section(chart_no, section))
+    owner_id = get_created_case(case_id)["owner_id"]
     posts = []
     for post in rows:
+        if viewer_id != owner_id and post["author_id"] not in (owner_id, viewer_id) and not post.get("visible_to_all"):
+            continue
+        if viewer_id == owner_id and share_filter and post["author_id"] not in (owner_id, "share:" + share_filter):
+            continue
         post.pop("section")
-        posts.append(_post_view(post, viewer_id, reporter_id or viewer_id))
+        posts.append(_post_view(post, viewer_id, reporter_id or viewer_id, owner_id))
     return {"section": section, "posts": posts}
 
 
@@ -193,10 +211,13 @@ def _comment_view(comment: dict, viewer_id: str | None):
     return {**comment, "can_edit": is_author, "can_delete": is_author}
 
 
-def _comments(case_id: str, post_id: int, viewer_id: str | None = None, *, reporter_id: str | None = None):
+def _comments(case_id: str, post_id: int, viewer_id: str | None = None, *, reporter_id: str | None = None,
+              allowed_authors: set[str] | None = None):
     comments = list_bang_comments(case_id, post_id)
     if comments is None:
         raise HTTPException(404, "게시글이 없습니다")
+    if allowed_authors is not None:
+        comments = [comment for comment in comments if comment["author_id"] in allowed_authors]
     if reporter_id:
         for comment in comments:
             if comment["author_id"] == reporter_id:
@@ -228,6 +249,24 @@ def _shared_case_id(token: str):
     return record["id"]
 
 
+def _share_author(token: str):
+    return "share:" + sha256(token.encode()).hexdigest()
+
+
+def _share_context(token: str):
+    record = shared_case(token)
+    if not record:
+        raise HTTPException(404, "공유 링크가 없거나 취소되었습니다")
+    return record["id"], _share_author(token)
+
+
+def _share_visible(case_id: str, author_id: str, post: dict):
+    owner_id = get_created_case(case_id)["owner_id"]
+    if post["author_id"] not in (owner_id, author_id) and not post.get("visible_to_all"):
+        raise HTTPException(404, "게시글이 없습니다")
+    return post
+
+
 def _target_post(case_id: str, target: str):
     if target in EXAMPLE_SECTIONS:
         post_id = _example_post_id(case_id, target, create=True)
@@ -243,6 +282,8 @@ def _target_post(case_id: str, target: str):
 
 def _share_target(case_id: str, target: str, *, source_token: str | None = None):
     post = _target_post(case_id, target)
+    if post["author_id"] and post["author_id"].startswith("share:") and not post.get("visible_to_all"):
+        raise HTTPException(403, "이 공유자 글은 모든 공유자에게 공개된 뒤 링크를 만들 수 있습니다")
     token = create_bang_post_share(case_id, post["id"], source_token=source_token)
     if not token:
         raise HTTPException(404, "게시글이 없습니다")
@@ -320,10 +361,13 @@ def _comment_text(body: BangExampleComment, example_key: str | None):
     return _text(body, "답글" if is_reply else "댓글"), is_reply
 
 
-def _board_metadata(case_id: str):
+def _board_metadata(case_id: str, *, share_label: str | None = None):
     chart = _community_chart(case_id)
     return {"sections": BANG_SECTIONS, "max_title": BANG_MAX_TITLE, "max_text": BANG_MAX_TEXT,
             "community_chart": chart,
+            "share_label": share_label,
+            "share_links": [{"id": row["id"], "label": row["label"], "revoked_at": row["revoked_at"]}
+                            for row in list_share_links(case_id)] if share_label is None else [],
             "attachments": {"extensions": list(ATTACHMENT_TYPES), "max_files": MAX_ATTACHMENTS,
                             "max_file_bytes": MAX_ATTACHMENT_BYTES, "max_total_bytes": MAX_TOTAL_ATTACHMENT_BYTES},
             "notice": "이 사건의 게시글과 댓글만 표시합니다. 파일을 첨부하기 전에 개인정보를 가려 주세요."}
@@ -336,10 +380,21 @@ def case_bang_sections(case_id: str):
 
 
 @router.get("/api/cases/{case_id}/bang/{section}")
-def case_bang_list(case_id: str, section: str, request: Request, board: str | None = None):
+def case_bang_list(case_id: str, section: str, request: Request, board: str | None = None,
+                   share: str | None = None):
     _require_section(section)
     _require_case(case_id)
-    return _posts(case_id, section, current_user(request)["id"], chart_no=_community_scope(case_id, board))
+    if share and share not in {row["id"] for row in list_share_links(case_id)}:
+        raise HTTPException(400, "없는 공유자입니다")
+    return _posts(case_id, section, current_user(request)["id"],
+                  chart_no=_community_scope(case_id, board), share_filter=share)
+
+
+@router.put("/api/cases/{case_id}/bang/{post_id}/visibility")
+def case_bang_visibility(case_id: str, post_id: BangId, body: BangVisibility):
+    if not set_bang_post_visibility(case_id, post_id, body.visible_to_all):
+        raise HTTPException(404, "공개 설정할 공유자 글이 없습니다")
+    return {"visible_to_all": body.visible_to_all}
 
 
 @router.post("/api/cases/{case_id}/bang/posts/{target}/share", status_code=201)
@@ -426,6 +481,33 @@ def case_bang_edit(case_id: str, post_id: BangId, body: BangEdit, request: Reque
     return {"title": title, "text": text, "edited_at": edited_at}
 
 
+async def _edit_post_with_attachments(case_id: str, post_id: int, author_id: str, request: Request):
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > MAX_ATTACHMENT_REQUEST:
+            raise HTTPException(413, "파일은 개당 10MB, 합계 20MB까지 첨부할 수 있습니다")
+        payload.extend(chunk)
+    try:
+        body = BangEditWithAttachments.model_validate_json(payload)
+    except ValidationError as error:
+        raise HTTPException(400, "첨부 파일 목록과 내용을 확인해 주세요") from error
+    title, text = _title(body.title), _text(body, "게시글")
+    attachments = await run_in_threadpool(_decode_attachments, body.attachments)
+    try:
+        edited_at = await run_in_threadpool(update_bang_post_with_attachments, case_id, post_id, author_id,
+                                            title, text, body.keep_attachment_ids, attachments)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from error
+    if edited_at is None:
+        raise HTTPException(404, "수정할 수 있는 게시글이 없습니다")
+    return {"title": title, "text": text, "edited_at": edited_at}
+
+
+@router.patch("/api/cases/{case_id}/bang/{post_id}/with-attachments")
+async def case_bang_edit_with_attachments(case_id: str, post_id: BangId, request: Request):
+    return await _edit_post_with_attachments(case_id, post_id, (await run_in_threadpool(current_user, request))["id"], request)
+
+
 @router.delete("/api/cases/{case_id}/bang/{post_id}", status_code=204)
 def case_bang_delete(case_id: str, post_id: BangId, request: Request):
     if not delete_bang_post(case_id, post_id, current_user(request)["id"]):
@@ -493,35 +575,87 @@ def _delete_comment(case_id: str, post_id: int, comment_id: int, author_id: str 
 
 @router.get("/api/shared/{token}/bang")
 def shared_bang_sections(token: str):
-    return _board_metadata(_shared_case_id(token))
+    record = shared_case(token)
+    if not record:
+        raise HTTPException(404, "공유 링크가 없습니다")
+    return _board_metadata(record["id"], share_label=record["share_label"])
 
 
 @router.get("/api/shared/{token}/bang/{section}")
 def shared_bang_list(token: str, section: str, request: Request, board: str | None = None):
-    record = shared_case(token)
-    if not record or section not in BANG_SECTIONS:
-        raise HTTPException(404, "공유 링크 또는 게시판이 없습니다")
-    case_id = record["id"]
-    return _posts(case_id, section, reporter_id=(current_user(request) or {}).get("id"), chart_no=_community_scope(case_id, board))
+    _require_section(section)
+    case_id, author_id = _share_context(token)
+    return _posts(case_id, section, author_id, reporter_id=(current_user(request) or {}).get("id"),
+                  chart_no=_community_scope(case_id, board))
+
+
+@router.post("/api/shared/{token}/bang/{section}")
+def shared_bang_post(token: str, section: str, body: BangPost, board: str | None = None):
+    _require_section(section)
+    case_id, author_id = _share_context(token)
+    return _create_post(case_id, section, body, author_id, board=board)
+
+
+@router.post("/api/shared/{token}/bang/{section}/with-attachments", status_code=201)
+async def shared_bang_post_with_attachments(token: str, section: str, request: Request, board: str | None = None):
+    _require_section(section)
+    case_id, author_id = await run_in_threadpool(_share_context, token)
+    payload = bytearray()
+    async for chunk in request.stream():
+        if len(payload) + len(chunk) > MAX_ATTACHMENT_REQUEST:
+            raise HTTPException(413, "파일은 개당 10MB, 합계 20MB까지 첨부할 수 있습니다")
+        payload.extend(chunk)
+    try:
+        body = BangPostWithAttachments.model_validate_json(payload)
+    except ValidationError as error:
+        raise HTTPException(400, "첨부 파일 개수, 이름 또는 크기를 확인해 주세요") from error
+    attachments = await run_in_threadpool(_decode_attachments, body.attachments)
+    return await run_in_threadpool(_create_post, case_id, section, body, author_id, attachments=attachments, board=board)
+
+
+@router.patch("/api/shared/{token}/bang/{post_id}")
+def shared_bang_edit(token: str, post_id: BangId, body: BangEdit):
+    case_id, author_id = _share_context(token)
+    title, text = _title(body.title), _text(body, "게시글")
+    edited_at = update_bang_post(case_id, post_id, author_id, title, text)
+    if edited_at is None:
+        raise HTTPException(404, "수정할 수 있는 게시글이 없습니다")
+    return {"title": title, "text": text, "edited_at": edited_at}
+
+
+@router.patch("/api/shared/{token}/bang/{post_id}/with-attachments")
+async def shared_bang_edit_with_attachments(token: str, post_id: BangId, request: Request):
+    case_id, author_id = await run_in_threadpool(_share_context, token)
+    return await _edit_post_with_attachments(case_id, post_id, author_id, request)
+
+
+@router.delete("/api/shared/{token}/bang/{post_id}", status_code=204)
+def shared_bang_delete(token: str, post_id: BangId):
+    case_id, author_id = _share_context(token)
+    if not delete_bang_post(case_id, post_id, author_id):
+        raise HTTPException(404, "삭제할 수 있는 게시글이 없습니다")
+    return Response(status_code=204)
 
 
 @router.post("/api/shared/{token}/bang/posts/{target}/share", status_code=201)
 def shared_bang_post_share(token: str, target: str):
-    return _share_target(_shared_case_id(token), target, source_token=token)
+    case_id, author_id = _share_context(token)
+    _share_visible(case_id, author_id, _target_post(case_id, target))
+    return _share_target(case_id, target, source_token=token)
 
 
 @router.post("/api/shared/{token}/bang/posts/{target}/reports", status_code=201)
 def shared_bang_post_report(token: str, target: str, body: BangReport, request: Request):
     reporter_id = _reported_by(request)
-    case_id = _shared_case_id(token)
-    return _report_post(case_id, _target_post(case_id, target), reporter_id, body)
+    case_id, author_id = _share_context(token)
+    return _report_post(case_id, _share_visible(case_id, author_id, _target_post(case_id, target)), reporter_id, body)
 
 
 @router.post("/api/shared/{token}/bang/posts/{target}/comments/{comment_key}/reports", status_code=201)
 def shared_bang_comment_report(token: str, target: str, comment_key: str, body: BangReport, request: Request):
     reporter_id = _reported_by(request)
-    case_id = _shared_case_id(token)
-    return _report_comment(case_id, _target_post(case_id, target), comment_key, reporter_id, body)
+    case_id, author_id = _share_context(token)
+    return _report_comment(case_id, _share_visible(case_id, author_id, _target_post(case_id, target)), comment_key, reporter_id, body)
 
 
 @router.get("/api/community-posts/{token}")
@@ -603,26 +737,74 @@ def public_bang_comment_report(token: str, comment_key: str, body: BangReport, r
 
 @router.get("/api/shared/{token}/bang/{post_id}/attachments")
 def shared_bang_attachments(token: str, post_id: BangId):
-    record = shared_case(token)
-    if not record:
-        raise HTTPException(404, "공유 링크가 없습니다")
-    return {"attachments": list_bang_attachments(record["id"], post_id)}
+    case_id, author_id = _share_context(token)
+    post = get_bang_post(case_id, post_id)
+    if not post:
+        raise HTTPException(404, "게시글이 없습니다")
+    _share_visible(case_id, author_id, post)
+    return {"attachments": list_bang_attachments(case_id, post_id)}
 
 
 @router.get("/api/shared/{token}/bang/{post_id}/attachments/{attachment_id}")
 def shared_bang_attachment(token: str, post_id: BangId, attachment_id: BangId, download: bool = False):
-    record = shared_case(token)
-    if not record:
-        raise HTTPException(404, "공유 링크가 없습니다")
-    return _attachment_response(record["id"], post_id, attachment_id, download)
+    case_id, author_id = _share_context(token)
+    post = get_bang_post(case_id, post_id)
+    if not post:
+        raise HTTPException(404, "게시글이 없습니다")
+    _share_visible(case_id, author_id, post)
+    return _attachment_response(case_id, post_id, attachment_id, download)
 
 
 @router.get("/api/shared/{token}/bang/{post_id}/comments")
 def shared_bang_comments(token: str, post_id: BangId, request: Request):
-    record = shared_case(token)
-    if not record:
-        raise HTTPException(404, "공유 링크가 없습니다")
-    return _comments(record["id"], post_id, reporter_id=(current_user(request) or {}).get("id"))
+    case_id, author_id = _share_context(token)
+    post = get_bang_post(case_id, post_id)
+    if not post:
+        raise HTTPException(404, "게시글이 없습니다")
+    _share_visible(case_id, author_id, post)
+    allowed = None if post.get("visible_to_all") else {get_created_case(case_id)["owner_id"], author_id}
+    return _comments(case_id, post_id, author_id, reporter_id=(current_user(request) or {}).get("id"),
+                     allowed_authors=allowed)
+
+
+@router.post("/api/shared/{token}/bang/{post_id}/comments", status_code=201)
+def shared_bang_comment(token: str, post_id: BangId, body: BangComment):
+    case_id, author_id = _share_context(token)
+    post = get_bang_post(case_id, post_id)
+    if not post:
+        raise HTTPException(404, "게시글이 없습니다")
+    _share_visible(case_id, author_id, post)
+    if body.parent_id and not post.get("visible_to_all"):
+        owner_id = get_created_case(case_id)["owner_id"]
+        visible_ids = {row["id"] for row in list_bang_comments(case_id, post_id) or []
+                       if row["author_id"] in (owner_id, author_id)}
+        if body.parent_id not in visible_ids:
+            raise HTTPException(404, "답글을 달 수 있는 댓글이 없습니다")
+    comment = add_bang_comment(case_id, post_id, _text(body, "답글" if body.parent_id else "댓글"),
+                               author_id, parent_id=body.parent_id)
+    if comment is None:
+        raise HTTPException(404, "답글을 달 수 있는 댓글이 없습니다" if body.parent_id else "게시글이 없습니다")
+    return _comment_view(comment, author_id)
+
+
+@router.patch("/api/shared/{token}/bang/{post_id}/comments/{comment_id}")
+def shared_bang_edit_comment(token: str, post_id: BangId, comment_id: BangId, body: BangText):
+    case_id, author_id = _share_context(token)
+    post = get_bang_post(case_id, post_id)
+    if not post:
+        raise HTTPException(404, "게시글이 없습니다")
+    _share_visible(case_id, author_id, post)
+    return _edit_comment(case_id, post_id, comment_id, author_id, body)
+
+
+@router.delete("/api/shared/{token}/bang/{post_id}/comments/{comment_id}", status_code=204)
+def shared_bang_delete_comment(token: str, post_id: BangId, comment_id: BangId):
+    case_id, author_id = _share_context(token)
+    post = get_bang_post(case_id, post_id)
+    if not post:
+        raise HTTPException(404, "게시글이 없습니다")
+    _share_visible(case_id, author_id, post)
+    return _delete_comment(case_id, post_id, comment_id, author_id)
 
 
 @router.get("/api/shared/{token}/bang/examples/{example_key}/comments")

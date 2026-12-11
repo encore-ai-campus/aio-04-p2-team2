@@ -102,7 +102,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 - 로그인 화면의 간편로그인 상태(Supabase 제공자 켜짐 여부)는 서버가 켜질 때 미리 받아 1분 동안 저장합니다. 1분이 지나면 이전 상태를 바로 보여 주고 뒤에서 새로 받습니다.
 - 설정값: `backend/app/db/auth_store.py`의 `SESSION_DAYS`, `IDLE_DAYS` 등
 
-첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·사고 경위 맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 사건 상단의 [사고해결방]에서 제목과 본문이 있는 글을 작성하고 댓글을 남길 수 있습니다. 공유 링크에서는 글과 댓글을 읽을 수 있습니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 사건과 게시판 데이터를 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
+첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·사고 경위 맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 사건 상단의 [공유자 소통공간]에서 글과 댓글을 작성할 수 있습니다. 사건별 공유 링크에 명칭을 붙여 여러 개 만들 수 있고, 각 링크로 작성한 글과 댓글의 작성자는 해당 명칭으로 표시됩니다. 공유자는 DMA 사용자의 글과 같은 링크의 글을 보며, DMA 사용자가 별도로 전체 공개한 다른 공유자의 글도 볼 수 있습니다. DMA 사용자는 전체 글을 보고 링크별로 필터링할 수 있습니다. 공유자는 자신의 글을 수정하거나 목록에서 숨길 수 있으며, 공유 취소된 링크로는 더 이상 접근할 수 없습니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 사건과 게시판 데이터를 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
 
 ## 신규 사건 시험
 
@@ -189,7 +189,7 @@ Free 플랜은 15분 동안 요청이 없으면 잠들고, 깨는 데 약 1분 �
 - `render.yaml`: Render 배포 설정(Blueprint)
 - `.github/workflows/ci.yml`: PR과 `main` push 검사(백엔드 테스트, 프론트엔드 빌드)
 - `backend/app/main.py`: FastAPI 진입점
-- `backend/app/api/routes/`: 이메일 로그인·세션, 사건, 분석, 자료, 공유, 사고해결방 API
+- `backend/app/api/routes/`: 이메일 로그인·세션, 사건, 분석, 자료, 공유, 공유자 소통공간 API
 - `backend/app/services/`: 사건 화면 구성, 사고유형·근인맵·견적 분석, 계산, LLM
 - `backend/app/db/`: 저장소 선택, Supabase·SQLite 저장
 - `backend/app/data/`: 사고유형·증거 기준 데이터

@@ -33,7 +33,6 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   const [message, setMessage] = useState('')
   const [selectedNode, setSelectedNode] = useState(null)
   const [selectedTimeline, setSelectedTimeline] = useState(null)
-  const [shareLink, setShareLink] = useState('')
 
   const load = async (replaceForm = false) => {
     const response = await fetch(`/api/cases/${item.id}/workspace`)
@@ -126,7 +125,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
           savingInput={saving} onChanged={load} onSelected={() => changeTab('자료 추천')} />} />}
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={() => changeTab('사건 정보')} onDirtyChange={value => { unsaved.current = value }} />}
       {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
-      {tab === '사건 공유' && <ShareTab caseId={item.id} shareLink={shareLink} setShareLink={setShareLink} onMessage={setMessage} onError={setError} />}
+      {tab === '사건 공유' && <ShareTab caseId={item.id} onMessage={setMessage} onError={setError} />}
       {tab === COMMUNITY_TAB && <Bang key={item.id} caseId={item.id} />}
     </main>
     <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={() => changeTab('사건 정보')} />
