@@ -176,8 +176,9 @@ alter table accident.auth_sessions add column if not exists last_seen_at timesta
 | `SUPABASE_URL` | 로컬 `.env`와 같은 Session pooler `postgresql://` 주소. 비우면 SQLite로 실행되어 재배포 때 데이터가 사라집니다 |
 | `SUPABASE_AUTH_URL`, `SUPABASE_ANON_KEY` | 로컬 `.env`와 같은 값 |
 | `AUTH_EMAIL_KEY` | **로컬 `.env`와 같은 값**. DB에 저장된 이메일이 이 키로 암호화되어 있습니다 |
-| `AUTH_BASE_URL` | 배포 주소 `https://<서비스 이름>.onrender.com` (끝의 `/` 없음) |
 | `LLM_API_KEY` | AI 기능에 쓰는 OpenAI 키 |
+
+`AUTH_BASE_URL`은 넣지 않아도 됩니다. 비어 있으면 앱이 Render가 넣어 주는 서비스 주소(`RENDER_EXTERNAL_URL`)를 간편로그인 리다이렉트 주소로 씁니다. 사용자 지정 도메인처럼 다른 주소로 덮어쓸 때만 `AUTH_BASE_URL`을 넣습니다.
 
 배포 주소가 정해지면 Supabase **Authentication → URL Configuration**의 Redirect URLs에 `https://<서비스 이름>.onrender.com/**`를 추가합니다([3. 앱 주소와 리다이렉트](#3-앱-주소와-리다이렉트)). 메일 확인 링크는 Site URL을 쓰므로 배포 사이트에서 메일 로그인을 하려면 Site URL도 배포 주소로 바꿉니다. 그동안은 로컬에서 요청한 메일 링크도 배포 주소로 열립니다.
 

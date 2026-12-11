@@ -34,7 +34,9 @@ export const sendChange = async (url, options, fallback) => {
 export const refresh = async onChanged => {
   try { await onChanged() } catch { throw new Error('저장은 됐지만 화면을 갱신하지 못했습니다. 같은 작업을 다시 하지 말고, 새로고침한 뒤 사건을 다시 열어 확인해 주세요.') }
 }
-export const progressLabel = progress => progress < 100 ? `올리는 중 ${progress}%` : '저장 중…'
+// 서버(materials.py)의 DUPLICATE와 같은 문구
+export const DUPLICATE = '이미 같은 내용의 견적서가 등록된 상태입니다'
+export const progressLabel =progress => progress < 100 ? `올리는 중 ${progress}%` : '저장 중…'
 
 // 추천 자료와 추가 자료가 같이 쓰는 한 줄: 왼쪽 이름, 오른쪽 파일 상자.
 // 고르거나 끌어다 놓으면 바로 올린다. 여러 개는 순서대로, 안 되는 파일은 건너뛰고 이유를 모아 알린다.
@@ -58,8 +60,13 @@ export function FileRow({ name, head, headers, blocked = '', files, caseId, file
         const problem = checkFile(file)
         if (problem) { failed.push(`${file.name}: ${problem}`); continue }
         setSending(file.name); setProgress(0)
+        const send = extra => sendFile(`/api/cases/${caseId}/files`, 'POST', file, { ...headers(file), ...extra }, setProgress)
         try {
-          await sendFile(`/api/cases/${caseId}/files`, 'POST', file, headers(file), setProgress)
+          try { await send() } catch (cause) {
+            if (cause.message !== DUPLICATE) throw cause
+            if (!window.confirm(`${DUPLICATE}. 중복 등록하시겠습니까?\n(파일: ${file.name})`)) continue
+            await send({ 'X-Allow-Duplicate': '1' })
+          }
         } catch (cause) { failed.push(`${file.name}: ${cause.message}`); continue }
         saved = true
         await refresh(onChanged)

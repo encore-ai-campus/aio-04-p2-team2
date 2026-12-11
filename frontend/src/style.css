@@ -288,8 +288,6 @@ button.cmnode.sel{outline:3px solid var(--navy);outline-offset:2px}
 }
 .spinner{width:36px;height:36px;border:4px solid var(--line);border-top-color:var(--navy);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-.result-summary{margin:10px 0;padding:10px 12px;border-radius:8px;background:#f5f8fc}
-.result-summary p{margin:4px 0}
 .title-edit{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%}
 .title-edit input{flex:1 1 140px;min-width:0;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font:inherit;font-weight:700}
 .title-edit input::placeholder{font-weight:400}

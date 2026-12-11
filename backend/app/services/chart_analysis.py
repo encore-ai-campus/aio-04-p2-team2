@@ -3,10 +3,6 @@
 This is a candidate finder, not a full copy of the official criteria or a fault decision.
 """
 
-import re
-
-import httpx
-
 from ..data.types_data import EVIDENCE
 
 SOURCE = "https://accident.knia.or.kr/standard"
@@ -51,8 +47,8 @@ FACTS = {
 MATERIALS = {
     "setting": [("E05", "현장 구조와 차량 위치를 확인"), ("E29", "사고 장소를 특정")],
     "pattern": [("E01", "차량 진행 방향과 충돌 순서를 확인"), ("E05", "파손 위치와 충돌 지점을 확인")],
-    "straight_signal": [("E01", "사고 당시 직진차 신호를 확인"), ("E03", "차량과 신호가 함께 보이는 영상 확보를 요청"), ("E22", "신호 현시를 대조")],
-    "left_signal": [("E01", "좌회전차의 진입 신호를 확인"), ("E03", "신호가 보이는 영상 확보를 요청"), ("E22", "신호 현시를 대조")],
+    "straight_signal": [("E01", "사고 당시 직진차 신호를 확인"), ("E03", "차량과 신호가 함께 보이는 영상 확보를 요청"), ("E22", "사고 당시 신호등 색을 확인")],
+    "left_signal": [("E01", "좌회전차의 진입 신호를 확인"), ("E03", "신호가 보이는 영상 확보를 요청"), ("E22", "사고 당시 신호등 색을 확인")],
     "left_lane": [("E06", "차로별 노면표시를 확인"), ("E01", "좌회전차의 출발 차로를 확인")],
     "lead_state": [("E01", "앞차의 주행·정차 및 앞선 사고 여부를 확인"), ("E05", "정차 위치와 파손 상태를 확인")],
     "parking_motion": [("E03", "주차구획 출차 장면 확보를 요청"), ("E05", "주차구획과 통로 위치를 확인")],
@@ -69,43 +65,6 @@ QUESTIONS = {
     "parking_motion": "주차 차량이 주차구획에서 나오는 중이었나요?",
     "lane_timing": "두 차량의 차로 변경은 거의 동시에 시작됐나요, 아니면 한쪽이 먼저 완료했나요?",
 }
-
-
-_RESULT_CACHE = {}
-
-
-def _twice(value):
-    """페이지에서 '100100'처럼 같은 숫자가 두 번 붙어 읽히는 경우를 한 번으로 줄인다."""
-    half = len(value) // 2
-    return value[:half] if len(value) % 2 == 0 and half and value[:half] * 2 == value else value
-
-
-def official_result(chart_no):
-    """공식 도표 페이지에서 과실 비율 결과를 읽어 저장한다. 실패하면 None (다음에 다시 읽는다)."""
-    chart = next((c for c in CHARTS if c["no"] == chart_no), None)
-    if not chart:
-        return None
-    if chart_no in _RESULT_CACHE:
-        return _RESULT_CACHE[chart_no]
-    try:
-        html = httpx.get(chart["url"], timeout=4).content.decode("utf-8", errors="replace")
-    except httpx.HTTPError:
-        return None
-    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
-    base = re.search(r"A 기본 과실\s*([\d ]+?)\s*B 기본 과실\s*([\d ]+?)\s*자동차", text)
-    final = re.findall(r"(\d[\d ]*?)\s*%\s*자동차\s*([AB])", text)
-    situation = re.findall(r"자동차\s*([AB])\s*:\s*(\S+ \S+)", text)
-    if not base or len(final) < 2 or len(situation) < 2:
-        return None
-    digits = lambda value: _twice(re.sub(r"\s", "", value))  # 페이지가 "0 0", "100 100"처럼 띄어 써서 공백을 지운다
-    result = {
-        "base": {"A": digits(base.group(1)), "B": digits(base.group(2))},
-        "final": {letter: digits(value) for value, letter in final[:2]},
-        "situation": {letter: state for letter, state in situation[:2]},
-        "source_url": chart["url"],
-    }
-    _RESULT_CACHE[chart_no] = result
-    return result
 
 
 def chart_options():
@@ -248,6 +207,5 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
             "unrecommended_files": [file for file in (files or [])
                                     if file["evidence_code"] not in {row["evidence_code"] for row in recommendations}
                                     and file["evidence_code"] != "E99"],
-            "result_summary": official_result(selected_chart_no) if selected else None,
             "source_url": SOURCE, "checked_at": CHECKED,
             "scope_note": "공식 도표 일부만 색인한 시범 기능입니다. 도표 원문과 개정 여부를 확인한 뒤 적용 여부를 판단해 주세요. 추천 자료는 공식 필수 제출 목록이 아닙니다."}

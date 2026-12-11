@@ -99,32 +99,31 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(owner.post(section, json={"text": "유형 미선택"}).status_code, 409)
         unselected_share = owner.post(f"{base}/share-links").json()["token"]
         self.assertEqual(visitor.get(f"/api/shared/{unselected_share}/bang/Q%26A").status_code, 409)
-        with patch("app.services.chart_analysis.official_result", return_value=None):
-            self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "253"}).status_code, 200)
-            metadata = owner.get(board).json()
-            self.assertEqual(metadata["community_chart"]["chart_no"], "253")
-            self.assertEqual(owner.get(section).json()["posts"], [])
-            self.assertEqual(owner.get(f"{section}?board=legacy").status_code, 409)
-            self.assertEqual(store.list_bang_posts(case["id"], "Q&A")[0]["title"], "유형 선택 전 글")
-            first = owner.post(f"{section}?board=253", json={"text": "추돌 게시판 글"}).json()["posts"][0]
-            share = owner.post(f"{board}/posts/{first['id']}/share").json()["token"]
-            self.assertEqual(visitor.get(f"/api/community-posts/{share}").json()["post"]["section"], "Q&A")
+        self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "253"}).status_code, 200)
+        metadata = owner.get(board).json()
+        self.assertEqual(metadata["community_chart"]["chart_no"], "253")
+        self.assertEqual(owner.get(section).json()["posts"], [])
+        self.assertEqual(owner.get(f"{section}?board=legacy").status_code, 409)
+        self.assertEqual(store.list_bang_posts(case["id"], "Q&A")[0]["title"], "유형 선택 전 글")
+        first = owner.post(f"{section}?board=253", json={"text": "추돌 게시판 글"}).json()["posts"][0]
+        share = owner.post(f"{board}/posts/{first['id']}/share").json()["token"]
+        self.assertEqual(visitor.get(f"/api/community-posts/{share}").json()["post"]["section"], "Q&A")
 
-            self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "245"}).status_code, 200)
-            self.assertEqual(owner.get(section).json()["posts"], [])
-            self.assertEqual(owner.post(f"{section}?board=253", json={"text": "오래 열어둔 화면"}).status_code, 409)
-            second = owner.post(f"{section}?board=245", json={"text": "다른 유형 글"}).json()["posts"][0]
-            token = owner.post(f"{base}/share-links").json()["token"]
-            self.assertEqual(visitor.get(f"/api/shared/{token}/bang/Q%26A").json()["posts"][0]["id"], second["id"])
+        self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "245"}).status_code, 200)
+        self.assertEqual(owner.get(section).json()["posts"], [])
+        self.assertEqual(owner.post(f"{section}?board=253", json={"text": "오래 열어둔 화면"}).status_code, 409)
+        second = owner.post(f"{section}?board=245", json={"text": "다른 유형 글"}).json()["posts"][0]
+        token = owner.post(f"{base}/share-links").json()["token"]
+        self.assertEqual(visitor.get(f"/api/shared/{token}/bang/Q%26A").json()["posts"][0]["id"], second["id"])
 
-            other = owner.post("/api/cases", json={"title": "별도 사건", "accident_date": "2026-11-18"}).json()
-            other_base = f"/api/cases/{other['id']}"
-            owner.put(f"{other_base}/input", json={"statement": "앞차를 추돌했습니다."})
-            owner.put(f"{other_base}/selected-chart", json={"chart_no": "245"})
-            self.assertEqual(owner.get(f"{other_base}/bang/Q%26A").json()["posts"], [])
+        other = owner.post("/api/cases", json={"title": "별도 사건", "accident_date": "2026-11-18"}).json()
+        other_base = f"/api/cases/{other['id']}"
+        owner.put(f"{other_base}/input", json={"statement": "앞차를 추돌했습니다."})
+        owner.put(f"{other_base}/selected-chart", json={"chart_no": "245"})
+        self.assertEqual(owner.get(f"{other_base}/bang/Q%26A").json()["posts"], [])
 
-            self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "253"}).status_code, 200)
-            self.assertEqual([post["id"] for post in owner.get(section).json()["posts"]], [first["id"]])
+        self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "253"}).status_code, 200)
+        self.assertEqual([post["id"] for post in owner.get(section).json()["posts"]], [first["id"]])
 
     def test_community_shared_post_allows_guest_comments_and_owns_them_by_browser(self):
         owner, guest, visitor = _client(), TestClient(app), TestClient(app)

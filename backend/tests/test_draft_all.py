@@ -52,6 +52,16 @@ class DraftAllTest(unittest.TestCase):
         self.assertTrue(view["timeband_ai"]["total"] >= 1 and view["causemap_ai"]["total"] >= 1)
         self.assertEqual(view["timeband_ai"]["confirmed"] + view["causemap_ai"]["confirmed"], 0)
 
+    def test_last_run_report_stays_for_reopened_screen(self):
+        # 탭을 옮겼다 돌아와 화면을 다시 열어도 마지막 진행 보고가 남는다.
+        base = f"/api/cases/{self.case_id}/analysis"
+        self.assertIsNone(self.client.get(base).json()["last_run"])
+        self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": "2026-12-05 08:40 교차로에서 부딪쳤습니다."})
+        steps = self.client.post(self.url).json()["steps"]
+        self.assertEqual(self.client.get(base).json()["last_run"], steps)
+        steps = self.client.post(f"{base}/restore-previous").json()["steps"]  # [이전으로]도 진행 보고를 바꾼다
+        self.assertEqual(self.client.get(base).json()["last_run"], steps)
+
     def test_one_failure_does_not_stop_the_other(self):
         self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": "2026-12-05 교차로에서 부딪쳤습니다."})
         with mock.patch.object(timeband_agent, "run", side_effect=RuntimeError("secret-key-xyz")):

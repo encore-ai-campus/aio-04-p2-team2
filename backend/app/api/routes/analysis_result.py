@@ -47,7 +47,8 @@ def analysis_result(case_id: str):
             "causemap_ai": _causemap_view(case_id, record, snapshot),
             "calc_check": _calc_check(case_id, record, snapshot),
             "ratio": _ratio(case_id, record, snapshot),
-            "scene": _scene_view(case_id, record, snapshot)}
+            "scene": _scene_view(case_id, record, snapshot),
+            "last_run": memory.get_last_run(case_id)}  # 마지막 진행 보고. 탭을 옮겨 화면을 다시 열어도 보여 준다
 
 
 def _make_timeband(case_id, record, snapshot):
@@ -331,6 +332,7 @@ def draft_all(case_id: str):
         message = " · ".join(text for text in (result.get("message", ""), compare and compare["text"]) if text)
         steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
                       "compare": compare, "message": message})
+    memory.save_last_run(case_id, steps)
     return {"steps": steps, "fake_ai": fake_ai.on()}
 
 
@@ -345,6 +347,7 @@ def restore_previous(case_id: str):
                           "message": "이전 결과로 돌아갔습니다."})
         else:
             steps.append({"name": name, "key": key, "status": "그대로", "message": "이전 결과가 없습니다."})
+    memory.save_last_run(case_id, steps)
     return {"steps": steps, "fake_ai": fake_ai.on()}
 
 
