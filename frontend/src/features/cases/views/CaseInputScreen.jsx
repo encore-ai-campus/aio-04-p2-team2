@@ -8,6 +8,7 @@ const DOCUMENT_LABELS = {
   unknown: '문서 종류 확인 필요'
 }
 const FIELD_LABELS = {
+  accident_date: '사고일',
   place: '사고 장소',
   statement_time: '사고 시각',
   video_time: '영상 시계 시각',
@@ -27,16 +28,24 @@ async function requestDraft(caseId, endpoint, body, signal) {
   throw new Error('문서를 읽지 못했습니다. 서버를 확인하거나 내용을 직접 입력해 주세요.')
 }
 
-function mergeDrafts(documents) {
-  const input = {}, conflicts = []
+function comparable(value) {
+  return (value ?? '').normalize('NFC').trim().replace(/\s+/gu, ' ')
+}
+
+function groupDraftFields(documents) {
   const statements = documents.filter(document => document.document_type === 'statement' && document.input?.statement)
-  for (const [key, label] of Object.entries(FIELD_LABELS)) {
+  return Object.entries(FIELD_LABELS).map(([key, label]) => {
     const sources = key === 'statement' && statements.length ? statements : documents
-    const values = [...new Set(sources.map(document => document.input?.[key]).filter(Boolean))]
-    if (values.length === 1) input[key] = values[0]
-    if (values.length > 1) conflicts.push(label)
-  }
-  return { input, conflicts }
+    const values = new Map()
+    for (const document of sources) {
+      const value = document.input?.[key]
+      const normalized = comparable(value)
+      if (!normalized) continue
+      if (!values.has(normalized)) values.set(normalized, { value, sources: new Set() })
+      values.get(normalized).sources.add(document.filename || '입력한 사고 경위')
+    }
+    return { key, label, choices: [...values.values()] }
+  })
 }
 
 export default function CaseInputScreen({ item, view, form, setForm, onSubmit, busy }) {
@@ -50,6 +59,13 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
   const pendingExtraction = useRef(null)
   useEffect(() => () => pendingExtraction.current?.abort(), [])
   const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
+  const comparisons = groupDraftFields(documents).flatMap(field => {
+    const current = comparable(form[field.key])
+    const choices = field.choices.filter(choice => comparable(choice.value) !== current)
+    if (!choices.length || (!current && choices.length < 2)) return []
+    return [{ ...field, current: form[field.key], choices }]
+  })
+  const uploadedDocuments = documents.filter(document => document.filename)
   const extract = async () => {
     if (files.length > 6 || files.some(file => file.size > 10 * 1024 * 1024)) {
       setError('문서는 한 번에 6개, 파일 하나당 10MB까지 선택할 수 있습니다.')
@@ -59,9 +75,9 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
     pendingExtraction.current = controller
     setExtracting(true); setError(''); setNote(''); setDocuments([])
     try {
-      let input, note
+      let drafts, note
       if (files.length) {
-        const drafts = await Promise.all(files.map(async file => {
+        drafts = await Promise.all(files.map(async file => {
           try {
             return { ...await requestDraft(caseId, 'document-draft', file, controller.signal), filename: file.name }
           } catch (cause) {
@@ -69,30 +85,28 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
           }
         }))
         if (controller.signal.aborted) return
-        const merged = mergeDrafts(drafts)
-        input = merged.input
-        setDocuments(drafts)
-        note = merged.conflicts.length
-          ? `서류마다 값이 달라 다음 항목은 자동 입력하지 않았습니다. ${merged.conflicts.join(', ')}`
-          : Object.keys(input).length ? '자동 입력 결과를 확인한 뒤 저장해 주세요.' : '자동으로 채울 정보를 찾지 못했습니다.'
         if (!drafts.some(document => document.error)) {
           setFiles([])
-          fileInput.current.value = ''
+          if (fileInput.current) fileInput.current.value = ''
         }
       } else {
         const result = await requestDraft(caseId, 'statement-draft', form.statement, controller.signal)
         if (controller.signal.aborted) return
-        input = result.input
-        note = result.note || '자동 입력 결과를 확인한 뒤 저장해 주세요.'
+        drafts = [{ ...result, document_type: 'statement' }]
+        note = result.note
       }
+      const fields = groupDraftFields(drafts)
+      setDocuments(drafts)
       setForm(current => {
         const next = { ...current }
-        for (const [key, value] of Object.entries(input)) {
-          next[key] = value
+        for (const { key, choices } of fields) {
+          if (!comparable(current[key]) && choices.length === 1) next[key] = choices[0].value
         }
         return next
       })
-      setNote(note)
+      setNote(note || (fields.some(field => field.choices.length)
+        ? 'AI가 읽은 값을 확인한 뒤 사고 내용을 저장해 주세요.'
+        : '비교하거나 채울 수 있는 정보를 찾지 못했습니다.'))
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause.message)
     } finally {
@@ -108,9 +122,31 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
           <button type="button" className="pick cmbtn" onClick={extract} disabled={busy || extracting || !(files.length || form.statement.trim())}>{extracting ? '서류 읽는 중…' : 'AI로 사건 정보 채우기'}</button>
         </div>
         {files.length > 0 && <p className="wide sub">선택한 파일 {files.length}개</p>}
-        {documents.length > 0 && <ul className="wide" aria-label="서류별 분석 결과" aria-live="polite">
-          {documents.map((document, index) => <li key={index}>{document.filename} · {document.error || DOCUMENT_LABELS[document.document_type] || DOCUMENT_LABELS.unknown}</li>)}
+        {uploadedDocuments.length > 0 && <ul className="wide" aria-label="서류별 분석 결과" aria-live="polite">
+          {uploadedDocuments.map((document, index) => <li key={index}>{document.filename} · {document.error || DOCUMENT_LABELS[document.document_type] || DOCUMENT_LABELS.unknown}</li>)}
         </ul>}
+        {comparisons.length > 0 && <aside className="wide case-draft-review" aria-label="사건 정보 비교">
+          <h3 role="status">확인할 차이 {comparisons.length}개</h3>
+          {comparisons.map(({ key, label, current, choices }) => (
+            <div className="case-draft-difference" key={key}>
+              <h4>{label} <span className="badge diff">{comparable(current) ? '다름' : '서류 간 다름'}</span></h4>
+              <dl>
+                <div><dt>현재 사건 정보</dt><dd>{comparable(current) ? current : '미입력'}</dd></div>
+                {choices.map(choice => (
+                  <div key={choice.value}>
+                    <dt>AI가 읽은 값 <span className="sub">· {[...choice.sources].join(', ')}</span></dt>
+                    <dd>
+                      <p>{choice.value}</p>
+                      <button type="button" className="pick cmbtn"
+                        aria-label={`${[...choice.sources].join(', ')}에서 읽은 ${label} 값 사용`}
+                        disabled={busy || extracting} onClick={() => update(key, choice.value)}>이 값 사용</button>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </aside>}
         {error && <p className="wide warn" role="alert">{error}</p>}
         {note && <p className="wide sub" role="status">{note}</p>}
         <div className="wide"><button className="solid-button" disabled={busy || extracting}>{busy ? '저장 중…' : '사고 내용 저장'}</button></div>

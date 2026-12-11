@@ -103,22 +103,54 @@ def _db():
             text text not null,
             author_id text,
             parent_id integer references bang_comments(id) on delete set null,
+            example_parent_id integer,
             created_at text not null,
             edited_at text
         )""")
         comment_columns = {row[1] for row in connection.execute("pragma table_info(bang_comments)")}
-        if not {"author_id", "parent_id", "edited_at"} <= comment_columns:
+        if not {"author_id", "parent_id", "example_parent_id", "edited_at"} <= comment_columns:
             connection.execute("begin immediate")
             comment_columns = {row[1] for row in connection.execute("pragma table_info(bang_comments)")}
             if "author_id" not in comment_columns:
                 connection.execute("alter table bang_comments add column author_id text")
             if "parent_id" not in comment_columns:
                 connection.execute("alter table bang_comments add column parent_id integer references bang_comments(id) on delete set null")
+            if "example_parent_id" not in comment_columns:
+                connection.execute("alter table bang_comments add column example_parent_id integer")
             if "edited_at" not in comment_columns:
                 connection.execute("alter table bang_comments add column edited_at text")
             connection.commit()
         connection.execute("create index if not exists bang_comments_post_idx on bang_comments(post_id, id)")
         connection.execute("create index if not exists bang_comments_parent_idx on bang_comments(parent_id)")
+        connection.execute("""create table if not exists bang_attachments (
+            id integer primary key autoincrement,
+            post_id integer not null references bang_posts(id) on delete cascade,
+            name text not null,
+            mime text not null,
+            content blob not null
+        )""")
+        connection.execute("create index if not exists bang_attachments_post_idx on bang_attachments(post_id, id)")
+        connection.execute("""create table if not exists bang_post_shares (
+            token_hash text primary key,
+            post_id integer not null references bang_posts(id) on delete cascade,
+            source_share_hash text
+        )""")
+        connection.execute("create index if not exists bang_post_shares_post_idx on bang_post_shares(post_id)")
+        connection.execute("""create table if not exists bang_post_reports (
+            post_id integer not null references bang_posts(id) on delete cascade,
+            reporter_id text not null,
+            reason text not null,
+            created_at text not null,
+            primary key(post_id, reporter_id)
+        )""")
+        connection.execute("""create table if not exists bang_comment_reports (
+            post_id integer not null references bang_posts(id) on delete cascade,
+            comment_key text not null,
+            reporter_id text not null,
+            reason text not null,
+            created_at text not null,
+            primary key(post_id, comment_key, reporter_id)
+        )""")
         yield connection
         connection.commit()
     finally:
@@ -174,7 +206,7 @@ def get_case_input(case_id: str):
 
 def list_bang_posts(case_id, section, *, include_section=None):
     with _db() as connection:
-        rows = connection.execute("""select p.id, p.title, p.text, p.author_id, u.nickname as author_name,
+        rows = connection.execute("""select p.id, p.section, p.title, p.text, p.author_id, u.nickname as author_name,
             p.created_at as at, p.edited_at,
             (select count(*) from bang_comments where post_id = p.id) as comment_count
             from bang_posts p left join auth_users u on u.id = p.author_id
@@ -183,13 +215,82 @@ def list_bang_posts(case_id, section, *, include_section=None):
     return [dict(row) for row in rows]
 
 
-def add_bang_post(case_id, section, title, text, author_id, limit):
+def add_bang_post(case_id, section, title, text, author_id, limit, *, attachments=()):
     now = datetime.now(timezone.utc).isoformat()
     with _db() as connection:
-        cursor = connection.execute("""insert into bang_posts(case_id, section, title, text, author_id, created_at)
-            select ?, ?, ?, ?, ?, ? where (select count(*) from bang_posts where case_id = ? and section = ?) < ?""",
-            (case_id, section, title, text, author_id, now, case_id, section, limit))
-        return cursor.rowcount == 1
+        post = connection.execute("""insert into bang_posts(case_id, section, title, text, author_id, created_at)
+            select ?, ?, ?, ?, ?, ? where (select count(*) from bang_posts where case_id = ? and section = ?) < ?
+            returning id""", (case_id, section, title, text, author_id, now, case_id, section, limit)).fetchone()
+        if not post:
+            return False
+        if attachments:
+            connection.executemany("insert into bang_attachments(post_id, name, mime, content) values (?, ?, ?, ?)",
+                                   [(post["id"], *attachment) for attachment in attachments])
+        return True
+
+
+def list_bang_attachments(case_id, post_id):
+    with _db() as connection:
+        rows = connection.execute("""select a.id, a.name, a.mime from bang_attachments a
+            join bang_posts p on p.id = a.post_id where p.case_id = ? and p.id = ? order by a.id""",
+            (case_id, post_id)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_bang_attachment(case_id, post_id, attachment_id):
+    with _db() as connection:
+        row = connection.execute("""select a.name, a.mime, a.content from bang_attachments a
+            join bang_posts p on p.id = a.post_id where p.case_id = ? and p.id = ? and a.id = ?""",
+            (case_id, post_id, attachment_id)).fetchone()
+    return dict(row) if row else None
+
+
+def get_bang_post(case_id, post_id):
+    with _db() as connection:
+        row = connection.execute("""select p.id, p.section, p.title, p.text, p.author_id,
+            u.nickname as author_name, p.created_at as at, p.edited_at,
+            (select count(*) from bang_comments where post_id = p.id) as comment_count
+            from bang_posts p left join auth_users u on u.id = p.author_id where p.case_id = ? and p.id = ?""",
+            (case_id, post_id)).fetchone()
+    return dict(row) if row else None
+
+
+def create_bang_post_share(case_id, post_id, *, source_token=None):
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    source = hashlib.sha256(source_token.encode()).hexdigest() if source_token else None
+    with _db() as connection:
+        saved = connection.execute("""insert into bang_post_shares(token_hash, post_id, source_share_hash)
+            select ?, id, ? from bang_posts where case_id = ? and id = ?""", (digest, source, case_id, post_id))
+    return token if saved.rowcount else None
+
+
+def resolve_bang_post_share(token):
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with _db() as connection:
+        row = connection.execute("""select p.case_id, p.id from bang_post_shares s
+            join bang_posts p on p.id = s.post_id where s.token_hash = ?
+            and (s.source_share_hash is null or exists (select 1 from share_links source
+                where source.token_hash = s.source_share_hash and source.case_id = p.case_id))""", (digest,)).fetchone()
+    return dict(row) if row else None
+
+
+def add_bang_post_report(case_id, post_id, reporter_id, reason):
+    with _db() as connection:
+        saved = connection.execute("""insert into bang_post_reports(post_id, reporter_id, reason, created_at)
+            select id, ?, ?, ? from bang_posts where case_id = ? and id = ?
+            on conflict(post_id, reporter_id) do nothing""",
+            (reporter_id, reason, datetime.now(timezone.utc).isoformat(), case_id, post_id))
+    return saved.rowcount == 1
+
+
+def add_bang_comment_report(case_id, post_id, comment_key, reporter_id, reason):
+    with _db() as connection:
+        saved = connection.execute("""insert into bang_comment_reports(post_id, comment_key, reporter_id, reason, created_at)
+            select id, ?, ?, ?, ? from bang_posts where case_id = ? and id = ?
+            on conflict(post_id, comment_key, reporter_id) do nothing""",
+            (comment_key, reporter_id, reason, datetime.now(timezone.utc).isoformat(), case_id, post_id))
+    return saved.rowcount == 1
 
 
 def update_bang_post(case_id, post_id, author_id, title, text):
@@ -206,12 +307,16 @@ def delete_bang_post(case_id, post_id, author_id):
                                      (case_id, post_id, author_id)).rowcount
         if deleted:
             connection.execute("delete from bang_comments where post_id = ?", (post_id,))
+            connection.execute("delete from bang_attachments where post_id = ?", (post_id,))
+            connection.execute("delete from bang_post_shares where post_id = ?", (post_id,))
+            connection.execute("delete from bang_post_reports where post_id = ?", (post_id,))
+            connection.execute("delete from bang_comment_reports where post_id = ?", (post_id,))
         return deleted == 1
 
 
 def list_bang_comments(case_id, post_id):
     with _db() as connection:
-        rows = connection.execute("""select c.id, c.text, c.author_id, c.parent_id, u.nickname as author_name,
+        rows = connection.execute("""select c.id, c.text, c.author_id, c.parent_id, c.example_parent_id, u.nickname as author_name,
             c.created_at as at, c.edited_at
             from bang_posts p left join bang_comments c on c.post_id = p.id
             left join auth_users u on u.id = c.author_id
@@ -219,16 +324,16 @@ def list_bang_comments(case_id, post_id):
     return [dict(row) for row in rows if row["id"] is not None] if rows else None
 
 
-def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None):
+def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None, example_parent_id=None):
     now = datetime.now(timezone.utc).isoformat()
     with _db() as connection:
-        row = connection.execute("""insert into bang_comments(post_id, text, author_id, created_at, parent_id)
-            select p.id, ?, ?, ?, ? from bang_posts p where p.case_id = ? and p.id = ?
+        row = connection.execute("""insert into bang_comments(post_id, text, author_id, created_at, parent_id, example_parent_id)
+            select p.id, ?, ?, ?, ?, ? from bang_posts p where p.case_id = ? and p.id = ?
             and (? is null or exists(select 1 from bang_comments parent
-                where parent.id = ? and parent.post_id = p.id and parent.parent_id is null))
-            returning id, text, author_id, parent_id, created_at as at, edited_at,
+                where parent.id = ? and parent.post_id = p.id))
+            returning id, text, author_id, parent_id, example_parent_id, created_at as at, edited_at,
                 (select nickname from auth_users where id = bang_comments.author_id) as author_name""",
-            (text, author_id, now, parent_id, case_id, post_id, parent_id, parent_id)).fetchone()
+            (text, author_id, now, parent_id, example_parent_id, case_id, post_id, parent_id, parent_id)).fetchone()
     return dict(row) if row else None
 
 

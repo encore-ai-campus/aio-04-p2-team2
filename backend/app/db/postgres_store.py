@@ -119,10 +119,15 @@ def _ensure_community_schema():
         if _community_schema_ready:
             return
         with _conn() as connection:
-            row = connection.execute("""select count(*) = 6 as ready from information_schema.columns
+            row = connection.execute("""select count(*) = 7 and to_regclass('accident.bang_attachments') is not null
+                and to_regclass('accident.bang_post_shares') is not null
+                and to_regclass('accident.bang_post_reports') is not null
+                and to_regclass('accident.bang_comment_reports') is not null as ready
+                from information_schema.columns
                 where table_schema = 'accident' and (table_name, column_name) in
                     (('bang_posts', 'title'), ('bang_posts', 'author_id'), ('bang_posts', 'edited_at'),
-                     ('bang_comments', 'author_id'), ('bang_comments', 'parent_id'), ('bang_comments', 'edited_at'))""").fetchone()
+                     ('bang_comments', 'author_id'), ('bang_comments', 'parent_id'),
+                     ('bang_comments', 'example_parent_id'), ('bang_comments', 'edited_at'))""").fetchone()
             if not row["ready"]:
                 with connection.transaction():
                     connection.execute("select pg_advisory_xact_lock(604620202)")
@@ -132,24 +137,87 @@ def _ensure_community_schema():
 
 def list_bang_posts(case_id, section, *, include_section=None):
     _ensure_community_schema()
-    return _all("""select p.id, p.title, p.text, p.author_id, u.nickname as author_name, p.created_at as at, p.edited_at,
+    return _all("""select p.id, p.section, p.title, p.text, p.author_id, u.nickname as author_name, p.created_at as at, p.edited_at,
         (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
         from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
         where p.case_id = %s and p.section in (%s, %s) order by p.id desc""",
         (case_id, section, include_section or section))
 
 
-def add_bang_post(case_id, section, title, text, author_id, limit):
+def add_bang_post(case_id, section, title, text, author_id, limit, *, attachments=()):
     _ensure_community_schema()
     with _conn() as connection, connection.transaction():
         case = connection.execute("select id from accident.created_cases where id = %s for update", (case_id,)).fetchone()
         if not case:
             raise ValueError("사건이 없습니다")
-        cursor = connection.execute("""insert into accident.bang_posts(case_id, section, title, text, author_id)
+        post = connection.execute("""insert into accident.bang_posts(case_id, section, title, text, author_id)
             select %s, %s, %s, %s, %s
-            where (select count(*) from accident.bang_posts where case_id = %s and section = %s) < %s""",
-            (case_id, section, title, text, author_id, case_id, section, limit))
-        return cursor.rowcount == 1
+            where (select count(*) from accident.bang_posts where case_id = %s and section = %s) < %s
+            returning id""", (case_id, section, title, text, author_id, case_id, section, limit)).fetchone()
+        if not post:
+            return False
+        if attachments:
+            with connection.cursor() as cursor:
+                cursor.executemany("insert into accident.bang_attachments(post_id, name, mime, content) values (%s, %s, %s, %s)",
+                                   [(post["id"], *attachment) for attachment in attachments])
+        return True
+
+
+def list_bang_attachments(case_id, post_id):
+    _ensure_community_schema()
+    return _all("""select a.id, a.name, a.mime from accident.bang_attachments a
+        join accident.bang_posts p on p.id = a.post_id where p.case_id = %s and p.id = %s order by a.id""",
+        (case_id, post_id))
+
+
+def get_bang_attachment(case_id, post_id, attachment_id):
+    _ensure_community_schema()
+    return _first("""select a.name, a.mime, a.content from accident.bang_attachments a
+        join accident.bang_posts p on p.id = a.post_id where p.case_id = %s and p.id = %s and a.id = %s""",
+        (case_id, post_id, attachment_id))
+
+
+def get_bang_post(case_id, post_id):
+    _ensure_community_schema()
+    return _first("""select p.id, p.section, p.title, p.text, p.author_id,
+        u.nickname as author_name, p.created_at as at, p.edited_at,
+        (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
+        from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
+        where p.case_id = %s and p.id = %s""", (case_id, post_id))
+
+
+def create_bang_post_share(case_id, post_id, *, source_token=None):
+    _ensure_community_schema()
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    source = hashlib.sha256(source_token.encode()).hexdigest() if source_token else None
+    saved = _write("""insert into accident.bang_post_shares(token_hash, post_id, source_share_hash)
+        select %s, id, %s from accident.bang_posts where case_id = %s and id = %s for key share""", (digest, source, case_id, post_id))
+    return token if saved else None
+
+
+def resolve_bang_post_share(token):
+    _ensure_community_schema()
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    return _first("""select p.case_id, p.id from accident.bang_post_shares s
+        join accident.bang_posts p on p.id = s.post_id where s.token_hash = %s
+        and (s.source_share_hash is null or exists (select 1 from accident.share_links source
+            where source.token_hash = s.source_share_hash and source.case_id = p.case_id))""", (digest,))
+
+
+def add_bang_post_report(case_id, post_id, reporter_id, reason):
+    _ensure_community_schema()
+    return _write("""insert into accident.bang_post_reports(post_id, reporter_id, reason)
+        select id, %s, %s from accident.bang_posts where case_id = %s and id = %s for key share
+        on conflict(post_id, reporter_id) do nothing""", (reporter_id, reason, case_id, post_id)) == 1
+
+
+def add_bang_comment_report(case_id, post_id, comment_key, reporter_id, reason):
+    _ensure_community_schema()
+    return _write("""insert into accident.bang_comment_reports(post_id, comment_key, reporter_id, reason)
+        select id, %s, %s, %s from accident.bang_posts where case_id = %s and id = %s for key share
+        on conflict(post_id, comment_key, reporter_id) do nothing""",
+        (comment_key, reporter_id, reason, case_id, post_id)) == 1
 
 
 def update_bang_post(case_id, post_id, author_id, title, text):
@@ -168,23 +236,24 @@ def delete_bang_post(case_id, post_id, author_id):
 
 def list_bang_comments(case_id, post_id):
     _ensure_community_schema()
-    rows = _all("""select c.id, c.text, c.author_id, c.parent_id, u.nickname as author_name, c.created_at as at, c.edited_at
+    rows = _all("""select c.id, c.text, c.author_id, c.parent_id, c.example_parent_id, u.nickname as author_name,
+        c.created_at as at, c.edited_at
         from accident.bang_posts p left join accident.bang_comments c on c.post_id = p.id
         left join accident.auth_users u on u.id = c.author_id
         where p.case_id = %s and p.id = %s order by c.id""", (case_id, post_id))
     return [row for row in rows if row["id"] is not None] if rows else None
 
 
-def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None):
+def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None, example_parent_id=None):
     _ensure_community_schema()
-    return _row(_write("""insert into accident.bang_comments(post_id, text, author_id, parent_id)
-        select p.id, %s, %s, %s from accident.bang_posts p where p.case_id = %s and p.id = %s
+    return _row(_write("""insert into accident.bang_comments(post_id, text, author_id, parent_id, example_parent_id)
+        select p.id, %s, %s, %s, %s from accident.bang_posts p where p.case_id = %s and p.id = %s
         and (%s::bigint is null or exists(select 1 from accident.bang_comments parent
-            where parent.id = %s and parent.post_id = p.id and parent.parent_id is null for key share))
+            where parent.id = %s and parent.post_id = p.id for key share))
         for key share
-        returning id, text, author_id, parent_id, created_at as at, edited_at,
+        returning id, text, author_id, parent_id, example_parent_id, created_at as at, edited_at,
             (select nickname from accident.auth_users where id = bang_comments.author_id) as author_name""",
-        (text, author_id, parent_id, case_id, post_id, parent_id, parent_id)))
+        (text, author_id, parent_id, example_parent_id, case_id, post_id, parent_id, parent_id)))
 
 
 def update_bang_comment(case_id, post_id, comment_id, author_id, text):

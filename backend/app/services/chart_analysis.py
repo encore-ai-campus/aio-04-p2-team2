@@ -127,6 +127,27 @@ def validate_facts(value):
     return {k: v for k, v in value.items() if v != "unknown"}
 
 
+def _chart_candidate(chart, values, *, pattern_unknown=False):
+    checks = []
+    if pattern_unknown:
+        checks.append({"fact": "pattern", "label": FACTS["pattern"][0], "status": "미상"})
+    for key, expected, label in chart["conditions"]:
+        actual = values[key]
+        checks.append({"fact": key, "label": label, "status": "미상" if actual == "unknown" else "부합" if actual == expected else "불일치"})
+    status = "비적용 가능" if any(c["status"] == "불일치" for c in checks) else "추가 확인 필요" if any(c["status"] == "미상" for c in checks) else "조건상 후보"
+    return {"chart_no": chart["no"], "name": chart["name"], "status": status,
+            "conditions": checks, "source_url": chart["url"], "checked_at": CHECKED}
+
+
+def accident_text_candidates(analysis):
+    """Broaden the AI search when the rules could not identify any collision pattern."""
+    values = {fact["key"]: fact["value"] for fact in analysis["facts"]}
+    if analysis["candidates"] or values["pattern"] != "unknown":
+        return []
+    candidates = [_chart_candidate(chart, values, pattern_unknown=True) for chart in CHARTS]
+    return [row for row in candidates if row["status"] != "비적용 가능"]
+
+
 def analyze(statement="", place="", overrides=None, files=None, selected_chart_no=""):
     validate_chart_no(selected_chart_no)
     text = f"{place} {statement}".lower()
@@ -164,13 +185,7 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
     for chart in CHARTS:
         if chart["pattern"] not in ([values["pattern"]] if "pattern" in overrides or len(matches) <= 1 else matches):
             continue
-        checks = []
-        for key, expected, label in chart["conditions"]:
-            actual = values[key]
-            checks.append({"fact": key, "label": label, "status": "미상" if actual == "unknown" else "부합" if actual == expected else "불일치"})
-        status = "비적용 가능" if any(c["status"] == "불일치" for c in checks) else "추가 확인 필요" if any(c["status"] == "미상" for c in checks) else "조건상 후보"
-        candidates.append({"chart_no": chart["no"], "name": chart["name"], "status": status,
-                           "conditions": checks, "source_url": chart["url"], "checked_at": CHECKED})
+        candidates.append(_chart_candidate(chart, values))
     candidates.sort(key=lambda c: (c["status"] == "비적용 가능", c["status"] != "조건상 후보"))
     active = [c for c in candidates if c["status"] != "비적용 가능"]
     relevant = {"pattern"} | {check["fact"] for c in candidates for check in c["conditions"]}

@@ -1,17 +1,20 @@
 """Read accident documents and validate the fields proposed by the model."""
 
+import re
 from datetime import datetime
 from io import BytesIO
 from unicodedata import normalize
 
 from pypdf import PdfReader
 
+from ..db.case_record import validate_accident_date
 from . import llm
 from .created_case import validate_input
 
 
 DOCUMENT_TYPES = {"statement", "insurance_receipt", "police_confirmation"}
-EXTRACTABLE_FIELDS = ("place", "statement_time", "video_time", "photo_date")
+EXTRACTABLE_FIELDS = ("accident_date", "place", "statement_time", "video_time", "photo_date")
+_DATE_IN_QUOTE = re.compile(r"(?<!\d)(\d{4})(?:[-./]|년)(\d{1,2})(?:[-./]|월)(\d{1,2})(?!\d)")
 
 
 def _document_source(content: bytes) -> tuple[str, str]:
@@ -64,7 +67,13 @@ def validated_fields(fields: dict, names, source: str) -> dict:
         if name in ("place", "statement") and _normalized(value) not in quote:
             continue
         try:
-            clean = validate_input({name: value})[name]
+            if name == "accident_date":
+                clean = validate_accident_date(value)
+                target = tuple(map(int, clean.split("-")))
+                if not any(tuple(map(int, match)) == target for match in _DATE_IN_QUOTE.findall(quote)):
+                    continue
+            else:
+                clean = validate_input({name: value})[name]
         except ValueError:
             continue
         result[name] = datetime.strptime(clean, "%H:%M").strftime("%H:%M") if name.endswith("_time") else clean

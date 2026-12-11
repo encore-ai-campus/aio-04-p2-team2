@@ -41,6 +41,12 @@ def _client(name="user1"):
     return client
 
 
+def _community_case(client, title):
+    case = client.post("/api/cases", json={"title": title, "accident_date": "2026-11-17"}).json()
+    store.save_case_input(case["id"], {"selected_chart_no": "253"})
+    return case
+
+
 class LoginRequiredTest(unittest.TestCase):
     def test_case_api_needs_email_login(self):
         anonymous = TestClient(app)
@@ -81,9 +87,224 @@ class LoginRequiredTest(unittest.TestCase):
 
 
 class CreatedCaseTest(unittest.TestCase):
-    def test_community_replies_belong_to_a_top_level_comment_on_the_same_post(self):
+    def test_community_board_keeps_posts_separate_by_selected_chart_and_case(self):
+        owner, visitor = _client(), TestClient(app)
+        case = owner.post("/api/cases", json={"title": "유형별 커뮤니티", "accident_date": "2026-11-17"}).json()
+        base = f"/api/cases/{case['id']}"
+        board, section = f"{base}/bang", f"{base}/bang/Q%26A"
+        owner.put(f"{base}/input", json={"statement": "앞차를 추돌했습니다."})
+        self.assertTrue(store.add_bang_post(case["id"], "Q&A", "유형 선택 전 글", "기존 글", case["owner_id"], 200))
+        self.assertIsNone(owner.get(board).json()["community_chart"])
+        self.assertEqual(owner.get(section).status_code, 409)
+        self.assertEqual(owner.post(section, json={"text": "유형 미선택"}).status_code, 409)
+        unselected_share = owner.post(f"{base}/share-links").json()["token"]
+        self.assertEqual(visitor.get(f"/api/shared/{unselected_share}/bang/Q%26A").status_code, 409)
+        with patch("app.services.chart_analysis.official_result", return_value=None):
+            self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "253"}).status_code, 200)
+            metadata = owner.get(board).json()
+            self.assertEqual(metadata["community_chart"]["chart_no"], "253")
+            self.assertEqual(owner.get(section).json()["posts"], [])
+            self.assertEqual(owner.get(f"{section}?board=legacy").status_code, 409)
+            self.assertEqual(store.list_bang_posts(case["id"], "Q&A")[0]["title"], "유형 선택 전 글")
+            first = owner.post(f"{section}?board=253", json={"text": "추돌 게시판 글"}).json()["posts"][0]
+            share = owner.post(f"{board}/posts/{first['id']}/share").json()["token"]
+            self.assertEqual(visitor.get(f"/api/community-posts/{share}").json()["post"]["section"], "Q&A")
+
+            self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "245"}).status_code, 200)
+            self.assertEqual(owner.get(section).json()["posts"], [])
+            self.assertEqual(owner.post(f"{section}?board=253", json={"text": "오래 열어둔 화면"}).status_code, 409)
+            second = owner.post(f"{section}?board=245", json={"text": "다른 유형 글"}).json()["posts"][0]
+            token = owner.post(f"{base}/share-links").json()["token"]
+            self.assertEqual(visitor.get(f"/api/shared/{token}/bang/Q%26A").json()["posts"][0]["id"], second["id"])
+
+            other = owner.post("/api/cases", json={"title": "별도 사건", "accident_date": "2026-11-18"}).json()
+            other_base = f"/api/cases/{other['id']}"
+            owner.put(f"{other_base}/input", json={"statement": "앞차를 추돌했습니다."})
+            owner.put(f"{other_base}/selected-chart", json={"chart_no": "245"})
+            self.assertEqual(owner.get(f"{other_base}/bang/Q%26A").json()["posts"], [])
+
+            self.assertEqual(owner.put(f"{base}/selected-chart", json={"chart_no": "253"}).status_code, 200)
+            self.assertEqual([post["id"] for post in owner.get(section).json()["posts"]], [first["id"]])
+
+    def test_community_shared_post_allows_guest_comments_and_owns_them_by_browser(self):
+        owner, guest, visitor = _client(), TestClient(app), TestClient(app)
+        case = _community_case(owner, "게스트 댓글 확인")
+        board = f"/api/cases/{case['id']}/bang"
+        post = owner.post(f"{board}/Q%26A", json={"text": "공유할 글"}).json()["posts"][0]
+        token = owner.post(f"{board}/posts/{post['id']}/share").json()["token"]
+        url = f"/api/community-posts/{token}"
+        public = guest.get(url)
+        self.assertTrue(public.json()["guest_commenter"])
+        self.assertIn("HttpOnly", public.headers["set-cookie"])
+
+        created = guest.post(f"{url}/comments", json={"text": "로그인 없이 쓴 댓글"})
+        self.assertEqual(created.status_code, 201, created.text)
+        comment = created.json()
+        self.assertEqual(comment["author_name"], "게스트")
+        self.assertTrue(comment["can_edit"])
+        self.assertNotIn("author_id", comment)
+        reply = visitor.post(f"{url}/comments", json={"text": "게스트 답글", "parent_id": comment["id"]})
+        self.assertEqual(reply.status_code, 201, reply.text)
+        self.assertEqual(reply.json()["parent_id"], comment["id"])
+        reloaded = guest.get(f"{url}/comments").json()["comments"]
+        self.assertTrue(reloaded[0]["can_delete"])
+        self.assertFalse(reloaded[1]["can_delete"])
+        self.assertFalse(owner.get(f"{board}/{post['id']}/comments").json()["comments"][0]["can_edit"])
+
+        own_url = f"{url}/comments/{comment['id']}"
+        self.assertEqual(visitor.patch(own_url, json={"text": "다른 브라우저"}).status_code, 404)
+        self.assertEqual(visitor.delete(own_url).status_code, 404)
+        self.assertEqual(guest.patch(own_url, json={"text": "수정한 댓글"}).status_code, 200)
+        self.assertEqual(visitor.get(f"{url}/comments").json()["comments"][0]["text"], "수정한 댓글")
+        self.assertEqual(guest.delete(own_url).status_code, 204)
+        self.assertEqual(guest.post(f"{board}/{post['id']}/comments", json={"text": "비공개 주소"}).status_code, 401)
+        self.assertEqual(owner.delete(f"{board}/{post['id']}").status_code, 204)
+        self.assertEqual(guest.post(f"{url}/comments", json={"text": "삭제된 글"}).status_code, 404)
+
+        example_token = owner.post(f"{board}/posts/dashcam-time/share").json()["token"]
+        example = guest.post(f"/api/community-posts/{example_token}/comments",
+                             json={"text": "예시 답글에 달린 답글", "example_parent_id": 2})
+        self.assertEqual(example.status_code, 201, example.text)
+        self.assertEqual(example.json()["example_parent_id"], 2)
+
+    def test_community_comment_reports_are_scoped_and_block_the_author(self):
+        owner, other, visitor = _client(), _client("user2"), TestClient(app)
+        case = _community_case(owner, "댓글 신고 확인")
+        board = f"/api/cases/{case['id']}/bang"
+        posts = f"{board}/Q%26A"
+        post = owner.post(posts, json={"text": "첫 게시글"}).json()["posts"][0]
+        root = owner.post(f"{board}/{post['id']}/comments", json={"text": "첫 댓글"}).json()
+        reply = owner.post(f"{board}/{post['id']}/comments", json={"text": "답글", "parent_id": root["id"]}).json()
+        target = f"{board}/posts/{post['id']}"
+        token = owner.post(f"{target}/share").json()["token"]
+        report_path = f"/api/community-posts/{token}/comments/{reply['id']}/reports"
+        reason = {"reason": "댓글 신고 사유"}
+        self.assertEqual(owner.post(f"{target}/comments/{reply['id']}/reports", json=reason).status_code, 403)
+        self.assertEqual(visitor.post(report_path, json=reason).status_code, 401)
+        self.assertEqual(other.post(report_path, json=reason).status_code, 201)
+        self.assertEqual(other.post(report_path, json=reason).status_code, 409)
+        self.assertEqual(other.post(f"/api/community-posts/{token}/comments/{root['id']}/reports", json=reason).status_code, 201)
+        self.assertFalse(owner.get(f"/api/community-posts/{token}/comments").json()["comments"][1]["can_report"])
+
+        other_post = owner.post(posts, json={"text": "다른 게시글"}).json()["posts"][0]
+        other_comment = owner.post(f"{board}/{other_post['id']}/comments", json={"text": "다른 댓글"}).json()
+        self.assertEqual(other.post(f"/api/community-posts/{token}/comments/{other_comment['id']}/reports", json=reason).status_code, 404)
+        self.assertEqual(owner.post(f"{board}/posts/dashcam-time/comments/example-2/reports", json=reason).status_code, 201)
+        self.assertEqual(owner.post(f"{board}/posts/dashcam-time/comments/example-99/reports", json=reason).status_code, 404)
+
+    def test_community_post_share_is_scoped_and_only_other_users_can_report(self):
+        owner, other, visitor = _client(), _client("user2"), TestClient(app)
+        case = _community_case(owner, "공유 확인")
+        workspace = f"/api/cases/{case['id']}"
+        board = f"{workspace}/bang"
+        post = owner.post(f"{board}/Q%26A", json={"title": "공유한 글", "text": "본문"}).json()["posts"][0]
+        self.assertFalse(post["can_report"])
+        target = f"{board}/posts/{post['id']}"
+        self.assertEqual(owner.post(f"{target}/reports", json={"reason": "내 글"}).status_code, 403)
+        self.assertEqual(other.post(f"{target}/share").status_code, 403)
+
+        share = owner.post(f"{target}/share")
+        self.assertEqual(share.status_code, 201, share.text)
+        token = share.json()["token"]
+        url = f"/api/community-posts/{token}"
+        public = visitor.get(url).json()["post"]
+        self.assertEqual((public["title"], public["text"]), ("공유한 글", "본문"))
+        self.assertNotIn("author_id", public)
+        self.assertFalse(public["can_edit"])
+        self.assertTrue(public["can_report"])
+        self.assertEqual(visitor.get(f"/api/shared/{token}").status_code, 404)
+        self.assertEqual(visitor.get(f"{url}/comments").json(), {"comments": []})
+        self.assertEqual(visitor.post(f"{url}/reports", json={"reason": "로그인 필요"}).status_code, 401)
+        self.assertEqual(other.post(f"{url}/reports", json={"reason": " "}).status_code, 400)
+        self.assertEqual(other.post(f"{url}/reports", json={"reason": "신고 사유"}).status_code, 201)
+        self.assertEqual(other.post(f"{url}/reports", json={"reason": "중복"}).status_code, 409)
+
+        case_token = owner.post(f"{workspace}/share-links").json()["token"]
+        shared_board = f"/api/shared/{case_token}/bang"
+        derived_token = visitor.post(f"{shared_board}/posts/{post['id']}/share").json()["token"]
+        derived_url = f"/api/community-posts/{derived_token}"
+        self.assertEqual(visitor.get(derived_url).status_code, 200)
+        self.assertEqual(owner.delete(f"{workspace}/share-links/{case_token}").status_code, 204)
+        self.assertEqual(visitor.get(derived_url).status_code, 404)
+        self.assertEqual(visitor.get(url).status_code, 200)
+        self.assertEqual(owner.delete(f"{board}/{post['id']}").status_code, 204)
+        self.assertEqual(visitor.get(url).status_code, 404)
+
+    def test_community_example_has_a_share_link_and_can_be_reported(self):
+        owner = _client()
+        case = _community_case(owner, "예시 글 공유")
+        board = f"/api/cases/{case['id']}/bang"
+        target = f"{board}/posts/dashcam-time"
+        share = owner.post(f"{target}/share")
+        self.assertEqual(share.status_code, 201, share.text)
+        url = f"/api/community-posts/{share.json()['token']}"
+        self.assertEqual(TestClient(app).get(url).json()["post"]["exampleKey"], "dashcam-time")
+        self.assertEqual(owner.post(f"{target}/reports", json={"reason": "예시 신고"}).status_code, 201)
+        self.assertEqual(owner.get(f"{board}/Q%26A").json()["posts"], [])
+
+    def test_community_reply_to_example_comment_keeps_its_parent(self):
         client = _client()
-        case = client.post("/api/cases", json={"title": "답글 확인", "accident_date": "2026-11-17"}).json()
+        case = client.post("/api/cases", json={"title": "예시 댓글 답글", "accident_date": "2026-11-17"}).json()
+        base = f"/api/cases/{case['id']}/bang"
+        url = f"{base}/examples/dashcam-time/comments"
+        self.assertEqual(client.post(url, json={"text": "없는 댓글의 답글", "example_parent_id": 99}).status_code, 404)
+        self.assertIsNone(client.get(url).json()["post_id"])
+
+        response = client.post(url, json={"text": "예시 답글에 달린 답글", "example_parent_id": 2})
+        self.assertEqual(response.status_code, 201, response.text)
+        reply = response.json()
+        self.assertEqual(reply["example_parent_id"], 2)
+        self.assertIsNone(reply["parent_id"])
+        self.assertTrue(reply["can_edit"])
+        nested = client.post(url, json={"text": "중첩 답글", "parent_id": reply["id"]})
+        self.assertEqual(nested.status_code, 201, nested.text)
+        self.assertEqual(nested.json()["parent_id"], reply["id"])
+        reply_url = f"{base}/{reply['post_id']}/comments/{reply['id']}"
+        self.assertEqual(client.patch(reply_url, json={"text": "수정한 답글"}).status_code, 200)
+        reloaded = _client().get(url).json()["comments"][0]
+        self.assertEqual((reloaded["text"], reloaded["example_parent_id"]), ("수정한 답글", 2))
+        self.assertEqual(client.delete(f"{base}/{reply['post_id']}/comments/{nested.json()['id']}").status_code, 204)
+        self.assertEqual(client.delete(reply_url).status_code, 204)
+        self.assertEqual(client.get(url).json()["comments"], [])
+
+    def test_community_example_comments_are_saved_with_author_and_count(self):
+        client = _client()
+        case = _community_case(client, "예시 댓글")
+        base = f"/api/cases/{case['id']}/bang"
+        example_path = "examples/dashcam-time/comments"
+        url = f"{base}/{example_path}"
+        self.assertEqual(client.get(url).json(), {"post_id": None, "comments": []})
+        self.assertEqual(client.post(f"{base}/examples/missing/comments", json={"text": "댓글"}).status_code, 404)
+
+        response = client.post(url, json={"text": "내 댓글"})
+        self.assertEqual(response.status_code, 201, response.text)
+        comment = response.json()
+        self.assertTrue(comment["can_edit"])
+        self.assertTrue(comment["can_delete"])
+        reply = client.post(url, json={"text": "답글", "parent_id": comment["id"]})
+        self.assertEqual(reply.status_code, 201, reply.text)
+        self.assertEqual(reply.json()["post_id"], comment["post_id"])
+        comment_url = f"{base}/{comment['post_id']}/comments/{comment['id']}"
+        changed = client.patch(comment_url, json={"text": "수정한 댓글"})
+        self.assertEqual(changed.status_code, 200, changed.text)
+        self.assertTrue(changed.json()["edited_at"])
+
+        reopened = _client().get(url).json()
+        self.assertEqual(reopened["comments"][0]["text"], "수정한 댓글")
+        self.assertEqual(client.get(f"{base}/Q%26A").json()["posts"], [])
+        self.assertEqual(len(reopened["comments"]), 2)
+        token = client.post(f"/api/cases/{case['id']}/share-links").json()["token"]
+        shared = TestClient(app).get(f"/api/shared/{token}/bang/{example_path}").json()
+        self.assertFalse(shared["comments"][0]["can_edit"])
+        self.assertFalse(shared["comments"][0]["can_delete"])
+        self.assertEqual(_client("user2").delete(comment_url).status_code, 403)
+        self.assertEqual(client.delete(comment_url).status_code, 204)
+        self.assertIsNone(client.get(url).json()["comments"][0]["parent_id"])
+        self.assertEqual(len(client.get(url).json()["comments"]), 1)
+
+    def test_community_nested_replies_belong_to_a_comment_on_the_same_post(self):
+        client = _client()
+        case = _community_case(client, "답글 확인")
         case_url = f"/api/cases/{case['id']}"
         posts_url = f"{case_url}/bang/Q%26A"
         post_id = client.post(posts_url, json={"text": "첫 글"}).json()["posts"][0]["id"]
@@ -96,32 +317,69 @@ class CreatedCaseTest(unittest.TestCase):
         reply = response.json()
         self.assertEqual(reply["parent_id"], parent["id"])
         self.assertTrue(reply["can_edit"])
-        self.assertEqual(client.post(comments_url, json={"text": "두 번째 단계", "parent_id": reply["id"]}).status_code, 404)
+        nested_response = client.post(comments_url, json={"text": "두 번째 단계", "parent_id": reply["id"]})
+        self.assertEqual(nested_response.status_code, 201, nested_response.text)
+        nested = nested_response.json()
         self.assertEqual(client.post(f"{case_url}/bang/{other_post_id}/comments",
                                      json={"text": "다른 글 답글", "parent_id": parent["id"]}).status_code, 404)
         token = client.post(f"{case_url}/share-links").json()["token"]
         shared = TestClient(app).get(f"/api/shared/{token}/bang/{post_id}/comments").json()["comments"]
         self.assertEqual([(item["id"], item["parent_id"]) for item in shared],
-                         [(parent["id"], None), (reply["id"], parent["id"])])
+                         [(parent["id"], None), (reply["id"], parent["id"]), (nested["id"], reply["id"])])
         self.assertFalse(shared[1]["can_edit"])
         self.assertEqual(client.delete(f"{comments_url}/{parent['id']}").status_code, 204)
-        self.assertEqual(client.get(comments_url).json()["comments"], [{**reply, "parent_id": None}])
+        self.assertEqual(client.get(comments_url).json()["comments"], [{**reply, "parent_id": None}, nested])
 
-    def test_community_retired_category_is_visible_in_free_board(self):
+    def test_community_retired_categories_are_hidden_with_existing_posts_preserved(self):
         client = _client()
         case = client.post("/api/cases", json={"title": "게시판 분류 확인", "accident_date": "2026-11-17"}).json()
         case_url = f"/api/cases/{case['id']}"
         board_url = f"{case_url}/bang"
-        self.assertEqual(client.get(board_url).json()["sections"], ["와글와글", "자료공유", "Q&A"])
+        self.assertEqual(client.get(board_url).json()["sections"], ["자료공유", "Q&A"])
         self.assertTrue(store.add_bang_post(case["id"], "기타", "이전 글", "기존 본문", case["owner_id"], 200))
-        legacy = store.list_bang_posts(case["id"], "기타")[0]
-        self.assertEqual(client.post(f"{board_url}/{quote('기타')}", json={"title": "제목", "text": "본문"}).status_code, 404)
-        free = client.get(f"{board_url}/{quote('와글와글')}").json()["posts"]
-        self.assertEqual([post["id"] for post in free], [legacy["id"]])
-        self.assertTrue(free[0]["can_edit"])
+        self.assertTrue(store.add_bang_post(case["id"], "와글와글", "자유 글", "기존 본문", case["owner_id"], 200))
         token = client.post(f"{case_url}/share-links").json()["token"]
-        shared = TestClient(app).get(f"/api/shared/{token}/bang/{quote('와글와글')}").json()["posts"]
-        self.assertEqual([post["id"] for post in shared], [legacy["id"]])
+        for section in ("기타", "와글와글"):
+            url = f"{board_url}/{quote(section)}"
+            self.assertEqual(client.get(url).status_code, 404)
+            self.assertEqual(client.post(url, json={"title": "제목", "text": "본문"}).status_code, 404)
+            self.assertEqual(TestClient(app).get(f"/api/shared/{token}/bang/{quote(section)}").status_code, 404)
+            self.assertEqual(len(store.list_bang_posts(case["id"], section)), 1)
+
+    def test_community_attachments_are_saved_with_post_and_scoped_to_case(self):
+        owner = _client()
+        case = _community_case(owner, "첨부 확인")
+        case_url = f"/api/cases/{case['id']}"
+        board = f"{case_url}/bang/{quote('자료공유')}"
+        payload = {"title": "첨부 글", "text": "본문", "attachments": [
+            {"name": "메모.txt", "data": base64.b64encode("첨부 내용".encode()).decode()},
+            {"name": "사진.png", "data": base64.b64encode(b"\x89PNG\r\n\x1a\nfixture").decode()},
+        ]}
+        invalid = {**payload, "attachments": [{"name": "잘못된.pdf", "data": payload["attachments"][0]["data"]}]}
+        self.assertEqual(owner.post(f"{board}/with-attachments", json=invalid).status_code, 400)
+        self.assertEqual(owner.get(board).json()["posts"], [])
+
+        response = owner.post(f"{board}/with-attachments", json=payload)
+        self.assertEqual(response.status_code, 201, response.text)
+        post = response.json()["posts"][0]
+        post_url = f"{case_url}/bang/{post['id']}"
+        reopened = _client()
+        metadata = reopened.get(f"{post_url}/attachments").json()["attachments"]
+        self.assertEqual([file["name"] for file in metadata], ["메모.txt", "사진.png"])
+        document_url = f"{post_url}/attachments/{metadata[0]['id']}"
+        image_url = f"{post_url}/attachments/{metadata[1]['id']}"
+        self.assertEqual(reopened.get(document_url).content, "첨부 내용".encode())
+        self.assertTrue(reopened.get(document_url).headers["content-disposition"].startswith("attachment"))
+        self.assertTrue(reopened.get(image_url).headers["content-disposition"].startswith("inline"))
+        self.assertTrue(reopened.get(f"{image_url}?download=1").headers["content-disposition"].startswith("attachment"))
+        self.assertEqual(_client("user2").get(document_url).status_code, 403)
+        another = owner.post("/api/cases", json={"title": "다른 사건", "accident_date": "2026-11-18"}).json()
+        self.assertEqual(owner.get(document_url.replace(case_url, f"/api/cases/{another['id']}")).status_code, 404)
+        token = owner.post(f"{case_url}/share-links").json()["token"]
+        shared_url = document_url.replace(case_url, f"/api/shared/{token}")
+        self.assertEqual(TestClient(app).get(shared_url).content, "첨부 내용".encode())
+        self.assertEqual(owner.delete(post_url).status_code, 204)
+        self.assertEqual(owner.get(document_url).status_code, 404)
 
     def test_community_migration_keeps_legacy_post_and_comments(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -149,7 +407,7 @@ class CreatedCaseTest(unittest.TestCase):
 
     def test_community_posts_and_comments_survive_a_new_process(self):
         client = _client()
-        case = client.post("/api/cases", json={"title": "게시판 저장 확인", "accident_date": "2026-11-17"}).json()
+        case = _community_case(client, "게시판 저장 확인")
         case_url = f"/api/cases/{case['id']}"
         posts_url = f"{case_url}/bang/Q%26A"
         created = client.post(posts_url, json={"title": "저장할 제목", "text": "저장할 본문"})
@@ -170,7 +428,7 @@ class CreatedCaseTest(unittest.TestCase):
         restarted = subprocess.check_output([
             sys.executable, "-c",
             "import json, sys; from app.api.routes.bang import _posts, _comments; "
-            "print(json.dumps([_posts(sys.argv[1], 'Q&A'), _comments(sys.argv[1], int(sys.argv[2]), sys.argv[3])]))",
+            "print(json.dumps([_posts(sys.argv[1], 'Q&A', chart_no='253'), _comments(sys.argv[1], int(sys.argv[2]), sys.argv[3])]))",
             case["id"], str(post["id"]), case["owner_id"],
         ], cwd=Path(__file__).resolve().parents[1],
             env={**os.environ, "DEMO_DB_PATH": str(sqlite_store.DB_PATH)}, timeout=15)
@@ -194,7 +452,7 @@ class CreatedCaseTest(unittest.TestCase):
 
     def test_community_delete_requires_the_author_and_removes_comments(self):
         owner, other = _client(), _client("user2")
-        case = owner.post("/api/cases", json={"title": "글 삭제 확인", "accident_date": "2026-11-17"}).json()
+        case = _community_case(owner, "글 삭제 확인")
         case_url = f"/api/cases/{case['id']}"
         posts_url = f"{case_url}/bang/Q%26A"
         created = owner.post(posts_url, json={"title": "내 글", "text": "내용"})
@@ -206,7 +464,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(owner.post(f"{post_url}/comments", json={"text": "댓글"}).status_code, 201)
 
         other_id = other.get("/api/session").json()["user"]["id"]
-        self.assertTrue(store.add_bang_post(case["id"], "Q&A", "다른 작성자 글", "내용", other_id, 200))
+        self.assertTrue(store.add_bang_post(case["id"], "type:253:Q&A", "다른 작성자 글", "내용", other_id, 200))
         other_post = owner.get(posts_url).json()["posts"][0]
         self.assertFalse(other_post["can_delete"])
         self.assertEqual(owner.delete(f"{case_url}/bang/{other_post['id']}").status_code, 404)
@@ -228,7 +486,7 @@ class CreatedCaseTest(unittest.TestCase):
 
     def test_community_edit_requires_the_author_and_preserves_comments(self):
         owner, other = _client(), _client("user2")
-        case = owner.post("/api/cases", json={"title": "글 수정 확인", "accident_date": "2026-11-17"}).json()
+        case = _community_case(owner, "글 수정 확인")
         case_url = f"/api/cases/{case['id']}"
         posts_url = f"{case_url}/bang/Q%26A"
         original = owner.post(posts_url, json={"title": "원래 제목", "text": "원래 본문"}).json()["posts"][0]
@@ -241,7 +499,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(other.patch(post_url, json=changes).status_code, 403)
         self.assertEqual(owner.patch(post_url, json={**changes, "title": " "}).status_code, 400)
         other_id = other.get("/api/session").json()["user"]["id"]
-        self.assertTrue(store.add_bang_post(case["id"], "Q&A", "다른 작성자 글", "본문", other_id, 200))
+        self.assertTrue(store.add_bang_post(case["id"], "type:253:Q&A", "다른 작성자 글", "본문", other_id, 200))
         other_post = owner.get(posts_url).json()["posts"][0]
         self.assertFalse(other_post["can_edit"])
         self.assertEqual(owner.patch(f"{case_url}/bang/{other_post['id']}", json=changes).status_code, 404)
@@ -264,7 +522,7 @@ class CreatedCaseTest(unittest.TestCase):
     def test_community_comment_edit_and_delete_are_scoped_to_author_and_post(self):
         owner, other = _client(), _client("user2")
         nickname = owner.get("/api/session").json()["user"]["nickname"]
-        case = owner.post("/api/cases", json={"title": "댓글 수정 확인", "accident_date": "2026-11-17"}).json()
+        case = _community_case(owner, "댓글 수정 확인")
         case_url = f"/api/cases/{case['id']}"
         posts_url = f"{case_url}/bang/Q%26A"
         post = owner.post(posts_url, json={"title": "제목", "text": "본문"}).json()["posts"][0]
@@ -328,17 +586,19 @@ class CreatedCaseTest(unittest.TestCase):
         draft_url = f"{endpoint}/ai/document-draft"
         insurance = "가상손해보험 자동차보험 사고접수 안내\n사고접수번호: INS-2026-17\n사고 장소: 가상 교차로"
         police = "가상경찰서 교통사고사실확인원\n교통사고 접수번호: POL-2026-42"
-        statement = "운전자 사고경위서\n앞차와 접촉했습니다."
+        statement = "운전자 사고경위서\n사고일: 2026년 11월 16일\n앞차와 접촉했습니다."
         responses = [
             {"document_type": "insurance_receipt", "fields": {
                 "insurance_claim_number": {"value": "INS-2026-17", "quote": "사고접수번호: INS-2026-17"},
                 "police_report_number": {"value": "INS-2026-17", "quote": "사고접수번호: INS-2026-17"},
                 "place": {"value": "다른 교차로", "quote": "사고 장소: 다른 교차로"},
+                "accident_date": {"value": "2026-11-16", "quote": "사고 장소: 가상 교차로"},
             }},
             {"document_type": "police_confirmation", "fields": {
                 "police_report_number": {"value": "POL-2026-42", "quote": "교통사고 접수번호: POL-2026-42"},
             }},
             {"document_type": "statement", "fields": {
+                "accident_date": {"value": "2026-11-16", "quote": "사고일: 2026년 11월 16일"},
                 "statement": {"value": "앞차와 접촉했습니다.", "quote": "앞차와 접촉했습니다."},
             }},
             {"document_type": "unknown", "fields": {"place": {"value": insurance, "quote": insurance}}},
@@ -351,9 +611,11 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual([draft.json()["document_type"] for draft in drafts],
                          ["insurance_receipt", "police_confirmation", "statement", "unknown"])
         self.assertEqual([draft.json()["input"] for draft in drafts], [
-            {}, {}, {"statement": "앞차와 접촉했습니다."}, {},
+            {}, {}, {"accident_date": "2026-11-16", "statement": "앞차와 접촉했습니다."}, {},
         ])
-        self.assertFalse(client.get(f"{endpoint}/workspace").json()["input"])
+        workspace = client.get(f"{endpoint}/workspace").json()
+        self.assertFalse(workspace["input"])
+        self.assertEqual(workspace["case"]["accident_date"], "2026-11-17")
         fields = {key: value for draft in drafts for key, value in draft.json()["input"].items()}
         self.assertEqual(client.put(f"{endpoint}/input", json=fields).status_code, 200)
         client.put(f"{endpoint}/input", json={"statement": "사고 경위를 보완했습니다."})
@@ -541,6 +803,42 @@ class CreatedCaseTest(unittest.TestCase):
         view = client.get(f"/api/cases/{case_id}/workspace").json()
         self.assertEqual(next(row["status"] for row in view["type_check"]["rows"] if row["no"] == "E24"), "확인 필요")
         self.assertEqual(view["causemap"]["nodes"][0]["evidence"][0]["status"], "확인 필요")
+
+    def test_chart_recommendation_uses_saved_text_when_no_collision_pattern_is_detected(self):
+        client = _client()
+        case_id = client.post("/api/cases", json={"title": "경위로 추천", "accident_date": "2026-11-17"}).json()["id"]
+        base = f"/api/cases/{case_id}"
+        statement = "직진하던 제 차의 앞부분이 같은 방향으로 가던 앞 차의 뒷부분과 닿았습니다."
+        self.assertEqual(client.put(f"{base}/input", json={"place": "일반 도로", "statement": statement}).status_code, 200)
+        before = client.get(f"{base}/workspace").json()
+        self.assertEqual(before["chart_analysis"]["candidates"], [])
+        reply = {"suggestions": [
+            {"chart_no": "차51-1", "reason": "장소가 일치하지 않는 후보", "quote": statement},
+            {"chart_no": "245", "reason": "원문에 없는 근거", "quote": "앞선 사고 후 정차했습니다."},
+            {"chart_no": "253", "reason": "앞차 뒷부분과 접촉했습니다. 앞차의 주행 상태를 확인해야 합니다.", "quote": statement},
+        ]}
+        with patch.dict(os.environ, {"LLM_API_KEY": "test"}), patch.object(llm, "_request_json", return_value=reply) as pick:
+            response = client.post(f"{base}/ai/chart-type")
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn(statement, pick.call_args.args[1])
+        result = response.json()
+        self.assertEqual(result["method"], "AI")
+        self.assertEqual([(row["chart_no"], row["status"]) for row in result["suggestions"]], [("253", "추가 확인 필요")])
+        self.assertEqual(client.get(f"{base}/workspace").json()["input"], before["input"])
+
+        with patch.dict(os.environ, {"LLM_API_KEY": "test"}), patch.object(llm, "_request_json", return_value={"suggestions": []}):
+            self.assertEqual(client.post(f"{base}/ai/chart-type").json()["suggestions"], [])
+
+    def test_chart_recommendation_does_not_override_conflicting_confirmed_facts(self):
+        client = _client()
+        case_id = client.post("/api/cases", json={"title": "조건 불일치", "accident_date": "2026-11-17"}).json()["id"]
+        base = f"/api/cases/{case_id}"
+        self.assertEqual(client.put(f"{base}/input", json={"statement": "차로 변경 중 접촉했습니다."}).status_code, 200)
+        self.assertEqual(client.put(f"{base}/chart-facts", json={"lane_timing": "completed"}).status_code, 200)
+        with patch.object(llm, "propose_charts") as pick:
+            result = client.post(f"{base}/ai/chart-type").json()
+        pick.assert_not_called()
+        self.assertEqual((result["method"], result["suggestions"]), ("조건 대조", []))
 
     def test_chart_recommendation_file_lifecycle_and_shared_read(self):
         client = _client()

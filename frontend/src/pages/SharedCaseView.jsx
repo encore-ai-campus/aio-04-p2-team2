@@ -39,7 +39,7 @@ export default function SharedCaseView({ token }) {
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} caseId={item.id} fileBase={fileBase} readOnly />}
       {tab === '분석 결과' && <AnalysisResultTab item={item} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} fileBase={fileBase} readOnly />}
       {tab === '사건 공유' && <ShareTab readOnly />}
-      {tab === COMMUNITY_TAB && <Bang key={token} token={token} caseTitle={item.title} />}
+      {tab === COMMUNITY_TAB && <Bang key={token} token={token} />}
     </main>
   </>
 }

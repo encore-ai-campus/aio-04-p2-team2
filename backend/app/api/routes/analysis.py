@@ -9,7 +9,7 @@ from pypdf import PdfReader
 from ...services import llm
 from ...db.store import get_case_input, get_created_case, save_case_input, save_node_review
 from ...services.created_case import case_view
-from ...services.chart_analysis import analyze, validate_chart_no, validate_facts
+from ...services.chart_analysis import accident_text_candidates, analyze, validate_chart_no, validate_facts
 from ...services.document_analysis import EXTRACTABLE_FIELDS, document_draft, validated_fields
 
 router = APIRouter()
@@ -102,16 +102,24 @@ def created_chart_type_suggestion(case_id: str):
         raise HTTPException(409, "사고 경위를 먼저 저장해 주세요")
     analysis = view["chart_analysis"]
     viable = [row for row in analysis["candidates"] if row["status"] != "비적용 가능"]
+    from_text = accident_text_candidates(analysis) if not viable else []
+    candidates = viable or from_text
     text = f"사고 장소: {view['input'].get('place', '')}\n사고 경위: {statement}"
-    method, note = "AI", "AI가 입력 문장과 구조화된 도표 후보를 대조했습니다. 적용 여부는 확인이 필요합니다."
-    try:
-        result = llm.propose_charts(text, viable)
-        suggestions = result["suggestions"]
-    except (llm.LlmNotConfigured, llm.LlmError):
-        method, note = "규칙 기반", "AI를 사용할 수 없어 입력 문장 단서와 도표 조건으로 후보를 제시했습니다."
-        suggestions = [{"chart_no": row["chart_no"], "name": row["name"], "status": row["status"],
-                        "reason": "입력된 진행·충돌 형태가 이 도표의 검색 조건에 해당합니다.", "quote": ""}
-                       for row in viable]
+    method, note = "조건 대조", "앱에 등록된 도표 중 저장된 사고 정보와 비교할 후보가 없습니다."
+    suggestions = []
+    if candidates:
+        try:
+            suggestions = llm.propose_charts(text, candidates)["suggestions"]
+            method = "AI"
+            note = ("저장한 사고 경위와 장소만으로 후보를 검토했습니다. 적용 조건은 추가 확인이 필요합니다."
+                    if from_text else "저장한 사고 정보와 도표 적용 조건을 대조했습니다.")
+        except (llm.LlmNotConfigured, llm.LlmError):
+            method = "규칙 기반"
+            note = ("AI를 사용할 수 없어 사고 경위만으로 후보를 검토하지 못했습니다."
+                    if from_text else "AI를 사용할 수 없어 입력 문장 단서와 도표 조건으로 후보를 제시했습니다.")
+            suggestions = [{"chart_no": row["chart_no"], "name": row["name"], "status": row["status"],
+                            "reason": "입력된 진행·충돌 형태가 이 도표의 검색 조건에 해당합니다.", "quote": ""}
+                           for row in viable]
     return {"method": method, "note": note, "suggestions": suggestions,
             "questions": analysis["questions"], "selection_options": analysis["selection_options"],
             "status": analysis["status"]}

@@ -2,18 +2,40 @@ import { useEffect, useRef, useState } from 'react'
 import CarLoader from './CarLoader.jsx'
 
 export const COMMUNITY_TAB = '사고해결방'
-const SHARED_SECTIONS = ['와글와글', '자료공유', 'Q&A']
 const EXAMPLE_POSTS = [
-  { section: '와글와글', title: '사고 당시 기억을 정리하고 있어요', text: '처음 겪는 접촉 사고라 정신이 없었어요. 사고 당시 기억나는 내용을 시간순으로 천천히 적어보고 있어요.' },
-  { section: '와글와글', title: '정비소에서 연락이 왔어요', text: '정비소에서 연락이 왔어요. 수리 일정이 잡히면 진행 상황을 여기에 정리해두려고요.' },
-  { section: '자료공유', title: '사고 자료 체크리스트', text: '사고 자료 체크리스트를 정리해봤어요. 현장 사진, 블랙박스 영상, 보험 접수 문자, 수리 견적서 순으로 확인하고 있어요.' },
-  { section: 'Q&A', title: '블랙박스에 찍힌 시각이 달라요', text: '블랙박스 화면에 찍힌 시각과 제가 기억하는 사고 시각이 조금 달라요. 두 시각을 어떻게 기록해두면 좋을까요?' },
-  { section: 'Q&A', title: '수리 견적서 두 장을 어떻게 비교하나요?', text: '수리 견적서를 두 곳에서 받았는데 항목 이름이 달라요. 어떤 순서로 비교해보면 좋을까요?' },
-  { section: '와글와글', title: '보험사와 통화하기 전에 확인할 내용', text: '보험사와 다시 통화할 때 물어볼 내용을 적어뒀어요. 접수 진행 상황, 추가로 필요한 자료, 다음 연락 일정입니다.' },
+  {
+    exampleKey: 'dashcam-time', section: 'Q&A', title: '블랙박스에 찍힌 시각이 달라요', author_name: '사고기록자', at: '2026-12-11T03:00:00Z',
+    text: '블랙박스 화면에 찍힌 시각과 제가 기억하는 사고 시각이 조금 달라요. 두 시각을 어떻게 기록해두면 좋을까요?',
+    exampleComments: [
+      { id: 1, author_name: '도로메모', at: '2026-12-11T06:40:00Z', text: '영상에 표시된 시각과 기억하는 사고 시각을 따로 적어두면 비교하기 쉬워요.' },
+      { id: 2, parent_id: 1, author_name: '사고기록자', at: '2026-12-11T06:45:00Z', text: '감사해요. 영상은 15시 08분, 기억하는 시각은 15시쯤으로 나눠 적었어요.' },
+    ],
+  },
+  {
+    exampleKey: 'evidence-checklist', section: '자료공유', title: '사고 자료 체크리스트', author_name: '안전운전노트', at: '2026-12-09T02:00:00Z',
+    text: '현장 사진, 블랙박스 영상, 보험 접수 문자, 수리 견적서 순으로 확인하고 있어요.',
+    exampleComments: [
+      { id: 1, author_name: '교차로기록', at: '2026-12-09T03:20:00Z', text: '블랙박스 파일은 앞뒤 영상도 같이 정리하셨나요?' },
+      { id: 2, parent_id: 1, author_name: '안전운전노트', at: '2026-12-09T03:45:00Z', text: '네, 사고 전후 영상까지 따로 모아두었어요.' },
+      { id: 3, author_name: '도로메모', at: '2026-12-09T04:20:00Z', text: '사진을 찍은 날짜도 파일명에 적어두니 찾기 쉬웠어요.' },
+      { id: 4, parent_id: 3, author_name: '안전운전노트', at: '2026-12-09T04:45:00Z', text: '좋네요. 현장 사진을 정리할 때 써볼게요.' },
+    ],
+  },
+  {
+    exampleKey: 'repair-estimates', section: 'Q&A', title: '수리 견적서 두 장을 어떻게 비교하나요?', author_name: '교차로기록', at: '2026-12-08T03:00:00Z',
+    text: '수리 견적서를 두 곳에서 받았는데 항목 이름이 달라요. 어떤 순서로 비교해보면 좋을까요?',
+    exampleComments: [],
+  },
 ]
 
-function sectionLabel(section) {
-  return section === '와글와글' ? '자유게시판' : section
+function examplePost(example, count) {
+  return {
+    ...example, can_report: true,
+    comment_count: example.exampleComments.length + count,
+    exampleComments: example.exampleComments.map(comment => ({
+      ...comment, id: `example-${comment.id}`, parent_id: comment.parent_id ? `example-${comment.parent_id}` : null,
+    })),
+  }
 }
 
 async function request(path, options) {
@@ -32,6 +54,56 @@ function sendJson(path, body, method = 'POST') {
   })
 }
 
+function copyPendingLink(link) {
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return Promise.resolve(false)
+  // Some browsers require the clipboard write to start before the share request finishes.
+  const text = link.then(value => new Blob([value], { type: 'text/plain' }))
+  text.catch(() => {})
+  try {
+    return navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]).then(() => true, () => false)
+  } catch {
+    return Promise.resolve(false)
+  }
+}
+
+function encodeAttachment(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve({ name: file.name, data: reader.result.split(',')[1] })
+    reader.onerror = () => reject(new Error(`${file.name} 파일을 읽을 수 없습니다.`))
+    reader.readAsDataURL(file)
+  })
+}
+
+function PostAttachments({ path }) {
+  const [files, setFiles] = useState([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    request(path, { signal: controller.signal }).then(body => {
+      if (!controller.signal.aborted) setFiles(body.attachments)
+    }).catch(cause => {
+      if (!controller.signal.aborted) setError(cause.message)
+    })
+    return () => controller.abort()
+  }, [path])
+  if (error) return <p className="warn" role="alert">{error}</p>
+  if (!files.length) return null
+  return (
+    <section className="community-attachments" aria-label="첨부 파일">
+      <h3>첨부 파일</h3>
+      <ul>
+        {files.map(file => (
+          <li key={file.id}>
+            {file.mime.startsWith('image/') && <img src={`${path}/${file.id}`} loading="lazy" alt={file.name} />}
+            <a href={`${path}/${file.id}?download=1`} download>{file.name} 다운로드</a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 const dateFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'short', timeStyle: 'short' })
 const dateOnlyFormat = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium' })
 
@@ -46,8 +118,12 @@ function PostTime({ at, editedAt, dateOnly = false }) {
   )
 }
 
-function ActionsMenu({ label, busy, onEdit, onDelete }) {
-  if (!onEdit && !onDelete) return null
+function ActionsMenu({ label, busy, onEdit, onDelete, onShare, onReport }) {
+  if (!onEdit && !onDelete && !onShare && !onReport) return null
+  const activate = (event, action) => {
+    event.currentTarget.closest('details').open = false
+    action()
+  }
   return (
     <details className="community-action-menu" name="community-action-menu">
       <summary aria-label={label}>⋮</summary>
@@ -55,6 +131,8 @@ function ActionsMenu({ label, busy, onEdit, onDelete }) {
         {onEdit && <button type="button" disabled={busy} onClick={onEdit}>수정</button>}
         {onDelete && <button type="button" className="community-action-delete" disabled={busy}
           onClick={onDelete}>삭제</button>}
+        {onShare && <button type="button" disabled={busy} onClick={event => activate(event, onShare)}>공유</button>}
+        {onReport && <button type="button" disabled={busy} onClick={event => activate(event, onReport)}>신고</button>}
       </div>
     </details>
   )
@@ -78,25 +156,55 @@ function CommentEditor({ label, text, maxText, busy, error, action, onChange, on
   )
 }
 
-function BangComments({ path, count, maxText, onCountChange }) {
-  const [comments, setComments] = useState(null)
+function CommentThread({ comment, replies, renderComment, replyTarget, replyForm }) {
+  const children = replies.get(comment.id)
+  return (
+    <li>
+      {renderComment(comment)}
+      {replyTarget === comment.id && <div className="community-reply-form">{replyForm}</div>}
+      {children && (
+        <ul className="community-replies" aria-label="답글 목록">
+          {children.map(child => <CommentThread key={child.id} comment={child} replies={replies}
+            renderComment={renderComment} replyTarget={replyTarget} replyForm={replyForm} />)}
+        </ul>
+      )}
+    </li>
+  )
+}
+
+function BangComments({ path, count, maxText, onCountChange, exampleComments, base, onShare, onReport, actionsBusy, commentAnchor, guest }) {
+  const [loadedComments, setComments] = useState(null)
+  const [storedPostId, setStoredPostId] = useState(null)
+  const comments = loadedComments && (exampleComments ? [...exampleComments, ...loadedComments] : loadedComments)
+  const editPath = storedPostId ? `${base}/${storedPostId}/comments` : path
   const [loadError, setLoadError] = useState('')
   const [text, setText] = useState('')
   const [writeError, setWriteError] = useState('')
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState(null)
   const [deleteError, setDeleteError] = useState(null)
+  const sharedComment = useRef(null)
 
   useEffect(() => {
     const controller = new AbortController()
     setLoadError('')
     request(path, { signal: controller.signal }).then(body => {
-      if (!controller.signal.aborted) setComments(body.comments)
+      if (!controller.signal.aborted) {
+        setComments(body.comments)
+        setStoredPostId(body.post_id ?? null)
+      }
     }).catch(error => {
       if (!controller.signal.aborted) setLoadError(error.message)
     })
     return () => controller.abort()
   }, [path])
+
+  useEffect(() => {
+    if (commentAnchor && loadedComments && sharedComment.current) {
+      sharedComment.current.focus({ preventScroll: true })
+      sharedComment.current.scrollIntoView({ block: 'center' })
+    }
+  }, [commentAnchor, loadedComments])
 
   async function submit(event) {
     event.preventDefault()
@@ -106,12 +214,15 @@ function BangComments({ path, count, maxText, onCountChange }) {
     setWriteError('')
     try {
       if (draft?.kind === 'edit') {
-        const updated = await sendJson(`${path}/${draft.id}`, { text: content }, 'PATCH')
+        const updated = await sendJson(`${editPath}/${draft.id}`, { text: content }, 'PATCH')
         setComments(current => current.map(comment => comment.id === draft.id ? { ...comment, ...updated } : comment))
       } else {
-        const comment = await sendJson(path, { text: content, parent_id: draft?.id })
+        const target = draft?.id
+        const replyTo = typeof target === 'string' ? { example_parent_id: Number(target.slice('example-'.length)) } : { parent_id: target }
+        const comment = await sendJson(path, { text: content, ...replyTo })
+        if (comment.post_id) setStoredPostId(comment.post_id)
         setComments(current => [...current, comment])
-        onCountChange(comments.length + 1)
+        onCountChange?.(comments.length + 1)
         if (!draft) setText('')
       }
       setDraft(null)
@@ -127,11 +238,11 @@ function BangComments({ path, count, maxText, onCountChange }) {
     setBusy(true)
     setDeleteError(null)
     try {
-      await request(`${path}/${commentId}`, { method: 'DELETE' })
+      await request(`${editPath}/${commentId}`, { method: 'DELETE' })
       setComments(current => current
         .filter(comment => comment.id !== commentId)
         .map(comment => comment.parent_id === commentId ? { ...comment, parent_id: null } : comment))
-      onCountChange(comments.length - 1)
+      onCountChange?.(comments.length - 1)
     } catch (error) {
       setDeleteError({ id: commentId, message: error.message })
     } finally {
@@ -153,9 +264,10 @@ function BangComments({ path, count, maxText, onCountChange }) {
   const rootComments = []
   const replies = new Map()
   for (const comment of comments ?? []) {
-    if (comment.parent_id) {
-      if (!replies.has(comment.parent_id)) replies.set(comment.parent_id, [])
-      replies.get(comment.parent_id).push(comment)
+    const parent = comment.example_parent_id ? `example-${comment.example_parent_id}` : comment.parent_id
+    if (parent) {
+      if (!replies.has(parent)) replies.set(parent, [])
+      replies.get(parent).push(comment)
     } else {
       rootComments.push(comment)
     }
@@ -169,8 +281,11 @@ function BangComments({ path, count, maxText, onCountChange }) {
   function renderComment(comment) {
     const author = comment.author_name || '작성자 미상'
     const isEditing = draft?.kind === 'edit' && draft.id === comment.id
+    const isSharedComment = commentAnchor === String(comment.id)
+    const canReport = comment.can_report !== false && !comment.can_edit && !comment.can_delete
     return (
-      <article className="community-comment">
+      <article className={`community-comment${isSharedComment ? ' community-comment-target' : ''}`}
+        ref={isSharedComment ? sharedComment : undefined} tabIndex={isSharedComment ? -1 : undefined}>
         <span className="community-comment-avatar" aria-hidden="true">
           {comment.author_name ? Array.from(comment.author_name)[0].toUpperCase() : '?'}
         </span>
@@ -180,7 +295,7 @@ function BangComments({ path, count, maxText, onCountChange }) {
             <p>{comment.text}</p>
             <div className="community-comment-meta sub">
               <PostTime at={comment.at} editedAt={comment.edited_at} />
-              {maxText && !comment.parent_id && !draft && (
+              {maxText && !draft && (
                 <button type="button" className="community-reply-button" disabled={busy}
                   onClick={() => openDraft('reply', comment)}>답글</button>
               )}
@@ -188,36 +303,30 @@ function BangComments({ path, count, maxText, onCountChange }) {
           </>}
           {deleteError?.id === comment.id && <p className="warn" role="alert">{deleteError.message}</p>}
         </div>
-        {maxText && !draft && (
-          <ActionsMenu label="댓글 메뉴" busy={busy}
-            onEdit={comment.can_edit ? () => openDraft('edit', comment) : undefined}
-            onDelete={comment.can_delete ? () => deleteComment(comment.id) : undefined} />
+        {!draft && (
+          <ActionsMenu label="댓글 메뉴" busy={busy || actionsBusy}
+            onEdit={maxText && comment.can_edit ? () => openDraft('edit', comment) : undefined}
+            onDelete={maxText && comment.can_delete ? () => deleteComment(comment.id) : undefined}
+            onShare={() => onShare(comment.id)}
+            onReport={canReport ? () => onReport(comment.id) : undefined} />
         )}
       </article>
     )
   }
 
+  const replyTarget = draft?.kind === 'reply' ? draft.id : null
+  const replyForm = replyTarget === null ? null : commentEditor('답글', '답글 등록')
   return (
     <section className="community-comments" aria-label="댓글">
       <h3>댓글 {comments?.length ?? count}개</h3>
+      {guest && <p className="sub">로그인 없이 게스트로 댓글과 답글을 쓸 수 있습니다.</p>}
       {loadError ? <p className="warn" role="alert">{loadError}</p>
         : comments === null ? <p className="sub" role="status">댓글 불러오는 중…</p>
         : <>
           {comments.length === 0 ? <p className="sub">아직 댓글이 없습니다.</p>
             : <ul className="community-comment-list">
-              {rootComments.map(comment => (
-                <li key={comment.id}>
-                  {renderComment(comment)}
-                  {replies.has(comment.id) && (
-                    <ul className="community-replies" aria-label="답글 목록">
-                      {replies.get(comment.id).map(reply => <li key={reply.id}>{renderComment(reply)}</li>)}
-                    </ul>
-                  )}
-                  {draft?.kind === 'reply' && draft.id === comment.id && (
-                    <div className="community-reply-form">{commentEditor('답글', '답글 등록')}</div>
-                  )}
-                </li>
-              ))}
+              {rootComments.map(comment => <CommentThread key={comment.id} comment={comment} replies={replies}
+                renderComment={renderComment} replyTarget={replyTarget} replyForm={replyForm} />)}
             </ul>}
           {maxText && !draft && <CommentEditor label="댓글" action="댓글 등록" text={text} maxText={maxText}
             busy={busy} error={writeError} onChange={setText} onSubmit={submit} />}
@@ -235,11 +344,10 @@ function BackButton({ onClick, disabled, label = '목록으로 돌아가기' }) 
   )
 }
 
-export default function Bang({ caseId, caseTitle, token }) {
-  const readOnly = Boolean(token)
-  const base = readOnly
-    ? `/api/shared/${encodeURIComponent(token)}/bang`
-    : `/api/cases/${encodeURIComponent(caseId)}/bang`
+export default function Bang({ caseId, token, postToken, commentAnchor }) {
+  const readOnly = Boolean(token || postToken)
+  const base = postToken ? `/api/community-posts/${encodeURIComponent(postToken)}`
+    : token ? `/api/shared/${encodeURIComponent(token)}/bang` : `/api/cases/${encodeURIComponent(caseId)}/bang`
   const [meta, setMeta] = useState(null)
   const [section, setSection] = useState('')
   const [posts, setPosts] = useState(null)
@@ -251,26 +359,50 @@ export default function Bang({ caseId, caseTitle, token }) {
   const [busy, setBusy] = useState(false)
   const heading = useRef(null)
   const [deleteError, setDeleteError] = useState('')
+  const [postAction, setPostAction] = useState('')
+  const [actionComment, setActionComment] = useState(null)
+  const [actionError, setActionError] = useState('')
+  const [actionMessage, setActionMessage] = useState('')
+  const [shareLink, setShareLink] = useState('')
+  const [reportReason, setReportReason] = useState('')
+  const actionPanel = useRef(null)
   const screen = draft ? 'form' : openedPost ? 'post' : 'list'
-  const sections = readOnly ? SHARED_SECTIONS : meta?.sections
-  const populatedSections = new Set(posts?.map(post => post.section))
-  const visiblePosts = posts && [...posts, ...EXAMPLE_POSTS
-    .filter(example => sections.includes(example.section) && (!section || section === example.section)
-      && !populatedSections.has(example.section))
-    .map(example => ({
-      ...example, label: '예시 글', author_name: '예시 사용자', at: '2026-12-08T03:00:00Z', comment_count: 0,
-    }))]
+  const communityChart = meta?.community_chart
+  const sections = communityChart ? meta.sections : undefined
+  const boardSearch = communityChart ? `?board=${encodeURIComponent(communityChart.chart_no)}` : ''
 
   useEffect(() => { heading.current?.focus() }, [screen])
+  useEffect(() => {
+    if (actionComment !== null && (postAction === 'report' || (postAction === 'share' && actionError))) {
+      actionPanel.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [postAction, actionComment, actionError])
 
   useEffect(() => {
-    if (readOnly) return
+    if (!actionMessage) return
+    const timer = window.setTimeout(() => setActionMessage(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [actionMessage])
+
+  useEffect(() => {
     const controller = new AbortController()
-    request(base, { signal: controller.signal }).then(setMeta).catch(error => {
+    request(base, { signal: controller.signal }).then(body => {
+      if (controller.signal.aborted) return
+      if (postToken) {
+        setMeta({ max_text: body.max_text, guest_commenter: body.guest_commenter })
+        const post = body.post
+        if (!post.exampleKey) setOpenedPost(post)
+        else {
+          const example = EXAMPLE_POSTS.find(item => item.exampleKey === post.exampleKey)
+          if (!example) throw new Error('공유 게시글을 찾을 수 없습니다.')
+          setOpenedPost(examplePost(example, post.comment_count))
+        }
+      } else setMeta(body)
+    }).catch(error => {
       if (!controller.signal.aborted) setLoadError(error.message)
     })
     return () => controller.abort()
-  }, [base, readOnly])
+  }, [base, postToken])
 
   useEffect(() => {
     if (!sections) return
@@ -279,7 +411,7 @@ export default function Bang({ caseId, caseTitle, token }) {
     setLoadError('')
     const selectedSections = section ? [section] : sections
     Promise.all(selectedSections.map(async name => {
-      const body = await request(`${base}/${encodeURIComponent(name)}`, { signal: controller.signal })
+      const body = await request(`${base}/${encodeURIComponent(name)}${boardSearch}`, { signal: controller.signal })
       return body.posts.map(post => ({ ...post, section: name }))
     })).then(groups => {
       if (!controller.signal.aborted) {
@@ -289,7 +421,7 @@ export default function Bang({ caseId, caseTitle, token }) {
       if (!controller.signal.aborted) setLoadError(error.message)
     })
     return () => controller.abort()
-  }, [base, section, sections, revision])
+  }, [base, boardSearch, section, sections, revision])
 
   async function submit(event) {
     event.preventDefault()
@@ -303,7 +435,13 @@ export default function Bang({ caseId, caseTitle, token }) {
         setPosts(current => current.map(post => post.id === openedPost.id ? { ...post, ...updated } : post))
         setOpenedPost({ ...openedPost, ...updated })
       } else {
-        await sendJson(`${base}/${encodeURIComponent(draft.section)}`, content)
+        const path = `${base}/${encodeURIComponent(draft.section)}`
+        if (draft.files.length) {
+          const attachments = await Promise.all(draft.files.map(encodeAttachment))
+          await sendJson(`${path}/with-attachments${boardSearch}`, { ...content, attachments })
+        } else {
+          await sendJson(`${path}${boardSearch}`, content)
+        }
         setSection(draft.section)
         setRevision(value => value + 1)
       }
@@ -315,8 +453,29 @@ export default function Bang({ caseId, caseTitle, token }) {
     }
   }
 
+  function selectAttachments(event) {
+    const files = [...draft.files, ...event.currentTarget.files]
+    event.currentTarget.value = ''
+    const limits = meta.attachments
+    if (files.length > limits.max_files) {
+      setWriteError(`파일은 최대 ${limits.max_files}개까지 첨부할 수 있습니다.`)
+      return
+    }
+    if (files.some(file => !file.size || file.size > limits.max_file_bytes)
+      || files.reduce((total, file) => total + file.size, 0) > limits.max_total_bytes) {
+      setWriteError('빈 파일은 첨부할 수 없으며, 크기는 개당 10MB와 합계 20MB 이하여야 합니다.')
+      return
+    }
+    if (files.some(file => !limits.extensions.some(extension => file.name.toLowerCase().endsWith(extension)))) {
+      setWriteError('JPG, PNG, WEBP, PDF, TXT 파일만 첨부할 수 있습니다.')
+      return
+    }
+    setWriteError('')
+    setDraft(current => ({ ...current, files }))
+  }
+
   async function deletePost() {
-    if (busy || !window.confirm('이 게시글과 댓글을 삭제할까요? 삭제 후에는 복구할 수 없습니다.')) return
+    if (busy || !window.confirm('이 게시글과 댓글, 첨부 파일을 삭제할까요? 삭제 후에는 복구할 수 없습니다.')) return
     setBusy(true)
     setDeleteError('')
     try {
@@ -330,36 +489,133 @@ export default function Bang({ caseId, caseTitle, token }) {
     }
   }
 
+  function resetPostAction() {
+    setPostAction('')
+    setActionComment(null)
+    setActionError('')
+    setActionMessage('')
+    setShareLink('')
+    setReportReason('')
+  }
+
+  const postActionPath = postToken ? base : `${base}/posts/${openedPost?.exampleKey ?? openedPost?.id}`
+
+  async function copyShareLink(url, commentId, pendingCopy) {
+    try {
+      if (!pendingCopy || !(await pendingCopy)) await navigator.clipboard.writeText(url)
+      setPostAction('')
+      setActionError('')
+      setActionMessage(`${commentId === null ? '게시글' : '댓글'} 링크를 복사했습니다.`)
+    } catch {
+      setShareLink(url)
+      setActionError('자동으로 복사할 수 없습니다. 링크를 선택해 직접 복사해 주세요.')
+    }
+  }
+
+  async function sharePost(commentId = null) {
+    if (busy) return
+    setPostAction('share')
+    setActionComment(commentId)
+    setActionError('')
+    setActionMessage('')
+    setShareLink('')
+    setBusy(true)
+    try {
+      const query = commentId === null ? '' : `?comment=${encodeURIComponent(commentId)}`
+      const tokenRequest = postToken ? Promise.resolve({ token: postToken }) : request(`${postActionPath}/share`, { method: 'POST' })
+      const link = tokenRequest.then(({ token }) => `${window.location.origin}/#/post/${token}${query}`)
+      const pendingCopy = copyPendingLink(link)
+      await copyShareLink(await link, commentId, pendingCopy)
+    } catch (error) {
+      setActionError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function openReport(commentId = null) {
+    if (busy) return
+    setActionComment(commentId)
+    setActionError('')
+    setActionMessage('')
+    setReportReason('')
+    setPostAction('report')
+  }
+
+  async function reportPost(event) {
+    event.preventDefault()
+    if (busy || !reportReason.trim()) return
+    setBusy(true)
+    setActionError('')
+    try {
+      const target = actionComment === null ? postActionPath : `${postActionPath}/comments/${encodeURIComponent(actionComment)}`
+      await sendJson(`${target}/reports`, { reason: reportReason.trim() })
+      setReportReason('')
+      setPostAction('')
+      setActionMessage('신고를 접수했습니다.')
+    } catch (error) {
+      setActionError(error.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (postToken && !openedPost) {
+    return loadError ? <p className="warn" role="alert">{loadError}</p> : <CarLoader label="공유 게시글을 불러오는 중" />
+  }
+
   if (openedPost && !draft) {
+    const detailPath = postToken ? base : `${base}/${openedPost.id}`
+    const actionLabel = actionComment === null ? '게시글' : '댓글'
+    const maxCommentText = token ? undefined : meta?.max_text
+    const commentActions = { onShare: sharePost, onReport: openReport, actionsBusy: busy, commentAnchor, guest: meta?.guest_commenter }
     return (
       <section className="card community-board" aria-labelledby="community-title">
         <div className="community-screen-heading">
-          <BackButton onClick={() => setOpenedPost(null)} disabled={busy} />
+          {!postToken && <BackButton onClick={() => setOpenedPost(null)} disabled={busy} />}
           <h2 id="community-title" ref={heading} tabIndex={-1}>{openedPost.title}</h2>
-          {!readOnly && (
-            <ActionsMenu label="게시글 메뉴" busy={busy}
-              onEdit={openedPost.can_edit ? () => {
-                setWriteError('')
-                setDeleteError('')
-                setDraft({ title: openedPost.title, text: openedPost.text })
-              } : undefined}
-              onDelete={openedPost.can_delete ? deletePost : undefined} />
-          )}
+          <ActionsMenu label="게시글 메뉴" busy={busy}
+            onEdit={!readOnly && openedPost.can_edit ? () => {
+              setWriteError('')
+              setDeleteError('')
+              resetPostAction()
+              setDraft({ title: openedPost.title, text: openedPost.text })
+            } : undefined}
+            onDelete={!readOnly && openedPost.can_delete ? deletePost : undefined}
+            onShare={sharePost}
+            onReport={openedPost.can_report ? openReport : undefined} />
         </div>
         {deleteError && <p className="warn" role="alert">{deleteError}</p>}
+        {postAction === 'share' && <div className="share-link-box" ref={actionPanel}>
+          {shareLink && <><label>{actionLabel} 공유 링크<input readOnly value={shareLink} onFocus={event => event.target.select()} /></label>
+            <button type="button" className="pick cmbtn" onClick={() => copyShareLink(shareLink, actionComment)}>복사</button></>}
+          {busy && !shareLink && <p role="status">공유 링크를 만드는 중…</p>}
+          <button type="button" className="pick cmbtn" disabled={busy} onClick={resetPostAction}>닫기</button>
+        </div>}
+        {postAction === 'report' && <form className="community-compose" onSubmit={reportPost} ref={actionPanel}>
+          <label>{actionLabel} 신고 사유<textarea className="bangbox" rows={2} value={reportReason} maxLength={500} required disabled={busy}
+            onChange={event => setReportReason(event.target.value)} /></label>
+          <div className="community-comment-actions">
+            <button type="submit" className="solid-button" disabled={busy || !reportReason.trim()}>{busy ? '접수 중…' : '신고하기'}</button>
+            <button type="button" className="pick cmbtn" disabled={busy} onClick={resetPostAction}>취소</button>
+          </div>
+        </form>}
+        {actionError && <p className="warn" role="alert">{actionError}</p>}
+        <div className="community-action-status" role="status">{actionMessage}</div>
         <div className="community-post-detail">
           <div className="community-post-meta sub">
-            <span className="community-category">{sectionLabel(openedPost.section)}</span>
+            <span className="community-category">{openedPost.section}</span>
             <span className="community-author">{openedPost.author_name || '작성자 미상'}</span>
-            {openedPost.label === '예시 글' ? <span>예시 글</span> : (
-              <PostTime at={openedPost.at} editedAt={openedPost.edited_at} />
-            )}
+            <PostTime at={openedPost.at} editedAt={openedPost.edited_at} />
           </div>
           <p>{openedPost.text}</p>
-          {openedPost.id && <BangComments path={`${base}/${openedPost.id}/comments`}
-            count={openedPost.comment_count} maxText={meta?.max_text}
-            onCountChange={count => setPosts(current => current.map(post =>
+          {openedPost.id && <PostAttachments path={`${detailPath}/attachments`} />}
+          {openedPost.id && <BangComments path={`${detailPath}/comments`}
+            count={openedPost.comment_count} maxText={maxCommentText} {...commentActions}
+            onCountChange={postToken ? undefined : count => setPosts(current => current.map(post =>
               post.id === openedPost.id ? { ...post, comment_count: count } : post))} />}
+          {openedPost.exampleKey && <BangComments base={base} path={postToken ? `${base}/comments` : `${base}/examples/${openedPost.exampleKey}/comments`}
+            count={openedPost.comment_count} maxText={maxCommentText} exampleComments={openedPost.exampleComments} {...commentActions} />}
         </div>
       </section>
     )
@@ -378,7 +634,7 @@ export default function Bang({ caseId, caseTitle, token }) {
             <label>분류
               <select className="created-select" value={draft.section} disabled={busy}
                 onChange={event => setDraft({ ...draft, section: event.target.value })}>
-                {sections.map(name => <option key={name} value={name}>{sectionLabel(name)}</option>)}
+                {sections.map(name => <option key={name} value={name}>{name}</option>)}
               </select>
             </label>
           )}
@@ -390,6 +646,24 @@ export default function Bang({ caseId, caseTitle, token }) {
             <textarea className="bangbox" rows={4} maxLength={meta.max_text} value={draft.text} disabled={busy}
               onChange={event => setDraft({ ...draft, text: event.target.value })} required />
           </label>
+          {!openedPost && meta.attachments && <div className="community-attachment-picker">
+            <label>사진 및 자료 첨부
+              <input type="file" multiple accept={meta.attachments.extensions.join(',')} disabled={busy} onChange={selectAttachments} />
+            </label>
+            <p className="sub">JPG, PNG, WEBP, PDF, TXT · 최대 5개 · 개당 10MB, 합계 20MB</p>
+            {draft.files.length > 0 && <ul aria-label="선택한 첨부 파일">
+              {draft.files.map((file, index) => (
+                <li key={`${file.name}-${index}`}>
+                  <span>{file.name}</span>
+                  <button type="button" className="text-button" disabled={busy} aria-label={`${file.name} 첨부 빼기`}
+                    onClick={() => {
+                      setWriteError('')
+                      setDraft(current => ({ ...current, files: current.files.filter((_, position) => position !== index) }))
+                    }}>빼기</button>
+                </li>
+              ))}
+            </ul>}
+          </div>}
           {writeError && <p className="warn" role="alert">{writeError}</p>}
           <div className="community-heading">
             <span className="sub">{draft.text.length} / {meta.max_text}자</span>
@@ -407,55 +681,60 @@ export default function Bang({ caseId, caseTitle, token }) {
       <div className="community-heading">
         <div>
           <h2 id="community-title" ref={heading} tabIndex={-1}>{COMMUNITY_TAB}</h2>
-          <p className="sub">{caseTitle} · {readOnly ? '읽기 전용' : '사건 커뮤니티'}</p>
+          <p className="sub">사건 커뮤니티{readOnly && ' · 읽기 전용'}</p>
+          {communityChart && <strong>{communityChart.name}</strong>}
         </div>
-        {meta && <button type="button" className="solid-button" onClick={() => {
+        {communityChart && !readOnly && <button type="button" className="solid-button" onClick={() => {
           setWriteError('')
-          setDraft({ section: section || sections[0], title: '', text: '' })
+          setDraft({ section: section || sections[0], title: '', text: '', files: [] })
         }}>글쓰기</button>}
       </div>
-      <details className="community-notice">
+      {loadError ? <p className="warn" role="alert">{loadError}</p>
+        : !meta ? <CarLoader label="사고해결방을 불러오는 중" />
+        : !communityChart ? <p className="sub">{readOnly ? '이 사건에 선택된 사고유형이 없습니다.' : '사건 정보에서 사고유형을 먼저 선택해 주세요.'}</p>
+        : <><details className="community-notice">
         <summary>공지사항 · 게시판 이용 안내</summary>
         <ul>
           <li>실명, 연락처, 차량번호, 보험 접수번호는 가려 주세요. 사진과 영상에 찍힌 다른 사람의 얼굴과 차량번호도 확인해 주세요.</li>
           <li>직접 확인한 사실과 추측을 구분해 주세요. 시간이 확실하지 않으면 ‘오후 3시쯤’처럼 적어 주세요.</li>
           <li>상대방의 신상을 공개하거나 비난하는 표현을 피하고, 사고 상황과 궁금한 점을 중심으로 적어 주세요.</li>
-          <li>경험담과 진행 상황은 자유게시판, 참고 자료와 체크리스트는 자료공유, 질문은 Q&amp;A에 올려 주세요.</li>
+          <li>참고 자료와 체크리스트는 자료공유, 질문은 Q&amp;A에 올려 주세요.</li>
         </ul>
         {meta && <p className="sub">{meta.notice}</p>}
       </details>
       <div className="community-layout">
-        {sections && (
-          <div className="community-filters" role="group" aria-label="게시글 분류">
-            <button type="button" aria-pressed={!section} onClick={() => setSection('')}>전체 글</button>
-            {sections.map(name => (
-              <button key={name} type="button" aria-pressed={section === name}
-                onClick={() => setSection(name)}>{sectionLabel(name)}</button>
-            ))}
-          </div>
-        )}
+        <div className="community-filters" role="group" aria-label="게시글 분류">
+          <button type="button" aria-pressed={!section} onClick={() => setSection('')}>전체 글</button>
+          {sections.map(name => (
+            <button key={name} type="button" aria-pressed={section === name}
+              onClick={() => setSection(name)}>{name}</button>
+          ))}
+        </div>
 
-        {loadError ? <p className="warn" role="alert">{loadError}</p>
-          : posts === null ? <CarLoader label="사고해결방 게시글을 불러오는 중" />
-          : visiblePosts.length === 0 ? <p className="community-empty sub">게시글이 없습니다.</p>
+        {posts === null ? <CarLoader label="사고해결방 게시글을 불러오는 중" />
+          : posts.length === 0 ? <p className="community-empty sub">게시글이 없습니다.</p>
           : <ul className="community-posts" aria-label="게시글 목록">
-            {visiblePosts.map((post, index) => (
-              <li key={post.id ?? `example-${post.section}-${index}`}>
-                <button type="button" className="community-post-title" onClick={() => {
-                  setDeleteError('')
-                  setOpenedPost(post)
-                }}>
-                  {post.title}
-                </button>
+            {posts.map(post => (
+              <li key={post.id}>
+                <div className="community-list-main">
+                  <button type="button" className="community-post-title" onClick={() => {
+                    setDeleteError('')
+                    resetPostAction()
+                    setOpenedPost(post)
+                  }}>
+                    {!section && <span className="community-category community-list-category">{post.section}</span>}
+                    {post.title}
+                  </button>
+                  <span className="sub community-list-author">{post.author_name || '작성자 미상'}</span>
+                </div>
                 <span className="sub community-list-meta">
-                  <span>{post.author_name || '작성자 미상'}</span>
                   <PostTime at={post.at} editedAt={post.edited_at} dateOnly />
                   <span>댓글 {post.comment_count}개</span>
                 </span>
               </li>
             ))}
           </ul>}
-      </div>
+      </div></>}
     </section>
   )
 }

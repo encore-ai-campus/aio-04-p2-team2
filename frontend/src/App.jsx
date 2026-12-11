@@ -4,6 +4,7 @@ import SharedCaseView from './pages/SharedCaseView.jsx'
 import { SessionBar } from './features/session/SessionBar.jsx'
 import { IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
 import CarLoader from './components/CarLoader.jsx'
+import Bang from './components/Bang.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
 
 // 메일의 [확인하고 로그인] 링크는 /api/auth/email/confirm 을 거쳐 토큰을 주소의 # 뒤(서버로 가지 않음)에 실어 온다.
@@ -38,6 +39,8 @@ function ErrorScreen({ message }) {
 }
 
 export default function App() {
+  const sharedPost = window.location.hash.match(/^#\/post\/([A-Za-z0-9_-]+)(?:\?comment=((?:example-)?[1-9][0-9]*))?$/)
+  if (sharedPost) return <main className="created-main"><Bang key={sharedPost[0]} postToken={sharedPost[1]} commentAnchor={sharedPost[2]} /></main>
   const token = window.location.hash.match(/^#\/share\/([A-Za-z0-9_-]+)$/)?.[1]
   return token ? <SharedCaseView token={token} /> : <PrivateApp />
 }
