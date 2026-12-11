@@ -8,7 +8,7 @@ import CaseHeader from '../features/cases/views/CaseHeader.jsx'
 import CaseInfoTab from '../features/cases/views/CaseInfoTab.jsx'
 import CaseInputScreen from '../features/cases/views/CaseInputScreen.jsx'
 import DashboardTab from '../features/cases/views/DashboardTab.jsx'
-import ShareTab from '../features/cases/views/ShareTab.jsx'
+import ShareLinks from '../features/cases/views/ShareLinks.jsx'
 import TimelineFooter from '../features/cases/views/TimelineFooter.jsx'
 import { caseNumberForAccidentDate } from '../features/cases/views/format.js'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
@@ -33,6 +33,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   const [message, setMessage] = useState('')
   const [selectedNode, setSelectedNode] = useState(null)
   const [selectedTimeline, setSelectedTimeline] = useState(null)
+  const [shareRevision, setShareRevision] = useState(0)
 
   const load = async (replaceForm = false) => {
     const response = await fetch(`/api/cases/${item.id}/workspace`)
@@ -111,9 +112,10 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   const caseNumber = caseNumberForAccidentDate(savedCase, editing ? form.accident_date : savedCase.accident_date)
   const displayedAccidentDate = editing ? form.accident_date : savedCase.accident_date
   return <>
-    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 사건은 로그인한 계정에만 보입니다.</div>
+    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 공유 중인 링크로는 사건을 열람할 수 있습니다.</div>
     <CaseHeader title={savedCase.title} meta={`${caseNumber ? `${caseNumber} · ` : ''}사고일 ${displayedAccidentDate} · 사용자 사건`}
       onHome={() => { if (closeInput()) onHome() }} onList={() => { if (closeInput()) onList() }}
+      shareAction={<ShareLinks caseId={item.id} caseTitle={savedCase.title} onChanged={() => setShareRevision(current => current + 1)} />}
       bangOpen={tab === COMMUNITY_TAB} onBang={() => changeTab(tab === COMMUNITY_TAB ? '대시보드' : COMMUNITY_TAB)} />
     <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => changeTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
@@ -125,8 +127,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
           savingInput={saving} onChanged={load} onSelected={() => changeTab('자료 추천')} />} />}
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={() => changeTab('사건 정보')} onDirtyChange={value => { unsaved.current = value }} />}
       {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
-      {tab === '사건 공유' && <ShareTab caseId={item.id} onMessage={setMessage} onError={setError} />}
-      {tab === COMMUNITY_TAB && <Bang key={item.id} caseId={item.id} />}
+      {tab === COMMUNITY_TAB && <Bang key={item.id} caseId={item.id} shareRevision={shareRevision} />}
     </main>
     <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={() => changeTab('사건 정보')} />
   </>

@@ -55,6 +55,28 @@ class PostgresStoreTest(unittest.TestCase):
         self.assertFalse(store.add_bang_comment_report(case_id, post["id"], str(comment["id"]), "user2", "중복 신고"))
         store.revoke_share_link(case_id, case_token)
         self.assertIsNone(store.resolve_bang_post_share(post_token))
+        link_id = hashlib.sha256(case_token.encode()).hexdigest()
+        self.assertTrue(store.set_share_link_enabled(case_id, link_id, True))
+        self.assertEqual(store.shared_case(case_token)["id"], case_id)
+        self.assertEqual(store.resolve_bang_post_share(post_token), {"case_id": case_id, "id": post["id"]})
+        self.assertTrue(store.set_share_link_enabled(case_id, link_id, False))
+        self.assertIsNone(store.shared_case(case_token))
+
+    def test_initial_board_reads_scoped_posts_and_links(self):
+        store = self.store
+        case_id = store.create_case("board snapshot", "2026-11-17", "user1")["id"]
+        store.save_case_input(case_id, {"selected_chart_no": "253"})
+        store.add_bang_post(case_id, "type:253:Q&A", "current", "body", "user1", 10)
+        store.add_bang_post(case_id, "type:999:Q&A", "other", "body", "user1", 10)
+        token = store.create_share_link(case_id)
+
+        board = store.initial_bang_board(case_id)
+
+        self.assertEqual(board["owner_id"], "user1")
+        self.assertEqual(board["chart_no"], "253")
+        self.assertEqual([post["title"] for post in board["posts"]], ["current"])
+        self.assertEqual(board["posts"][0]["comment_count"], 0)
+        self.assertEqual(board["share_links"][0]["id"], hashlib.sha256(token.encode()).hexdigest())
 
     def test_community_attachments_are_stored_and_removed_with_the_post(self):
         store = self.store

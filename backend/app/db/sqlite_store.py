@@ -548,6 +548,16 @@ def list_share_links(case_id: str):
              "created_at": row["created_at"], "revoked_at": row["revoked_at"]} for row in rows]
 
 
+def initial_bang_board(case_id):
+    record = get_created_case(case_id)
+    if not record:
+        return None
+    chart_no = get_case_input(case_id).get("selected_chart_no") or ""
+    posts = list_bang_posts(case_id, f"type:{chart_no}:Q&A", include_section=f"type:{chart_no}:자료공유") if chart_no else []
+    return {"owner_id": record["owner_id"], "chart_no": chart_no,
+            "share_links": list_share_links(case_id), "posts": posts}
+
+
 def shared_case(token: str):
     digest = hashlib.sha256(token.encode()).hexdigest()
     with _db() as connection:
@@ -569,3 +579,11 @@ def revoke_share_link_by_id(case_id: str, link_id: str):
         return connection.execute("""update share_links set revoked_at = ?
             where case_id = ? and token_hash = ? and revoked_at is null""",
             (datetime.now(timezone.utc).isoformat(timespec="seconds"), case_id, link_id)).rowcount == 1
+
+
+def set_share_link_enabled(case_id: str, link_id: str, enabled: bool):
+    with _db() as connection:
+        return connection.execute("""update share_links
+            set revoked_at = case when ? then null else coalesce(revoked_at, ?) end
+            where case_id = ? and token_hash = ?""",
+            (enabled, datetime.now(timezone.utc).isoformat(timespec="seconds"), case_id, link_id)).rowcount == 1

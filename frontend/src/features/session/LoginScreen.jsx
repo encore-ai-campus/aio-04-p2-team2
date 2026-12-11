@@ -16,12 +16,26 @@ async function post(path, body) {
   return data
 }
 
-export function LoginScreen({ onLoggedIn }) {
+export async function completeSocialLogin() {
+  const query = new URLSearchParams(window.location.search)
+  const fragment = new URLSearchParams(window.location.hash.slice(1))
+  const body = { state: query.get('auth_state'), provider: query.get('provider'),
+    access_token: fragment.get('access_token'), refresh_token: fragment.get('refresh_token'),
+    expires_in: Number(fragment.get('expires_in') || 3600) }
+  window.history.replaceState(null, '', window.location.pathname)
+  if (!body.access_token || !body.refresh_token) {
+    throw new Error(fragment.get('error') === 'access_denied' ? '간편로그인이 취소됐습니다.' : '간편로그인을 완료하지 못했습니다. 제공자 계정과 Supabase 설정을 확인해 주세요.')
+  }
+  const { user } = await post('/api/auth/social/session', body)
+  return user
+}
+
+export function LoginScreen({ initialError = '' }) {
   const [config, setConfig] = useState(null)
   const [email, setEmail] = useState('')
   const [step, setStep] = useState('email')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initialError)
   const [cooldownUntil, setCooldownUntil] = useState(0)
   const [remaining, setRemaining] = useState(0)
   useEffect(() => {
@@ -32,9 +46,8 @@ export function LoginScreen({ onLoggedIn }) {
     return () => window.clearInterval(timer)
   }, [cooldownUntil])
   useEffect(() => {
-    fetch('/api/auth/providers').then(r => r.json()).then(setConfig).catch(() => setError('서버에 연결하지 못했습니다.'))
+    fetch('/api/auth/providers').then(r => r.json()).then(setConfig).catch(() => setError(current => current || '서버에 연결하지 못했습니다.'))
     const query = new URLSearchParams(window.location.search)
-    const fragment = new URLSearchParams(window.location.hash.slice(1))
     if (query.get('auth_error') === 'email_link') {
       setError('이메일 확인 링크가 만료됐거나 유효하지 않습니다. 새 링크를 요청해 주세요.')
       window.history.replaceState(null, '', window.location.pathname)
@@ -50,17 +63,7 @@ export function LoginScreen({ onLoggedIn }) {
       window.history.replaceState(null, '', window.location.pathname)
       return
     }
-    if (!query.get('auth_state')) return
-    const body = { state: query.get('auth_state'), provider: query.get('provider'),
-      access_token: fragment.get('access_token'), refresh_token: fragment.get('refresh_token'),
-      expires_in: Number(fragment.get('expires_in') || 3600) }
-    window.history.replaceState(null, '', window.location.pathname)
-    if (!body.access_token || !body.refresh_token) {
-      setError(fragment.get('error') === 'access_denied' ? '간편로그인이 취소됐습니다.' : '간편로그인을 완료하지 못했습니다. 제공자 계정과 Supabase 설정을 확인해 주세요.')
-      return
-    }
-    post('/api/auth/social/session', body).then(data => onLoggedIn(data.user)).catch(cause => setError(cause.message))
-  }, [onLoggedIn])
+  }, [])
   const send = async event => {
     event?.preventDefault()
     if (busy || remaining) return

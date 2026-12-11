@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import CreatedCaseView from './pages/CreatedCaseView.jsx'
 import SharedCaseView from './pages/SharedCaseView.jsx'
 import { SessionBar } from './features/session/SessionBar.jsx'
-import { IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
+import { completeSocialLogin, IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
 import CarLoader from './components/CarLoader.jsx'
 import Bang from './components/Bang.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
@@ -51,13 +51,26 @@ function PrivateApp() {
   const [screen, setScreen] = useState(screenFromQuery)
   const [caseId, setCaseId] = useState(null)
   const [err, setErr] = useState('')
+  const [loginError, setLoginError] = useState('')
   useEffect(() => {
-    // 503: 로그인 확인 서버가 잠시 응답하지 않음(세션은 유지됨). 서버가 보낸 안내를 그대로 보여 준다.
-    confirmEmailOnce().then(() => { setScreen(screenFromQuery()); return fetch('/api/session') }).then(async r => {
+    async function loadUser() {
+      if (new URLSearchParams(window.location.search).get('auth_state')) {
+        try {
+          setUser(await completeSocialLogin())
+          return
+        } catch (cause) {
+          setLoginError(cause.message)
+        }
+      }
+      await confirmEmailOnce()
+      setScreen(screenFromQuery())
+      // 로그인 확인 서버가 잠시 응답하지 않으면 서버가 보낸 안내를 그대로 보여 준다.
+      const r = await fetch('/api/session')
       const j = await r.json().catch(() => ({}))
       if (!r.ok) { setErr(j.detail || SERVER_ERROR); return }
       setUser(j.user)
-    }).catch(() => setErr(SERVER_ERROR))
+    }
+    loadUser().catch(() => setErr(SERVER_ERROR))
   }, [])
   useEffect(() => {
     if (!user?.nickname) return
@@ -74,12 +87,12 @@ function PrivateApp() {
     setUser(null); setList(null); setCaseId(null); setScreen('landing')
   }
   // 상단 바는 어떤 화면이든 같은 높이로 먼저 그린다. 계정 정보는 닉네임까지 정한 로그인 뒤에만 오른쪽에 채운다.
-  // 메일 인증 확인 → 로그인 정보 → 사건 목록까지 같은 로딩바 하나가 이어진다(문구 없음).
+  // 인증 확인부터 사건 목록까지 같은 로딩바 하나가 이어진다.
   const signedIn = Boolean(user?.nickname)
   const withBar = content => <><SessionBar user={signedIn ? user : null} active={screen === 'account'} onLogout={switchAccount} onSettings={() => setScreen('account')} />{content}</>
   if (err) return withBar(<ErrorScreen message={err} />)
   if (user === undefined) return withBar(<Waiting />)
-  if (!user) return withBar(<LoginScreen onLoggedIn={setUser} />)
+  if (!user) return withBar(<LoginScreen initialError={loginError} />)
   if (!user.nickname) return withBar(<NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />)
   if (!list) return withBar(<Waiting />)
   const openCase = id => { setCaseId(id); setScreen('case') }

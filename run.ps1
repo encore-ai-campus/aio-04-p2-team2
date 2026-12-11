@@ -53,14 +53,18 @@ function Stop-PreviousServer([int]$ServerPort) {
     throw "Port $ServerPort is still in use."
 }
 
-$uv = Get-Command uv -ErrorAction SilentlyContinue
-if (-not $uv) {
-    throw 'uv is required. Install it from https://docs.astral.sh/uv/getting-started/installation/'
+function Get-UvPath {
+    $uv = Get-Command uv -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $uv) {
+        throw 'uv is required to create the Python environment or install backend packages. Install it from https://docs.astral.sh/uv/getting-started/installation/ and reopen your terminal.'
+    }
+    return $uv.Source
 }
 
 if (-not (Test-Path -LiteralPath $python)) {
+    $uvPath = Get-UvPath
     Write-Host 'Creating the Python 3.12 environment...'
-    & $uv.Source venv --python 3.12 $venv
+    & $uvPath venv --python 3.12 $venv
     Assert-CommandSuccess 'Python environment creation'
 }
 
@@ -68,8 +72,9 @@ $ErrorActionPreference = 'Continue'
 & $python -c 'import fastapi, uvicorn, httpx, dotenv, pypdf, psycopg, psycopg_pool, cryptography' *> $null
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) {
+    $uvPath = Get-UvPath
     Write-Host 'Installing backend packages...'
-    & $uv.Source pip install --python $python -r (Join-Path $backend 'requirements.txt')
+    & $uvPath pip install --python $python -r (Join-Path $backend 'requirements.txt')
     Assert-CommandSuccess 'Backend package installation'
 }
 

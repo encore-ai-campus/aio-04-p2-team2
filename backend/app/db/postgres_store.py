@@ -163,6 +163,30 @@ def list_bang_posts(case_id, section, *, include_section=None):
         (case_id, section, include_section or section))
 
 
+def initial_bang_board(case_id):
+    """Read the board's case input, links, and posts in one database round trip."""
+    _ensure_community_schema()
+    return _first("""select c.owner_id, coalesce(i.data->>'selected_chart_no', '') as chart_no,
+        coalesce((select jsonb_agg(jsonb_build_object('id', s.token_hash, 'label', s.label,
+            'revoked_at', s.revoked_at) order by s.created_at desc, s.token_hash desc)
+            from accident.share_links s where s.case_id = c.id), '[]'::jsonb) as share_links,
+        coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'section', p.section,
+            'title', p.title, 'text', p.text, 'author_id', p.author_id,
+            'author_name', coalesce(u.nickname, sl.label), 'visible_to_all', p.visible_to_all,
+            'at', p.created_at, 'edited_at', p.edited_at,
+            'comment_count', (select count(*) from accident.bang_comments where post_id = p.id))
+            order by p.id desc)
+            from accident.bang_posts p
+            left join accident.auth_users u on u.id = p.author_id
+            left join accident.share_links sl on sl.token_hash = substring(p.author_id from 7)
+            where p.case_id = c.id and p.deleted_at is null
+            and p.section in (concat('type:', i.data->>'selected_chart_no', ':Q&A'),
+                              concat('type:', i.data->>'selected_chart_no', ':자료공유'))),
+            '[]'::jsonb) as posts
+        from accident.created_cases c left join accident.case_inputs i on i.case_id = c.id
+        where c.id = %s""", (case_id,))
+
+
 def add_bang_post(case_id, section, title, text, author_id, limit, *, attachments=()):
     _ensure_community_schema()
     with _conn() as connection, connection.transaction():
@@ -504,3 +528,10 @@ def revoke_share_link_by_id(case_id, link_id):
         raise ValueError("사건이 없습니다")
     return _write("""update accident.share_links set revoked_at = statement_timestamp()
         where case_id = %s and token_hash = %s and revoked_at is null""", (case_id, link_id)) == 1
+
+
+def set_share_link_enabled(case_id, link_id, enabled):
+    _ensure_share_schema()
+    return _write("""update accident.share_links
+        set revoked_at = case when %s then null else coalesce(revoked_at, statement_timestamp()) end
+        where case_id = %s and token_hash = %s""", (enabled, case_id, link_id)) == 1

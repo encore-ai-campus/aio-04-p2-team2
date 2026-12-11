@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from urllib.parse import quote
 from ...db.store import (read_case_file, create_share_link, get_case_file, get_created_case,
-                     list_share_links, revoke_share_link, revoke_share_link_by_id, shared_case)
+                     list_share_links, revoke_share_link, revoke_share_link_by_id, set_share_link_enabled, shared_case)
 from ...services.created_case import case_view
 from pydantic import BaseModel
 
@@ -11,6 +11,10 @@ router = APIRouter()
 
 class ShareLinkRequest(BaseModel):
     label: str
+
+
+class ShareLinkStatusRequest(BaseModel):
+    enabled: bool
 
 
 def _label(value: str):
@@ -44,6 +48,13 @@ def shared_link_cancel(case_id: str, link_id: str):
     return {"revoked": True}
 
 
+@router.put("/api/cases/{case_id}/share-links/{link_id}/status")
+def shared_link_set_status(case_id: str, link_id: str, body: ShareLinkStatusRequest):
+    if not set_share_link_enabled(case_id, link_id, body.enabled):
+        raise HTTPException(404, "공유 링크가 없습니다")
+    return {"enabled": body.enabled}
+
+
 @router.delete("/api/cases/{case_id}/share-links/{token}", status_code=204)
 def shared_link_revoke(case_id: str, token: str):
     if not get_created_case(case_id):
@@ -55,7 +66,7 @@ def shared_link_revoke(case_id: str, token: str):
 def shared_workspace(token: str):
     record = shared_case(token)
     if not record:
-        raise HTTPException(404, "공유 링크가 없거나 취소되었습니다")
+        raise HTTPException(404, "공유 링크를 열 수 없습니다")
     return {**case_view({key: value for key, value in record.items() if key != "share_label"}),
             "share_label": record["share_label"]}
 

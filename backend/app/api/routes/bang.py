@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from ...db.store import (
     add_bang_comment, add_bang_comment_report, add_bang_post, add_bang_post_report, create_bang_post_share, delete_bang_comment,
     delete_bang_post, get_bang_attachment, get_bang_post, get_case_input, get_created_case, list_bang_attachments, list_bang_comments,
-    list_bang_posts, list_share_links, resolve_bang_post_share, set_bang_post_visibility, shared_case,
+    list_bang_posts, list_share_links, initial_bang_board, resolve_bang_post_share, set_bang_post_visibility, shared_case,
     update_bang_comment, update_bang_post, update_bang_post_with_attachments,
 )
 from ...services.chart_analysis import chart_options
@@ -186,17 +186,22 @@ def _post_view(post: dict, viewer_id: str | None, reporter_id: str | None, owner
     return post
 
 
-def _posts(case_id: str, section: str, viewer_id: str | None = None, reporter_id: str | None = None,
-           *, chart_no: str, share_filter: str | None = None):
-    rows = list_bang_posts(case_id, _scoped_section(chart_no, section))
-    owner_id = get_created_case(case_id)["owner_id"]
+def _posts(case_id: str, section: str | None, viewer_id: str | None = None, reporter_id: str | None = None,
+           *, chart_no: str, share_filter: str | None = None, rows=None, owner_id=None):
+    if rows is None:
+        first = _scoped_section(chart_no, section or BANG_SECTIONS[0])
+        second = _scoped_section(chart_no, BANG_SECTIONS[1]) if section is None else None
+        rows = list_bang_posts(case_id, first, include_section=second)
+    if owner_id is None:
+        owner_id = get_created_case(case_id)["owner_id"]
     posts = []
     for post in rows:
         if viewer_id != owner_id and post["author_id"] not in (owner_id, viewer_id) and not post.get("visible_to_all"):
             continue
         if viewer_id == owner_id and share_filter and post["author_id"] not in (owner_id, "share:" + share_filter):
             continue
-        post.pop("section")
+        if section is not None:
+            post.pop("section")
         posts.append(_post_view(post, viewer_id, reporter_id or viewer_id, owner_id))
     return {"section": section, "posts": posts}
 
@@ -361,22 +366,31 @@ def _comment_text(body: BangExampleComment, example_key: str | None):
     return _text(body, "답글" if is_reply else "댓글"), is_reply
 
 
-def _board_metadata(case_id: str, *, share_label: str | None = None):
-    chart = _community_chart(case_id)
+def _board_metadata(case_id: str, *, share_label: str | None = None, board=None):
+    chart_no = board["chart_no"] if board is not None else None
+    chart = (next((item for item in chart_options() if item["chart_no"] == chart_no), None)
+             if board is not None else _community_chart(case_id))
     return {"sections": BANG_SECTIONS, "max_title": BANG_MAX_TITLE, "max_text": BANG_MAX_TEXT,
             "community_chart": chart,
             "share_label": share_label,
             "share_links": [{"id": row["id"], "label": row["label"], "revoked_at": row["revoked_at"]}
-                            for row in list_share_links(case_id)] if share_label is None else [],
+                            for row in (board["share_links"] if board is not None else list_share_links(case_id))] if share_label is None else [],
             "attachments": {"extensions": list(ATTACHMENT_TYPES), "max_files": MAX_ATTACHMENTS,
                             "max_file_bytes": MAX_ATTACHMENT_BYTES, "max_total_bytes": MAX_TOTAL_ATTACHMENT_BYTES},
             "notice": "이 사건의 게시글과 댓글만 표시합니다. 파일을 첨부하기 전에 개인정보를 가려 주세요."}
 
 
 @router.get("/api/cases/{case_id}/bang")
-def case_bang_sections(case_id: str):
-    _require_case(case_id)
-    return _board_metadata(case_id)
+def case_bang_sections(case_id: str, request: Request, initial: bool = False):
+    board = initial_bang_board(case_id) if initial else None
+    if not board:
+        _require_case(case_id)
+    metadata = _board_metadata(case_id, board=board)
+    if initial and metadata["community_chart"]:
+        metadata["initial_posts"] = _posts(case_id, None, current_user(request)["id"],
+                                           chart_no=metadata["community_chart"]["chart_no"],
+                                           rows=board["posts"], owner_id=board["owner_id"])["posts"]
+    return metadata
 
 
 @router.get("/api/cases/{case_id}/bang/{section}")
@@ -574,11 +588,18 @@ def _delete_comment(case_id: str, post_id: int, comment_id: int, author_id: str 
 
 
 @router.get("/api/shared/{token}/bang")
-def shared_bang_sections(token: str):
+def shared_bang_sections(token: str, request: Request, initial: bool = False):
     record = shared_case(token)
     if not record:
         raise HTTPException(404, "공유 링크가 없습니다")
-    return _board_metadata(record["id"], share_label=record["share_label"])
+    board = initial_bang_board(record["id"]) if initial else None
+    metadata = _board_metadata(record["id"], share_label=record["share_label"], board=board)
+    if initial and metadata["community_chart"]:
+        metadata["initial_posts"] = _posts(record["id"], None, _share_author(token),
+                                           reporter_id=(current_user(request) or {}).get("id"),
+                                           chart_no=metadata["community_chart"]["chart_no"],
+                                           rows=board["posts"], owner_id=board["owner_id"])["posts"]
+    return metadata
 
 
 @router.get("/api/shared/{token}/bang/{section}")

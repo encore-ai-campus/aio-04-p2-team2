@@ -112,6 +112,11 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(visitor_b.get(f"/api/shared/{token_b}/bang/{post['id']}/comments").status_code, 404)
         owner_post = owner.post(f"{case_base}/bang/Q%26A", json={"title": "DMA 안내", "text": "확인했습니다."}).json()["posts"][0]
         self.assertEqual([row["title"] for row in visitor_b.get(url_b).json()["posts"]], [owner_post["title"]])
+        initial_owner = owner.get(f"{case_base}/bang?initial=true").json()["initial_posts"]
+        initial_guest = visitor_b.get(f"/api/shared/{token_b}/bang?initial=true").json()["initial_posts"]
+        self.assertEqual({row["title"] for row in initial_owner}, {post["title"], owner_post["title"]})
+        self.assertEqual([row["title"] for row in initial_guest], [owner_post["title"]])
+        self.assertTrue(all(row["section"] == "Q&A" for row in initial_owner))
         link_a = next(row for row in links if row["token"] == token_a)
         self.assertEqual({row["author_name"] for row in owner.get(f"{case_base}/bang/Q%26A?share={link_a['id']}").json()["posts"]},
                          {"담당 변호사", owner_post["author_name"]})
@@ -135,6 +140,27 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(visitor_a.post(url_a, json={"title": "차단", "text": "차단"}).status_code, 404)
         self.assertIsNotNone(next(row for row in owner.get(f"{case_base}/share-links").json()["links"]
                                   if row["id"] == link_a["id"])["revoked_at"])
+
+    def test_share_link_status_can_restore_the_same_link(self):
+        owner, other, visitor = _client(), _client("user2"), TestClient(app)
+        case = _community_case(owner, "공유 상태 전환")
+        links_url = f"/api/cases/{case['id']}/share-links"
+        token = owner.post(links_url, json={"label": "담당자"}).json()["token"]
+        link = owner.get(links_url).json()["links"][0]
+        status_url = f"{links_url}/{link['id']}/status"
+        shared_url = f"/api/shared/{token}"
+        self.assertEqual(other.put(status_url, json={"enabled": False}).status_code, 403)
+        self.assertEqual(visitor.get(shared_url).status_code, 200)
+
+        for enabled, status in [(False, 404), (False, 404), (True, 200), (True, 200)]:
+            response = owner.put(status_url, json={"enabled": enabled})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"enabled": enabled})
+            self.assertEqual(visitor.get(shared_url).status_code, status)
+            self.assertEqual(visitor.get(f"{shared_url}/bang").status_code, status)
+
+        self.assertEqual(owner.get(links_url).json()["links"], [link])
+        self.assertEqual(owner.put(f"{links_url}/missing/status", json={"enabled": True}).status_code, 404)
 
     def test_community_board_keeps_posts_separate_by_selected_chart_and_case(self):
         owner, visitor = _client(), TestClient(app)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import CarLoader from './CarLoader.jsx'
 
 export const COMMUNITY_TAB = '공유자 소통공간'
@@ -344,7 +344,7 @@ function BackButton({ onClick, disabled, label = '목록으로 돌아가기' }) 
   )
 }
 
-export default function Bang({ caseId, token, postToken, commentAnchor }) {
+export default function Bang({ caseId, token, postToken, commentAnchor, shareRevision }) {
   const readOnly = Boolean(postToken)
   const base = postToken ? `/api/community-posts/${encodeURIComponent(postToken)}`
     : token ? `/api/shared/${encodeURIComponent(token)}/bang` : `/api/cases/${encodeURIComponent(caseId)}/bang`
@@ -354,6 +354,8 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
   const [dropOver, setDropOver] = useState(false)
   const [attachmentRevision, setAttachmentRevision] = useState(0)
   const [posts, setPosts] = useState(null)
+  const [initialPostsLoaded, setInitialPostsLoaded] = useState(false)
+  const skipInitialList = useRef(false)
   const [draft, setDraft] = useState(null)
   const [openedPost, setOpenedPost] = useState(null)
   const [revision, setRevision] = useState(0)
@@ -369,13 +371,15 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
   const [shareLink, setShareLink] = useState('')
   const [reportReason, setReportReason] = useState('')
   const actionPanel = useRef(null)
+  const visibilityHintId = useId()
   const screen = draft ? 'form' : openedPost ? 'post' : 'list'
   const communityChart = meta?.community_chart
   const sections = communityChart ? meta.sections : undefined
+  const waitingForBoard = !postToken && !loadError && (!meta || Boolean(communityChart && !initialPostsLoaded))
   const boardSearch = communityChart ? `?board=${encodeURIComponent(communityChart.chart_no)}` : ''
   const listSearch = `${boardSearch}${shareFilter && !token ? `${boardSearch ? '&' : '?'}share=${encodeURIComponent(shareFilter)}` : ''}`
 
-  useEffect(() => { heading.current?.focus() }, [screen])
+  useEffect(() => { heading.current?.focus() }, [screen, waitingForBoard])
   useEffect(() => {
     if (actionComment !== null && (postAction === 'report' || (postAction === 'share' && actionError))) {
       actionPanel.current?.scrollIntoView({ block: 'nearest' })
@@ -390,7 +394,7 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    request(base, { signal: controller.signal }).then(body => {
+    request(postToken ? base : `${base}?initial=true`, { signal: controller.signal }).then(body => {
       if (controller.signal.aborted) return
       if (postToken) {
         setMeta({ max_text: body.max_text, guest_commenter: body.guest_commenter })
@@ -401,15 +405,26 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
           if (!example) throw new Error('공유 게시글을 찾을 수 없습니다.')
           setOpenedPost(examplePost(example, post.comment_count))
         }
-      } else setMeta(body)
+      } else {
+        if (!initialPostsLoaded && body.initial_posts) {
+          skipInitialList.current = true
+          setPosts(body.initial_posts)
+          setInitialPostsLoaded(true)
+        }
+        setMeta(body)
+      }
     }).catch(error => {
       if (!controller.signal.aborted) setLoadError(error.message)
     })
     return () => controller.abort()
-  }, [base, postToken])
+  }, [base, postToken, shareRevision])
 
   useEffect(() => {
     if (!sections) return
+    if (skipInitialList.current) {
+      skipInitialList.current = false
+      return
+    }
     const controller = new AbortController()
     setPosts(null)
     setLoadError('')
@@ -420,6 +435,7 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
     })).then(groups => {
       if (!controller.signal.aborted) {
         setPosts(groups.flat().sort((first, second) => second.id - first.id))
+        setInitialPostsLoaded(true)
       }
     }).catch(error => {
       if (!controller.signal.aborted) setLoadError(error.message)
@@ -461,8 +477,8 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
     }
   }
 
-  function addAttachments(incoming, replaceId = null) {
-    const existing = replaceId === null ? draft.existing : draft.existing.filter(file => file.id !== replaceId)
+  function addAttachments(incoming) {
+    const existing = draft.existing
     const files = [...draft.files, ...incoming]
     const limits = meta.attachments
     if (existing.length + files.length > limits.max_files) {
@@ -503,15 +519,15 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
     }
   }
 
-  async function toggleVisibility() {
+  async function toggleVisibility(visible) {
     if (busy || !openedPost?.can_publish) return
     setBusy(true)
     setActionError('')
+    setActionMessage('')
     try {
-      const updated = await sendJson(`${base}/${openedPost.id}/visibility`, { visible_to_all: !openedPost.visible_to_all }, 'PUT')
+      const updated = await sendJson(`${base}/${openedPost.id}/visibility`, { visible_to_all: visible }, 'PUT')
       setOpenedPost(current => ({ ...current, ...updated }))
       setPosts(current => current.map(post => post.id === openedPost.id ? { ...post, ...updated } : post))
-      setActionMessage(updated.visible_to_all ? '모든 공유자에게 공개했습니다.' : '해당 링크 공유자에게만 공개합니다.')
     } catch (error) { setActionError(error.message) } finally { setBusy(false) }
   }
 
@@ -589,6 +605,7 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
   if (postToken && !openedPost) {
     return loadError ? <p className="warn" role="alert">{loadError}</p> : <CarLoader label="공유 게시글을 불러오는 중" />
   }
+  if (waitingForBoard) return <CarLoader label="공유자 소통공간을 불러오는 중" />
 
   if (openedPost && !draft) {
     const detailPath = postToken ? base : `${base}/${openedPost.id}`
@@ -617,7 +634,16 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
             onReport={openedPost.can_report ? openReport : undefined} />
         </div>
         {deleteError && <p className="warn" role="alert">{deleteError}</p>}
-        {openedPost.can_publish && <div className="community-visibility"><span>{openedPost.visible_to_all ? '모든 공유자에게 공개 중' : '이 링크의 공유자에게만 공개 중'}</span><button type="button" className="pick cmbtn" disabled={busy} onClick={toggleVisibility}>{openedPost.visible_to_all ? '전체 공개 해제' : '모든 공유자에게 공개'}</button></div>}
+        {openedPost.can_publish && <div className="community-visibility">
+          <label className="toggle-switch">
+            <input type="checkbox" role="switch" checked={openedPost.visible_to_all} aria-disabled={busy}
+              aria-describedby={visibilityHintId} onChange={event => toggleVisibility(event.target.checked)} />
+            <span>모든 공유자에게 공개</span>
+          </label>
+          <p id={visibilityHintId} className="sub" role="status">{openedPost.visible_to_all
+            ? '이 사건의 모든 공유자가 볼 수 있습니다.'
+            : '이 글이 작성된 링크의 공유자만 볼 수 있습니다.'}</p>
+        </div>}
         {postAction === 'share' && <div className="share-link-box" ref={actionPanel}>
           {shareLink && <><label>{actionLabel} 공유 링크<input readOnly value={shareLink} onFocus={event => event.target.select()} /></label>
             <button type="button" className="pick cmbtn" onClick={() => copyShareLink(shareLink, actionComment)}>복사</button></>}
@@ -662,6 +688,8 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
           <h2 id="community-title" ref={heading} tabIndex={-1}>{openedPost ? '글 수정' : '글쓰기'}</h2>
         </div>
         <form className="community-compose" onSubmit={submit}>
+          {token && <p className="community-compose-note">작성자 · {meta.share_label || '공유자'}</p>}
+          <p className="community-compose-note">글과 첨부파일에 이름, 연락처, 차량번호가 보이지 않도록 확인해 주세요.</p>
           {!openedPost && (
             <label>분류
               <select className="created-select" value={draft.section} disabled={busy}
@@ -687,9 +715,8 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
               <input id="community-files" type="file" multiple accept={meta.attachments.extensions.join(',')} disabled={busy} onChange={selectAttachments} hidden />
               {draft.existing?.length > 0 && <ol aria-label="기존 첨부 파일">{draft.existing.map(file => <li key={file.id}>
                 <a href={`${base}/${openedPost.id}/attachments/${file.id}?download=1`} download>{file.name}</a>
-                <input id={`community-replace-${file.id}`} type="file" accept={meta.attachments.extensions.join(',')} hidden disabled={busy} onChange={event => { if (event.currentTarget.files.length) addAttachments(event.currentTarget.files, file.id); event.currentTarget.value = '' }} />
-                <button type="button" className="text-button" disabled={busy} onClick={() => document.getElementById(`community-replace-${file.id}`)?.click()}>교체</button>
-                <button type="button" className="text-button" disabled={busy} aria-label={`${file.name} 첨부 삭제`} onClick={() => setDraft(current => ({ ...current, existing: current.existing.filter(item => item.id !== file.id) }))}>삭제</button>
+                <button type="button" className="remove" disabled={busy} aria-label={`${file.name} 첨부 빼기`}
+                  onClick={() => setDraft(current => ({ ...current, existing: current.existing.filter(item => item.id !== file.id) }))}>×</button>
               </li>)}</ol>}
               {draft.files.length > 0 && <ol aria-label="선택한 첨부 파일">{draft.files.map((file, index) => <li key={`${file.name}-${index}`}>{file.name}<button type="button" className="remove" disabled={busy} aria-label={`${file.name} 첨부 빼기`} onClick={() => setDraft(current => ({ ...current, files: current.files.filter((_, position) => position !== index) }))}>×</button></li>)}</ol>}
               <button type="button" className="drop-hint" disabled={busy} onClick={() => document.getElementById('community-files')?.click()}>파일을 끌어다 놓거나 눌러서 선택</button>
@@ -711,31 +738,16 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
   return (
     <section className="card community-board" aria-labelledby="community-title">
       <div className="community-heading">
-        <div>
-          <h2 id="community-title" ref={heading} tabIndex={-1}>{COMMUNITY_TAB}</h2>
-          <p className="sub">{token ? `${meta?.share_label || '공유자'}로 참여 중` : '사건 공유자와 소통'}</p>
-          {communityChart && <strong>{communityChart.name}</strong>}
-        </div>
+        <h2 id="community-title" ref={heading} tabIndex={-1}>{COMMUNITY_TAB}</h2>
         {communityChart && !readOnly && <button type="button" className="solid-button" onClick={() => {
           setWriteError('')
           setDraft({ section: section || sections[0], title: '', text: '', existing: [], files: [] })
         }}>글쓰기</button>}
       </div>
       {loadError ? <p className="warn" role="alert">{loadError}</p>
-        : !meta ? <CarLoader label="공유자 소통공간을 불러오는 중" />
         : !communityChart ? <p className="sub">{readOnly ? '이 사건에 선택된 사고유형이 없습니다.' : '사건 정보에서 사고유형을 먼저 선택해 주세요.'}</p>
-        : <><details className="community-notice">
-        <summary>공지사항 · 게시판 이용 안내</summary>
-        <ul>
-          <li>실명, 연락처, 차량번호, 보험 접수번호는 가려 주세요. 사진과 영상에 찍힌 다른 사람의 얼굴과 차량번호도 확인해 주세요.</li>
-          <li>직접 확인한 사실과 추측을 구분해 주세요. 시간이 확실하지 않으면 ‘오후 3시쯤’처럼 적어 주세요.</li>
-          <li>상대방의 신상을 공개하거나 비난하는 표현을 피하고, 사고 상황과 궁금한 점을 중심으로 적어 주세요.</li>
-          <li>참고 자료와 체크리스트는 자료공유, 질문은 Q&amp;A에 올려 주세요.</li>
-        </ul>
-        {meta && <p className="sub">{meta.notice}</p>}
-      </details>
-      <div className="community-layout">
-        {!token && meta.share_links?.length > 0 && <label className="community-share-filter">작성자 필터 <select value={shareFilter} onChange={event => setShareFilter(event.target.value)}><option value="">모든 글</option>{meta.share_links.map(link => <option key={link.id} value={link.id}>{link.label}{link.revoked_at ? ' (공유 취소)' : ''}</option>)}</select></label>}
+        : <div className="community-layout">
+        {!token && meta.share_links?.length > 0 && <label className="community-share-filter">작성자 필터 <select value={shareFilter} onChange={event => setShareFilter(event.target.value)}><option value="">모든 글</option>{meta.share_links.map(link => <option key={link.id} value={link.id}>{link.label}{link.revoked_at ? ' (공유 꺼짐)' : ''}</option>)}</select></label>}
         <div className="community-filters" role="group" aria-label="게시글 분류">
           <button type="button" aria-pressed={!section} onClick={() => setSection('')}>전체 글</button>
           {sections.map(name => (
@@ -767,7 +779,7 @@ export default function Bang({ caseId, token, postToken, commentAnchor }) {
               </li>
             ))}
           </ul>}
-      </div></>}
+      </div>}
     </section>
   )
 }
