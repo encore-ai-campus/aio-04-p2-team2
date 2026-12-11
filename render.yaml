@@ -1,0 +1,47 @@
+# Render Blueprint: one web service that builds the frontend and serves it with the FastAPI API.
+# Data stays in Supabase (PostgreSQL + Auth); nothing is stored on Render's disk.
+#
+# Before the first deploy (see README "Supabase Auth 설정"):
+# - Supabase → Authentication → URL Configuration → Redirect URLs: add https://<service>.onrender.com/**
+# - Email links use {{ .SiteURL }}: set Site URL to the Render address for email login on the deployed site
+#   (this also sends local run.bat email links to Render while it is set).
+services:
+  - type: web
+    name: dma-accident-helper
+    runtime: python
+    region: frankfurt          # close to the Supabase DB (eu-west-1); cannot be changed later
+    plan: free                 # sleeps after 15 idle minutes; use 0.5c-512mb (Starter) for demos
+    branch: main
+    autoDeployTrigger: checksPass  # deploy a main commit only after GitHub Actions CI passes (.github/workflows/ci.yml)
+    buildFilter:                   # commits that touch only these files do not deploy
+      ignoredPaths:
+        - README.md
+        - docs/**
+        - samples/**
+        - backend/tests/**
+        - .github/**
+        - run.bat
+        - run.ps1
+        - setup.bat
+    buildCommand: pip install -r backend/requirements.txt && cd frontend && npm ci && npm run build
+    startCommand: python -m uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION    # Render's default is newer; match the local 3.12 environment
+        value: 3.12.15
+      - key: TZ                # the server clock is UTC; Korea time (UTC+9) for accident dates and post times
+        value: KST-9
+      - key: SUPABASE_URL      # Session pooler postgresql:// URL. Required: if empty the app falls back to SQLite on a disk that is wiped on every deploy
+        sync: false
+      - key: SUPABASE_AUTH_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY # anon/publishable key only, never the secret/service_role key
+        sync: false
+      - key: SUPABASE_AUTH_PROVIDERS
+        value: google,kakao
+      - key: AUTH_EMAIL_KEY    # the SAME value as the local .env: stored emails are encrypted with it
+        sync: false
+      - key: AUTH_BASE_URL     # https://<service>.onrender.com, no trailing slash
+        sync: false
+      - key: LLM_API_KEY
+        sync: false

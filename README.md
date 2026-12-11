@@ -1,7 +1,7 @@
 # DMA 사고 자료 대시보드
 
 기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL(신규 사건·원본 파일 저장, 접속 URL로 직접 연결) / 선택적 외부 LLM API.
-Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글·카카오·네이버는 상단의 [간편인증 관리]에서 각각 선택적으로 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
+Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글은 상단의 [간편인증 관리]에서 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
 
 ## Supabase Auth 설정
 
@@ -22,7 +22,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 ### 2. 이메일 가입과 계정 연결 허용
 
 1. **Authentication → Sign In / Providers → User Signups**에서 **Allow new users to sign up**을 켭니다.
-2. 같은 화면의 **Identity Linking**에서 **Allow manual linking**을 켭니다. 로그인한 사용자가 구글·카카오·네이버 계정을 추가 연결할 때 필요합니다.
+2. 같은 화면의 **Identity Linking**에서 **Allow manual linking**을 켭니다. 로그인한 사용자가 구글 계정을 추가 연결할 때 필요합니다.
 3. **Authentication → Sign In / Providers → Email**을 열어 이메일 제공자를 켜고 **Confirm email**을 켭니다. 신규 가입자가 메일 확인 버튼을 눌러야 로그인됩니다. 변경한 항목마다 **Save**를 누릅니다. ([Auth 일반 설정](https://supabase.com/docs/guides/auth/general-configuration), [Identity Linking](https://supabase.com/docs/guides/auth/auth-identity-linking))
 
 ### 3. 앱 주소와 리다이렉트
@@ -57,10 +57,8 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 | 제공자 | Supabase에서 열 메뉴 | 준비할 값과 주의사항 |
 | --- | --- | --- |
 | 구글 | **Auth Providers → Google** | Google Cloud Console의 OAuth Client ID·Secret; Supabase가 표시하는 Callback URL을 Google의 승인된 리다이렉트 URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)) |
-| 카카오 | **Auth Providers → Kakao** | Kakao Developers 앱의 REST API 키·Client Secret; Supabase Callback URL을 카카오 Redirect URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)) |
-| 네이버 | **Auth Providers → Custom Providers → New Provider → Manual configuration** | OAuth2 제공자 식별자를 `custom:naver`로 지정하고 Naver Client ID·Secret, Authorization·Token·UserInfo URL을 입력. 화면의 Callback URL을 Naver 개발자 콘솔에 등록 ([Custom OAuth 문서](https://supabase.com/docs/guides/auth/custom-oauth-providers)) |
 
-설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google,kakao`처럼 쉼표로 적습니다. 네이버가 검증되면 `naver`를 추가합니다. [간편인증 관리]에서 각 제공자를 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
+설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google`처럼 쉼표로 적습니다. [간편인증 관리]에서 구글 계정을 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
 
 로그인·계정 연결 화면은 Supabase Auth의 실제 제공자 활성화 상태도 확인합니다. `.env`에 제공자 이름만 적고 Supabase의 제공자를 켜지 않았다면 버튼에 **Supabase에서 활성화 필요**가 표시됩니다. 서버는 이 상태를 1분 동안 저장해 두므로, Supabase 설정을 저장하고 1분쯤 뒤 앱 화면을 새로고침하면 버튼이 바뀝니다. 서버를 다시 켜면 바로 반영됩니다.
 
@@ -162,8 +160,33 @@ alter table accident.auth_sessions add column if not exists last_seen_at timesta
 
 직접 켜려면 루트에서 `uv venv --python 3.12 .venv`, `uv pip install --python .venv/Scripts/python.exe -r backend/requirements.txt`를 실행합니다. `frontend` 폴더에서 `npm ci`, `npm run build`를 실행한 뒤, `backend` 폴더에서 `../.venv/Scripts/python.exe -m uvicorn app.main:app --port 8000 --env-file ../.env`로 서버를 켭니다.
 
+## Render 배포와 CI/CD
+
+`main` 브랜치를 Render 웹 서비스 하나로 배포합니다. 설정은 루트 `render.yaml`(Blueprint)에 있습니다. 한 서비스가 프론트엔드를 빌드해 FastAPI와 함께 실행하고, 데이터는 Supabase(PostgreSQL·Auth)에만 저장합니다. Render 서버의 디스크는 재배포 때마다 지워집니다.
+
+1. PR을 올리거나 `main`에 push하면 GitHub Actions(`.github/workflows/ci.yml`)가 백엔드 테스트와 프론트엔드 빌드를 실행합니다. 비밀값 없이 임시 SQLite로 실행됩니다.
+2. `main` 커밋의 검사가 모두 통과하면 Render가 그 커밋을 배포합니다(`autoDeployTrigger: checksPass`). 하나라도 실패하면 배포하지 않고 기존 버전이 계속 실행됩니다.
+3. `README.md`, `docs/`, `samples/`, `backend/tests/`, `.github/`, Windows 실행 스크립트만 바뀐 커밋은 배포하지 않습니다(`buildFilter`). 커밋 메시지에 `[skip render]`를 넣어도 배포를 건너뜁니다.
+4. 배포 후 문제가 생기면 Render 대시보드에서 이전 배포로 되돌립니다. 특정 커밋을 골라 배포하면 자동 배포가 꺼지므로 다시 켭니다.
+
+처음 만들 때는 Render 대시보드 **New → Blueprint**에서 이 저장소를 고릅니다. 서비스 이름, 지역(Frankfurt, 만든 뒤 변경 불가), 플랜(free)은 `render.yaml`에 있습니다. Render가 묻는 값은 아래와 같습니다.
+
+| 변수 | 값 |
+|---|---|
+| `SUPABASE_URL` | 로컬 `.env`와 같은 Session pooler `postgresql://` 주소. 비우면 SQLite로 실행되어 재배포 때 데이터가 사라집니다 |
+| `SUPABASE_AUTH_URL`, `SUPABASE_ANON_KEY` | 로컬 `.env`와 같은 값 |
+| `AUTH_EMAIL_KEY` | **로컬 `.env`와 같은 값**. DB에 저장된 이메일이 이 키로 암호화되어 있습니다 |
+| `AUTH_BASE_URL` | 배포 주소 `https://<서비스 이름>.onrender.com` (끝의 `/` 없음) |
+| `LLM_API_KEY` | AI 기능에 쓰는 OpenAI 키 |
+
+배포 주소가 정해지면 Supabase **Authentication → URL Configuration**의 Redirect URLs에 `https://<서비스 이름>.onrender.com/**`를 추가합니다([3. 앱 주소와 리다이렉트](#3-앱-주소와-리다이렉트)). 메일 확인 링크는 Site URL을 쓰므로 배포 사이트에서 메일 로그인을 하려면 Site URL도 배포 주소로 바꿉니다. 그동안은 로컬에서 요청한 메일 링크도 배포 주소로 열립니다.
+
+Free 플랜은 15분 동안 요청이 없으면 잠들고, 깨는 데 약 1분 걸립니다. 발표처럼 항상 켜져 있어야 하면 `render.yaml`의 `plan`을 `0.5c-512mb`(Starter)로 바꿉니다. Render 서버의 기본 시간대는 UTC라서 `TZ=KST-9`로 한국 시간에 맞춥니다. 사고 날짜 검사와 마방 글 작성 시각이 이 시간을 씁니다.
+
 ## 폴더
 
+- `render.yaml`: Render 배포 설정(Blueprint)
+- `.github/workflows/ci.yml`: PR과 `main` push 검사(백엔드 테스트, 프론트엔드 빌드)
 - `backend/app/main.py`: FastAPI 진입점
 - `backend/app/api/routes/`: 이메일 로그인·세션, 사건, 분석, 자료, 공유, 사고해결방 API
 - `backend/app/services/`: 사건 화면 구성, 사고유형·근인맵·견적 분석, 계산, LLM

@@ -24,10 +24,11 @@ router = APIRouter()
 STATE_COOKIE = "dma_link_state"
 LOGIN_STATE_COOKIE = "dma_social_state"
 UNLINK_COOKIE = "dma_pending_unlink"
+UNLINK_REQUEST_SECONDS = 3600
 EMAIL_REQUEST_COOKIE = "dma_email_request_until"
 EMAIL_REQUEST_INTERVAL = 30
-PROVIDERS = {"google": "Google", "kakao": "카카오", "naver": "네이버"}
-AUTH_PROVIDER = {"google": "google", "kakao": "kakao", "naver": "custom:naver"}
+PROVIDERS = {"google": "Google"}
+AUTH_PROVIDER = {"google": "google"}
 
 
 def _base_url():
@@ -198,19 +199,21 @@ location.replace(token_hash ? '/#email_confirm=' + encodeURIComponent(token_hash
 def email_confirm(body: LinkRequest, request: Request, response: Response):
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,256}", body.token_hash):
         raise HTTPException(400, "이메일 확인 링크가 올바르지 않습니다")
+    pending = request.cookies.get(UNLINK_COOKIE, "")
+    if pending:
+        try:
+            provider, expected_id = decrypt(base64.urlsafe_b64decode(pending)).split(":", 1)
+        except (ValueError, TypeError, binascii.Error, InvalidTag):
+            raise HTTPException(400, "연결 해제 요청이 올바르지 않습니다")
+        if provider not in AUTH_PROVIDER:
+            raise HTTPException(400, "연결 해제 요청이 올바르지 않습니다")
     try:
         credentials = supabase_auth.verify_link(body.token_hash)
         identity = supabase_auth.user(credentials["access_token"])
     except (supabase_auth.AuthError, KeyError) as error:
         _auth_error(error)
-    pending = request.cookies.get(UNLINK_COOKIE, "")
     if pending:
-        try:
-            provider, expected_id = decrypt(base64.urlsafe_b64decode(pending)).split(":", 1)
-        except (ValueError, TypeError, binascii.Error):
-            raise HTTPException(400, "연결 해제 요청이 올바르지 않습니다")
-        session = _session(request)
-        if identity.get("id") != expected_id or session["user"]["id"] != expected_id:
+        if identity.get("id") != expected_id or not auth_store.has_supabase_user(expected_id):
             raise HTTPException(403, "다른 계정으로 인증되었습니다")
         selected = next((item for item in _social(identity)
                          if item.get("provider") == AUTH_PROVIDER.get(provider)), None)
@@ -218,10 +221,19 @@ def email_confirm(body: LinkRequest, request: Request, response: Response):
             raise HTTPException(409, "연결된 간편로그인이 없습니다")
         try:
             supabase_auth.unlink(credentials["access_token"], selected["identity_id"])
+            updated = supabase_auth.user(credentials["access_token"])
         except supabase_auth.AuthError as error:
             _auth_error(error)
-        auth_store.update_supabase_session(request.cookies[AUTH_COOKIE], credentials)
+        if updated.get("id") != expected_id or any(
+                item.get("provider") == AUTH_PROVIDER[provider] for item in _social(updated)):
+            raise HTTPException(502, "간편로그인 연결 해제를 확인하지 못했습니다. 다시 시도해 주세요")
         auth_store.forget_link(expected_id, provider)
+        try:
+            token = auth_store.create_supabase_session(updated, credentials)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        response.set_cookie(AUTH_COOKIE, token, max_age=auth_store.SESSION_DAYS * 86400,
+                            httponly=True, secure=_secure(), samesite="lax", path="/")
         action = "unlinked"
     else:
         try:
@@ -376,6 +388,6 @@ def unlink_start(body: ProviderRequest, request: Request, response: Response):
         _auth_error(error)
     payload = f"{body.provider}:{session['user']['id']}"
     response.set_cookie(UNLINK_COOKIE, base64.urlsafe_b64encode(encrypt(payload)).decode(),
-                        max_age=600, httponly=True, secure=_secure(), samesite="lax",
+                        max_age=UNLINK_REQUEST_SECONDS, httponly=True, secure=_secure(), samesite="lax",
                         path="/api/auth/email")
     return {"sent": True}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import CarLoader from '../../components/CarLoader.jsx'
 
-const PROVIDERS = [['google', 'Google'], ['kakao', '카카오'], ['naver', '네이버']]
+const PROVIDERS = [['google', 'Google']]
 const providerStatus = reason => reason === 'supabase_disabled' ? 'Supabase에서 활성화 필요'
   : reason === 'status_unavailable' ? '인증 설정 확인 불가' : '준비 중'
 
@@ -175,7 +175,7 @@ export function IdentitySettings({ user, onBack }) {
     }
     if (query.get('auth_notice')) {
       if (identityInUse) {
-        setAuthError('이 간편인증 계정은 이미 다른 DMA 계정에 연결되어 있어 등록할 수 없습니다. 연결된 DMA 계정에서 해제한 뒤 다시 시도해 주세요.')
+        setAuthError('이 Google 계정은 이미 다른 인증 계정에 등록되어 연결할 수 없습니다. 기존 인증 기록을 확인한 뒤 다시 시도해 주세요.')
       } else {
         setNotice(query.get('auth_notice') === 'linked' ? '간편로그인이 연결됐습니다.' : query.get('auth_notice') === 'unlinked' ? '간편로그인 연결을 해제했습니다.'
           : query.get('reason') === 'manual_linking' ? 'Supabase Auth에서 Allow manual linking 설정을 확인해 주세요.'
