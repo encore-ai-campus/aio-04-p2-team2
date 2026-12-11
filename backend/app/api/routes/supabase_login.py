@@ -32,7 +32,10 @@ AUTH_PROVIDER = {"google": "google"}
 
 
 def _base_url():
-    value = os.getenv("AUTH_BASE_URL", "http://localhost:8000").strip().rstrip("/")
+    # AUTH_BASE_URL이 있으면 그대로, 없으면 Render가 넣어 주는 서비스 주소, 그것도 없으면 로컬 기본값.
+    # 덕분에 같은 소스가 Render에서는 배포 주소로, 로컬에서는 localhost로 동작한다.
+    value = (os.getenv("AUTH_BASE_URL") or os.getenv("RENDER_EXTERNAL_URL")
+             or "http://localhost:8000").strip().rstrip("/")
     parsed = urlsplit(value)
     if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
         raise RuntimeError("AUTH_BASE_URL은 사이트 주소여야 합니다")

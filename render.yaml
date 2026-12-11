@@ -41,7 +41,7 @@ services:
         value: google
       - key: AUTH_EMAIL_KEY    # the SAME value as the local .env: stored emails are encrypted with it
         sync: false
-      - key: AUTH_BASE_URL     # https://<service>.onrender.com, no trailing slash
-        sync: false
+      # AUTH_BASE_URL is not set here: the app falls back to Render's RENDER_EXTERNAL_URL
+      # (this service's own https URL). Set AUTH_BASE_URL only to override, e.g. a custom domain.
       - key: LLM_API_KEY
         sync: false
