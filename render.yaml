@@ -37,8 +37,8 @@ services:
         sync: false
       - key: SUPABASE_ANON_KEY # anon/publishable key only, never the secret/service_role key
         sync: false
-      - key: SUPABASE_AUTH_PROVIDERS
-        value: google,kakao
+      - key: SUPABASE_AUTH_PROVIDERS  # Google is the only simple-login provider
+        value: google
       - key: AUTH_EMAIL_KEY    # the SAME value as the local .env: stored emails are encrypted with it
         sync: false
       - key: AUTH_BASE_URL     # https://<service>.onrender.com, no trailing slash
