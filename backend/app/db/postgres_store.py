@@ -11,6 +11,7 @@ import secrets
 import threading
 from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 import psycopg
 from psycopg.rows import dict_row
@@ -23,6 +24,9 @@ from .db_url import ENV_KEY, normalize
 URL = normalize(os.environ[ENV_KEY])
 _pool = None
 _pool_lock = threading.Lock()
+_community_schema_lock = threading.Lock()
+_community_schema_ready = False
+_COMMUNITY_SCHEMA = Path(__file__).resolve().parents[3] / "supabase" / "accident_community.sql"
 
 _CASE = "id, title, accident_date, created_at, owner_id"
 _FILE = "id, case_id, name, title, evidence_code, mime, size, sha256, created_at"
@@ -107,6 +111,57 @@ def _write(sql, params=(), missing="사건이 없습니다"):
         raise ValueError(missing) from None
     except psycopg.OperationalError as error:
         raise RuntimeError(f"Supabase DB 연결 실패: {_first_line(error)}") from None
+
+
+def _ensure_community_schema():
+    global _community_schema_ready
+    with _community_schema_lock:
+        if _community_schema_ready:
+            return
+        with _conn() as connection:
+            row = connection.execute("""select to_regclass('accident.bang_comments') is not null
+                and exists(select 1 from information_schema.columns
+                    where table_schema = 'accident' and table_name = 'bang_posts' and column_name = 'title') as ready""").fetchone()
+            if not row["ready"]:
+                with connection.transaction():
+                    connection.execute("select pg_advisory_xact_lock(604620202)")
+                    connection.execute(_COMMUNITY_SCHEMA.read_text(encoding="utf-8"), prepare=False)
+        _community_schema_ready = True
+
+
+def list_bang_posts(case_id, section):
+    _ensure_community_schema()
+    return _all("""select p.id, p.title, p.text, p.created_at as at,
+        (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
+        from accident.bang_posts p where p.case_id = %s and p.section = %s order by p.id desc""",
+        (case_id, section))
+
+
+def add_bang_post(case_id, section, title, text, limit):
+    _ensure_community_schema()
+    with _conn() as connection, connection.transaction():
+        case = connection.execute("select id from accident.created_cases where id = %s for update", (case_id,)).fetchone()
+        if not case:
+            raise ValueError("사건이 없습니다")
+        cursor = connection.execute("""insert into accident.bang_posts(case_id, section, title, text)
+            select %s, %s, %s, %s where (select count(*) from accident.bang_posts where case_id = %s and section = %s) < %s""",
+            (case_id, section, title, text, case_id, section, limit))
+        return cursor.rowcount == 1
+
+
+def list_bang_comments(case_id, post_id):
+    _ensure_community_schema()
+    rows = _all("""select c.id, c.text, c.created_at as at
+        from accident.bang_posts p left join accident.bang_comments c on c.post_id = p.id
+        where p.case_id = %s and p.id = %s order by c.id""", (case_id, post_id))
+    return [row for row in rows if row["id"] is not None] if rows else None
+
+
+def add_bang_comment(case_id, post_id, text):
+    _ensure_community_schema()
+    return _row(_write("""insert into accident.bang_comments(post_id, text)
+        select id, %s from accident.bang_posts where case_id = %s and id = %s
+        returning id, text, created_at as at""", (text, case_id, post_id)))
 
 
 def list_created_cases(owner_id):

@@ -61,6 +61,27 @@ def _db():
             confirmed_at text not null,
             primary key(case_id, node_id)
         )""")
+        connection.execute("""create table if not exists bang_posts (
+            id integer primary key autoincrement,
+            case_id text not null references created_cases(id) on delete cascade,
+            section text not null,
+            title text not null default '',
+            text text not null,
+            created_at text not null
+        )""")
+        if "title" not in {row[1] for row in connection.execute("pragma table_info(bang_posts)")}:
+            connection.execute("begin immediate")
+            if "title" not in {row[1] for row in connection.execute("pragma table_info(bang_posts)")}:
+                connection.execute("alter table bang_posts add column title text not null default ''")
+            connection.commit()
+        connection.execute("create index if not exists bang_posts_case_section_idx on bang_posts(case_id, section, id)")
+        connection.execute("""create table if not exists bang_comments (
+            id integer primary key autoincrement,
+            post_id integer not null references bang_posts(id) on delete cascade,
+            text text not null,
+            created_at text not null
+        )""")
+        connection.execute("create index if not exists bang_comments_post_idx on bang_comments(post_id, id)")
         yield connection
         connection.commit()
     finally:
@@ -112,6 +133,41 @@ def get_case_input(case_id: str):
     with _db() as connection:
         row = connection.execute("select data from case_inputs where case_id = ?", (case_id,)).fetchone()
     return json.loads(row["data"]) if row else {}
+
+
+def list_bang_posts(case_id, section):
+    with _db() as connection:
+        rows = connection.execute("""select p.id, p.title, p.text, p.created_at as at,
+            (select count(*) from bang_comments where post_id = p.id) as comment_count
+            from bang_posts p where p.case_id = ? and p.section = ? order by p.id desc""",
+            (case_id, section)).fetchall()
+    return [dict(row) for row in rows]
+
+
+def add_bang_post(case_id, section, title, text, limit):
+    now = datetime.now(timezone.utc).isoformat()
+    with _db() as connection:
+        cursor = connection.execute("""insert into bang_posts(case_id, section, title, text, created_at)
+            select ?, ?, ?, ?, ? where (select count(*) from bang_posts where case_id = ? and section = ?) < ?""",
+            (case_id, section, title, text, now, case_id, section, limit))
+        return cursor.rowcount == 1
+
+
+def list_bang_comments(case_id, post_id):
+    with _db() as connection:
+        rows = connection.execute("""select c.id, c.text, c.created_at as at
+            from bang_posts p left join bang_comments c on c.post_id = p.id
+            where p.case_id = ? and p.id = ? order by c.id""", (case_id, post_id)).fetchall()
+    return [dict(row) for row in rows if row["id"] is not None] if rows else None
+
+
+def add_bang_comment(case_id, post_id, text):
+    now = datetime.now(timezone.utc).isoformat()
+    with _db() as connection:
+        row = connection.execute("""insert into bang_comments(post_id, text, created_at)
+            select id, ?, ? from bang_posts where case_id = ? and id = ?
+            returning id, text, created_at as at""", (text, now, case_id, post_id)).fetchone()
+    return dict(row) if row else None
 
 
 def save_case_input(case_id: str, data: dict, *, title: str | None = None, accident_date: str | None = None):

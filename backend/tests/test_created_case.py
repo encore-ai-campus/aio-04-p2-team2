@@ -1,9 +1,14 @@
 """End-to-end local case persistence and upload checks."""
 
 import os
+import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
+from contextlib import closing
 from io import BytesIO
+from json import loads
 from unittest.mock import patch
 from pathlib import Path
 from urllib.parse import quote
@@ -17,7 +22,7 @@ os.environ["DEMO_DB_PATH"] = str(Path(_tmp.name) / "cases.sqlite3")
 os.environ["DEMO_UPLOAD_DIR"] = str(Path(_tmp.name) / "uploads")
 
 from app.main import app  # noqa: E402
-from app.db import store  # noqa: E402
+from app.db import sqlite_store, store  # noqa: E402
 from app.services import llm  # noqa: E402
 from app.services.estimate_analysis import extract_draft  # noqa: E402
 
@@ -64,6 +69,68 @@ class DevSessionTest(unittest.TestCase):
 
 
 class CreatedCaseTest(unittest.TestCase):
+    def test_community_migration_keeps_legacy_post_and_comments(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "legacy.sqlite3"
+            with patch.object(sqlite_store, "DB_PATH", path):
+                with closing(sqlite3.connect(path)) as database, database:
+                    database.executescript("""
+                        create table bang_posts (id integer primary key, case_id text, section text,
+                            text text, created_at text);
+                        create table bang_comments (id integer primary key, post_id integer,
+                            text text, created_at text);
+                    """)
+                    database.execute("insert into bang_posts values (1, 'legacy', 'Q&A', ?, ?)",
+                                     ("첫 줄\n본문", "2026-11-17T00:00:00+00:00"))
+                    database.execute("insert into bang_comments values (1, 1, ?, ?)",
+                                     ("기존 댓글", "2026-11-17T00:00:00+00:00"))
+                post = sqlite_store.list_bang_posts("legacy", "Q&A")[0]
+                self.assertEqual((post["title"], post["text"], post["comment_count"]), ("", "첫 줄\n본문", 1))
+                self.assertEqual(sqlite_store.list_bang_comments("legacy", 1)[0]["text"], "기존 댓글")
+
+    def test_community_posts_and_comments_survive_a_new_process(self):
+        client = _client()
+        case = client.post("/api/cases", json={"title": "게시판 저장 확인", "accident_date": "2026-11-17"}).json()
+        case_url = f"/api/cases/{case['id']}"
+        posts_url = f"{case_url}/bang/Q%26A"
+        created = client.post(posts_url, json={"title": "저장할 제목", "text": "저장할 본문"})
+        self.assertEqual(created.status_code, 200, created.text)
+        post = created.json()["posts"][0]
+        self.assertEqual((post["title"], post["text"]), ("저장할 제목", "저장할 본문"))
+        self.assertEqual(client.post(posts_url, json={"title": " ", "text": "본문"}).status_code, 400)
+        legacy = client.post(posts_url, json={"text": "기존 첫 줄\n기존 본문"}).json()["posts"][0]
+        self.assertEqual((legacy["title"], legacy["text"]), ("기존 첫 줄", "기존 첫 줄\n기존 본문"))
+        comments_url = f"{case_url}/bang/{post['id']}/comments"
+        self.assertEqual(client.get(comments_url).json(), {"comments": []})
+        self.assertEqual(client.post(comments_url, json={"text": "   "}).status_code, 400)
+        saved = client.post(comments_url, json={"text": "저장할 댓글"})
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(next(item["comment_count"] for item in client.get(posts_url).json()["posts"]
+                              if item["id"] == post["id"]), 1)
+
+        restarted = subprocess.check_output([
+            sys.executable, "-c",
+            "import json, sys; from app.api.routes.bang import case_bang_list, case_bang_comments; "
+            "print(json.dumps([case_bang_list(sys.argv[1], 'Q&A'), case_bang_comments(sys.argv[1], int(sys.argv[2]))]))",
+            case["id"], str(post["id"]),
+        ], cwd=Path(__file__).resolve().parents[1], timeout=15)
+        posts_after_restart, comments_after_restart = loads(restarted)
+        reopened = next(item for item in posts_after_restart["posts"] if item["id"] == post["id"])
+        self.assertEqual((reopened["title"], reopened["text"]), ("저장할 제목", "저장할 본문"))
+        self.assertEqual(comments_after_restart["comments"], [saved.json()])
+
+        other_case = client.post("/api/cases", json={"title": "다른 사건", "accident_date": "2026-11-17"}).json()
+        wrong_case_url = f"/api/cases/{other_case['id']}/bang/{post['id']}/comments"
+        self.assertEqual(client.get(wrong_case_url).status_code, 404)
+        self.assertEqual(client.post(wrong_case_url, json={"text": "다른 사건의 댓글"}).status_code, 404)
+        self.assertEqual(_client("dev2").post(comments_url, json={"text": "다른 계정의 댓글"}).status_code, 403)
+
+        token = client.post(f"{case_url}/share-links").json()["token"]
+        shared_url = f"/api/shared/{token}/bang/{post['id']}/comments"
+        visitor = TestClient(app)
+        self.assertEqual(visitor.get(shared_url).json(), comments_after_restart)
+        self.assertEqual(visitor.post(shared_url, json={"text": "공유 링크에서 작성"}).status_code, 405)
+
     def test_uploaded_documents_use_content_without_filling_receipt_numbers(self):
         client = _client()
         case = client.post("/api/cases", json={"title": "사고 서류 분류", "accident_date": "2026-11-17"}).json()

@@ -4,7 +4,7 @@ import AnalysisResultTab from '../features/cases/views/AnalysisResultTab.jsx'
 import CaseInfoTab from '../features/cases/views/CaseInfoTab.jsx'
 import DashboardTab from '../features/cases/views/DashboardTab.jsx'
 import ShareTab from '../features/cases/views/ShareTab.jsx'
-import SharedBangTab from '../features/cases/views/SharedBangTab.jsx'
+import Bang, { COMMUNITY_TAB } from '../components/Bang.jsx'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
 
 export default function SharedCaseView({ token }) {
@@ -27,8 +27,8 @@ export default function SharedCaseView({ token }) {
   const fileBase = `/api/shared/${encodeURIComponent(token)}/files`
   const goTimeline = number => { setSelectedTimeline(number); setAnalysisSection('타임밴드') }
   return <>
-    <div className="notice">공유받은 사건 · 읽기 전용입니다. 입력·업로드·교체·삭제·게시글 작성은 할 수 없습니다.</div>
-    <header className="workspace-header"><div><h1>{item.title}</h1><span className="sub">사고일 {item.accident_date} · 공유 열람</span></div><div className="workspace-actions"><button className="text-button" onClick={() => setTab('마방')}>사건 마방</button><span className="badge">읽기 전용</span></div></header>
+    <div className="notice">공유받은 사건 · 읽기 전용입니다. 게시글과 댓글도 열람할 수 있습니다.</div>
+    <header className="workspace-header"><div><h1>{item.title}</h1><span className="sub">사고일 {item.accident_date} · 공유 열람</span></div><div className="workspace-actions"><button className="text-button" aria-pressed={tab === COMMUNITY_TAB} onClick={() => setTab(COMMUNITY_TAB)}>{COMMUNITY_TAB}</button><span className="badge">읽기 전용</span></div></header>
     <nav className="tabs" role="tablist" aria-label="공유 사건 탭">{CASE_TABS.map(name => <button key={name} className="tab" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
       {tab === '대시보드' && <DashboardTab item={item} view={view} readOnly />}
@@ -36,7 +36,7 @@ export default function SharedCaseView({ token }) {
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} caseId={item.id} fileBase={fileBase} readOnly />}
       {tab === '분석 결과' && <AnalysisResultTab item={item} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} fileBase={fileBase} readOnly />}
       {tab === '사건 공유' && <ShareTab readOnly />}
-      {tab === '마방' && <SharedBangTab token={token} />}
+      {tab === COMMUNITY_TAB && <Bang key={token} token={token} caseTitle={item.title} />}
     </main>
   </>
 }

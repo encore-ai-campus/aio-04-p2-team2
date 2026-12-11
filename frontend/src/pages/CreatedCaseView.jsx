@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import Bang from '../components/Bang.jsx'
+import Bang, { COMMUNITY_TAB } from '../components/Bang.jsx'
 import ChartAnalysis from '../features/cases/ChartAnalysis.jsx'
 import CaseTypeSelection from '../features/cases/CaseTypeSelection.jsx'
 import AnalysisResultTab from '../features/cases/views/AnalysisResultTab.jsx'
@@ -105,7 +105,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   return <>
     <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 로그인 대신 비밀번호 없는 개발용 계정으로 사건을 구분합니다.</div>
     <header className="workspace-header"><div><h1>{savedCase.title}</h1><span className="sub">{caseNumber && `${caseNumber} · `}사고일 {displayedAccidentDate} · 사용자 사건</span></div>
-      <div className="workspace-actions"><button className="text-button" onClick={() => changeTab('마방')}>사건 마방</button><button className="text-button" onClick={() => { if (closeInput()) onList() }}>사건 목록</button><button className="text-button" onClick={() => { if (closeInput()) onHome() }}>첫 화면</button></div></header>
+      <div className="workspace-actions"><button className="text-button" aria-pressed={tab === COMMUNITY_TAB} onClick={() => changeTab(COMMUNITY_TAB)}>{COMMUNITY_TAB}</button><button className="text-button" onClick={() => { if (closeInput()) onList() }}>사건 목록</button><button className="text-button" onClick={() => { if (closeInput()) onHome() }}>첫 화면</button></div></header>
     <nav className="tabs" role="tablist" aria-label="화면 탭">{CASE_TABS.map(name => <button key={name} role="tab" aria-selected={tab === name} className="tab" onClick={() => changeTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
       {error && <p role="alert" className="warn">{error}</p>}{message && <p role="status" className="fixed">{message}</p>}
@@ -117,7 +117,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={() => changeTab('사건 정보')} onDirtyChange={value => { unsaved.current = value }} />}
       {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
       {tab === '사건 공유' && <ShareTab caseId={item.id} shareLink={shareLink} setShareLink={setShareLink} onMessage={setMessage} onError={setError} />}
-      {tab === '마방' && <Bang caseId={item.id} />}
+      {tab === COMMUNITY_TAB && <Bang key={item.id} caseId={item.id} caseTitle={item.title} />}
     </main>
     <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={() => changeTab('사건 정보')} />
   </>

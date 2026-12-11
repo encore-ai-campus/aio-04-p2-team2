@@ -35,6 +35,10 @@ save_node_review = _selected.save_node_review
 create_share_link = _selected.create_share_link
 shared_case = _selected.shared_case
 revoke_share_link = _selected.revoke_share_link
+list_bang_posts = _selected.list_bang_posts
+add_bang_post = _selected.add_bang_post
+list_bang_comments = _selected.list_bang_comments
+add_bang_comment = _selected.add_bang_comment
 
 
 def _composed_snapshot(case_id):
