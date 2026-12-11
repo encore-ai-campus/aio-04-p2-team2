@@ -47,12 +47,21 @@ export default function App() {
 
 function PrivateApp() {
   const [user, setUser] = useState(undefined)
+  const [loginConfig, setLoginConfig] = useState(undefined)
+  const [loginConfigError, setLoginConfigError] = useState('')
   const [list, setList] = useState(null)
   const [screen, setScreen] = useState(screenFromQuery)
   const [caseId, setCaseId] = useState(null)
   const [err, setErr] = useState('')
   const [loginError, setLoginError] = useState('')
   useEffect(() => {
+    fetch('/api/auth/providers').then(async response => {
+      if (!response.ok) throw new Error('인증 설정을 불러오지 못했습니다.')
+      return response.json()
+    }).then(setLoginConfig).catch(() => {
+      setLoginConfig(null)
+      setLoginConfigError('인증 설정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.')
+    })
     async function loadUser() {
       if (new URLSearchParams(window.location.search).get('auth_state')) {
         try {
@@ -92,7 +101,8 @@ function PrivateApp() {
   const withBar = content => <><SessionBar user={signedIn ? user : null} active={screen === 'account'} onLogout={switchAccount} onSettings={() => setScreen('account')} />{content}</>
   if (err) return withBar(<ErrorScreen message={err} />)
   if (user === undefined) return withBar(<Waiting />)
-  if (!user) return withBar(<LoginScreen initialError={loginError} />)
+  if (!user && loginConfig === undefined) return withBar(<Waiting />)
+  if (!user) return withBar(<LoginScreen config={loginConfig} initialError={loginError || loginConfigError} />)
   if (!user.nickname) return withBar(<NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />)
   if (!list) return withBar(<Waiting />)
   const openCase = id => { setCaseId(id); setScreen('case') }

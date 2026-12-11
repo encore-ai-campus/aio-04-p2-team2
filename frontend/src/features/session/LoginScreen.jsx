@@ -30,8 +30,7 @@ export async function completeSocialLogin() {
   return user
 }
 
-export function LoginScreen({ initialError = '' }) {
-  const [config, setConfig] = useState(null)
+export function LoginScreen({ config, initialError = '' }) {
   const [email, setEmail] = useState('')
   const [step, setStep] = useState('email')
   const [busy, setBusy] = useState(false)
@@ -46,7 +45,6 @@ export function LoginScreen({ initialError = '' }) {
     return () => window.clearInterval(timer)
   }, [cooldownUntil])
   useEffect(() => {
-    fetch('/api/auth/providers').then(r => r.json()).then(setConfig).catch(() => setError(current => current || '서버에 연결하지 못했습니다.'))
     const query = new URLSearchParams(window.location.search)
     if (query.get('auth_error') === 'email_link') {
       setError('이메일 확인 링크가 만료됐거나 유효하지 않습니다. 새 링크를 요청해 주세요.')
@@ -95,7 +93,7 @@ export function LoginScreen({ initialError = '' }) {
             <button className="text-button" onClick={() => send()} disabled={busy || remaining > 0}>{busy ? '보내는 중…' : remaining ? `${remaining}초 후 다시 요청` : '메일 다시 보내기'}</button></div>}
         {config && !config.email_ready && <p className="login-hint">Supabase Auth 설정이 필요합니다.</p>}
         <div className="login-divider"><span>또는 연결한 계정으로 로그인</span></div>
-        <div className="login-providers">{!config && !error ? <CarLoader label="간편로그인 상태를 불러오는 중" /> : PROVIDERS.map(([id, label]) => {
+        <div className="login-providers">{PROVIDERS.map(([id, label]) => {
           const enabled = Boolean(config?.providers?.[id])
           return enabled ? <a key={id} className={`login-provider ${id}`}
             href={`/api/auth/social/${id}/start`}>
