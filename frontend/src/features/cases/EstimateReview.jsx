@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileRow } from './ExtraMaterial.jsx'
+import { FileRow, DUPLICATE, sendChange, refresh } from './ExtraMaterial.jsx'
 import CarLoader from '../../components/CarLoader.jsx'
 
 // 동그란 ? 버튼. 설명은 다시 누르거나, 바깥을 누르거나, Esc를 누르면 닫는다.
@@ -73,6 +73,14 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
       const draft = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(draft.detail || 'AI가 견적서를 읽지 못했습니다.')
       if (!draft.items?.length) throw new Error('견적 항목을 읽지 못했습니다. 원본을 보며 직접 입력해 주세요.')
+      // 취소하면 올린 파일을 지운다. 이미 '확인'한 견적서는 지우지 않고 입력칸만 그대로 둔다.
+      if (draft.duplicate && !window.confirm(`${DUPLICATE}. 중복 등록하시겠습니까?\n(파일: ${file.name})`)) {
+        if (!confirmed) {
+          await sendChange(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' }, '삭제하지 못했습니다.')
+          await refresh(onChanged)
+        }
+        return
+      }
       setDate(draft.estimate_date); setTotal(draft.document_total ?? ''); setItems(draft.items); setAiFilled(true)
     } catch (cause) { setError(cause.message) } finally { setReading(false) }
   }
