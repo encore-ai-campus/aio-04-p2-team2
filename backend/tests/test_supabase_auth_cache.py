@@ -38,11 +38,11 @@ class ProviderStatusCacheTest(unittest.TestCase):
         self.assertEqual(supabase_auth.PROVIDER_STATUS_SECONDS, 60)
 
     def test_old_answer_is_returned_at_once_and_renewed_in_background(self):
-        supabase_auth._providers.update(value={"kakao": False}, at=time.monotonic() - 61)
-        with patch.object(supabase_auth, "_request", return_value=_Settings({"kakao": True})) as request:
-            self.assertEqual(supabase_auth.enabled_providers(), {"kakao": False})
+        supabase_auth._providers.update(value={"google": False}, at=time.monotonic() - 61)
+        with patch.object(supabase_auth, "_request", return_value=_Settings({"google": True})) as request:
+            self.assertEqual(supabase_auth.enabled_providers(), {"google": False})
             self._wait_for_refresh()
-            self.assertEqual(supabase_auth.enabled_providers(), {"kakao": True})
+            self.assertEqual(supabase_auth.enabled_providers(), {"google": True})
         self.assertEqual(request.call_count, 1)
 
     def test_failed_refresh_keeps_the_last_answer_logs_and_retries_soon(self):
