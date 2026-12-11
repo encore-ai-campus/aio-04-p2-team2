@@ -3,6 +3,10 @@
 This is a candidate finder, not a full copy of the official criteria or a fault decision.
 """
 
+import re
+
+import httpx
+
 from ..data.types_data import EVIDENCE
 
 SOURCE = "https://accident.knia.or.kr/standard"
@@ -34,14 +38,14 @@ CHARTS = [
 ]
 
 FACTS = {
-    "setting": ("사고 장소 유형", {"unknown": "미상", "signal_intersection": "신호 교차로", "general_road": "일반도로", "highway": "고속도로", "parking_lot": "주차장"}),
-    "pattern": ("차량 진행·충돌 형태", {"unknown": "미상", "straight_left": "직진차·좌회전차", "rear_end": "추돌", "parking_exit": "주차구획 출차", "lane_change": "진로변경"}),
-    "straight_signal": ("직진차 신호", {"unknown": "미상", "green": "녹색", "other": "녹색 아님"}),
-    "left_signal": ("좌회전차 신호", {"unknown": "미상", "red": "적색", "other": "적색 아님"}),
-    "left_lane": ("좌회전차 차로", {"unknown": "미상", "right_straight_only": "우측 직진 전용 차로", "other": "그 외"}),
-    "lead_state": ("앞차 상태", {"unknown": "미상", "after_prior_accident": "앞선 사고 후 정차", "moving_or_just_stopped": "주행 또는 막 정지", "roadside_parked": "노변 주·정차"}),
-    "parking_motion": ("주차 차량 움직임", {"unknown": "미상", "exiting_stall": "주차구획 출차", "other": "그 외"}),
-    "lane_timing": ("차로 변경 시점", {"unknown": "미상", "simultaneous": "거의 동시", "completed": "한쪽 변경 완료"}),
+    "setting": ("사고 장소 유형", {"unknown": "확인 안 됨", "signal_intersection": "신호 교차로", "general_road": "일반도로", "highway": "고속도로", "parking_lot": "주차장"}),
+    "pattern": ("차량 진행·충돌 형태", {"unknown": "확인 안 됨", "straight_left": "직진차·좌회전차", "rear_end": "추돌", "parking_exit": "주차구획 출차", "lane_change": "진로변경"}),
+    "straight_signal": ("직진차 신호", {"unknown": "확인 안 됨", "green": "녹색", "other": "녹색 아님"}),
+    "left_signal": ("좌회전차 신호", {"unknown": "확인 안 됨", "red": "적색", "other": "적색 아님"}),
+    "left_lane": ("좌회전차 차로", {"unknown": "확인 안 됨", "right_straight_only": "우측 직진 전용 차로", "other": "그 외"}),
+    "lead_state": ("앞차 상태", {"unknown": "확인 안 됨", "after_prior_accident": "앞선 사고 후 정차", "moving_or_just_stopped": "주행 또는 막 정지", "roadside_parked": "노변 주·정차"}),
+    "parking_motion": ("주차 차량 움직임", {"unknown": "확인 안 됨", "exiting_stall": "주차구획 출차", "other": "그 외"}),
+    "lane_timing": ("차로 변경 시점", {"unknown": "확인 안 됨", "simultaneous": "거의 동시", "completed": "한쪽 변경 완료"}),
 }
 
 MATERIALS = {
@@ -65,6 +69,43 @@ QUESTIONS = {
     "parking_motion": "주차 차량이 주차구획에서 나오는 중이었나요?",
     "lane_timing": "두 차량의 차로 변경은 거의 동시에 시작됐나요, 아니면 한쪽이 먼저 완료했나요?",
 }
+
+
+_RESULT_CACHE = {}
+
+
+def _twice(value):
+    """페이지에서 '100100'처럼 같은 숫자가 두 번 붙어 읽히는 경우를 한 번으로 줄인다."""
+    half = len(value) // 2
+    return value[:half] if len(value) % 2 == 0 and half and value[:half] * 2 == value else value
+
+
+def official_result(chart_no):
+    """공식 도표 페이지에서 과실 비율 결과를 읽어 저장한다. 실패하면 None (다음에 다시 읽는다)."""
+    chart = next((c for c in CHARTS if c["no"] == chart_no), None)
+    if not chart:
+        return None
+    if chart_no in _RESULT_CACHE:
+        return _RESULT_CACHE[chart_no]
+    try:
+        html = httpx.get(chart["url"], timeout=4).content.decode("utf-8", errors="replace")
+    except httpx.HTTPError:
+        return None
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html))
+    base = re.search(r"A 기본 과실\s*([\d ]+?)\s*B 기본 과실\s*([\d ]+?)\s*자동차", text)
+    final = re.findall(r"(\d[\d ]*?)\s*%\s*자동차\s*([AB])", text)
+    situation = re.findall(r"자동차\s*([AB])\s*:\s*(\S+ \S+)", text)
+    if not base or len(final) < 2 or len(situation) < 2:
+        return None
+    digits = lambda value: _twice(re.sub(r"\s", "", value))  # 페이지가 "0 0", "100 100"처럼 띄어 써서 공백을 지운다
+    result = {
+        "base": {"A": digits(base.group(1)), "B": digits(base.group(2))},
+        "final": {letter: digits(value) for value, letter in final[:2]},
+        "situation": {letter: state for letter, state in situation[:2]},
+        "source_url": chart["url"],
+    }
+    _RESULT_CACHE[chart_no] = result
+    return result
 
 
 def chart_options():
@@ -140,7 +181,7 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
         relevant.add("setting")
     facts = [{"key": key, "label": label, "value": values[key], "display": options[values[key]],
               "options": options, "relevant": key in relevant,
-              "source": "사용자 확인" if key in overrides else "입력 문장 단서" if values[key] != "unknown" else "미상"}
+              "source": "사용자 확인" if key in overrides else "입력 문장 단서" if values[key] != "unknown" else "확인 안 됨"}
              for key, (label, options) in FACTS.items()]
     needed = list(dict.fromkeys(check["fact"] for c in active for check in c["conditions"] if check["status"] == "미상"))
     if values["pattern"] == "unknown" and not matches:
@@ -171,7 +212,7 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
                              "name": EVIDENCE[code], "reason": [reason],
                              "files": [f for f in (files or []) if f["evidence_code"] == code]}
     if selected_chart_no and "E16" not in grouped:
-        grouped["E16"] = {"id": "E16", "fact": ["사고 후 손해"], "evidence_code": "E16",
+        grouped["E16"] = {"id": "E16", "fact": ["사고 후"], "evidence_code": "E16",
                           "name": EVIDENCE["E16"], "reason": ["수리 항목과 금액을 원본과 대조"],
                           "files": [f for f in (files or []) if f["evidence_code"] == "E16"]}
     recommendations = [{**row, "fact": ", ".join(row["fact"]), "reason": "; ".join(row["reason"])}
@@ -192,5 +233,6 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
             "unrecommended_files": [file for file in (files or [])
                                     if file["evidence_code"] not in {row["evidence_code"] for row in recommendations}
                                     and file["evidence_code"] != "E99"],
+            "result_summary": official_result(selected_chart_no) if selected else None,
             "source_url": SOURCE, "checked_at": CHECKED,
             "scope_note": "공식 도표 일부만 색인한 시범 기능입니다. 도표 원문과 개정 여부를 확인한 뒤 적용 여부를 판단해 주세요. 추천 자료는 공식 필수 제출 목록이 아닙니다."}

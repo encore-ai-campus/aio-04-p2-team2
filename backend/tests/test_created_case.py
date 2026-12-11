@@ -1,12 +1,18 @@
 """End-to-end local case persistence and upload checks."""
 
+import base64
+import hashlib
 import os
+import secrets
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from json import loads
 from unittest.mock import patch
@@ -20,48 +26,54 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DEMO_DB_PATH"] = str(Path(_tmp.name) / "cases.sqlite3")
 os.environ["DEMO_UPLOAD_DIR"] = str(Path(_tmp.name) / "uploads")
+os.environ["AUTH_EMAIL_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
 
 from app.main import app  # noqa: E402
 from app.db import sqlite_store, store  # noqa: E402
 from app.services import llm  # noqa: E402
 from app.services.estimate_analysis import extract_draft  # noqa: E402
+from tests.login_helper import login  # noqa: E402
 
 
-def _client(account_id="dev1"):
+def _client(name="user1"):
     client = TestClient(app)
-    client.put("/api/session", json={"account_id": account_id})
+    login(client, name)
     return client
 
 
-class DevSessionTest(unittest.TestCase):
-    def test_session_required_and_unknown_account_rejected(self):
+class LoginRequiredTest(unittest.TestCase):
+    def test_case_api_needs_email_login(self):
         anonymous = TestClient(app)
         self.assertEqual(anonymous.get("/api/session").json()["user"], None)
         self.assertEqual(anonymous.get("/api/cases").status_code, 401)
         self.assertEqual(anonymous.get("/api/cases/CASE-0000000000/workspace").status_code, 401)
-        self.assertEqual(anonymous.put("/api/session", json={"account_id": "admin"}).status_code, 400)
-        self.assertEqual(len(anonymous.get("/api/dev/accounts").json()["accounts"]), 3)
-        started = anonymous.put("/api/session", json={"account_id": "dev2"})
-        self.assertEqual(started.json()["user"]["id"], "dev2")
-        self.assertEqual(anonymous.get("/api/session").json()["user"]["id"], "dev2")
-        self.assertEqual(anonymous.delete("/api/session").status_code, 204)
+        # Password-free development accounts are gone: no way to pick one, and the old cookie is ignored.
+        self.assertEqual(anonymous.put("/api/session", json={"account_id": "dev1"}).status_code, 405)
+        anonymous.cookies.set("dma_dev_user", "dev1")
+        self.assertEqual(anonymous.get("/api/cases").status_code, 401)
+        user = login(anonymous, "user2")
+        self.assertEqual(anonymous.get("/api/session").json()["user"]["id"], user["id"])
+        self.assertEqual(anonymous.get("/api/cases").status_code, 200)
+        with patch("app.services.supabase_auth.sign_out"):
+            self.assertEqual(anonymous.delete("/api/session").status_code, 204)
+        self.assertEqual(anonymous.get("/api/session").json()["user"], None)
         self.assertEqual(anonymous.get("/api/cases").status_code, 401)
 
     def test_cases_are_separated_by_account(self):
-        owner, other = _client("dev1"), _client("dev2")
+        owner, other = _client("user1"), _client("user2")
         created = owner.post("/api/cases", json={"title": "계정 분리", "accident_date": "2026-11-17"}).json()
-        self.assertEqual(created["owner_id"], "dev1")
+        self.assertEqual(created["owner_id"], owner.get("/api/session").json()["user"]["id"])
         case_id = created["id"]
         legacy = store.create_case("소유자 없는 기존 사건", "2026-11-17", None)
 
         self.assertIn(case_id, [row["id"] for row in owner.get("/api/cases").json()["cases"]])
         other_ids = [row["id"] for row in other.get("/api/cases").json()["cases"]]
         self.assertNotIn(case_id, other_ids)
-        self.assertIn(legacy["id"], other_ids)
+        self.assertNotIn(legacy["id"], other_ids)
 
         self.assertEqual(other.get(f"/api/cases/{case_id}/workspace").status_code, 403)
         self.assertEqual(other.put(f"/api/cases/{case_id}/input", json={"statement": "변경"}).status_code, 403)
-        self.assertEqual(other.get(f"/api/cases/{legacy['id']}/workspace").status_code, 200)
+        self.assertEqual(other.get(f"/api/cases/{legacy['id']}/workspace").status_code, 403)
         self.assertEqual(owner.put(f"/api/cases/{case_id}/input", json={"statement": "직진 중 접촉했습니다."}).status_code, 200)
 
         token = owner.post(f"/api/cases/{case_id}/share-links").json()["token"]
@@ -113,7 +125,8 @@ class CreatedCaseTest(unittest.TestCase):
             "import json, sys; from app.api.routes.bang import case_bang_list, case_bang_comments; "
             "print(json.dumps([case_bang_list(sys.argv[1], 'Q&A'), case_bang_comments(sys.argv[1], int(sys.argv[2]))]))",
             case["id"], str(post["id"]),
-        ], cwd=Path(__file__).resolve().parents[1], timeout=15)
+        ], cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "DEMO_DB_PATH": str(sqlite_store.DB_PATH)}, timeout=15)
         posts_after_restart, comments_after_restart = loads(restarted)
         reopened = next(item for item in posts_after_restart["posts"] if item["id"] == post["id"])
         self.assertEqual((reopened["title"], reopened["text"]), ("저장할 제목", "저장할 본문"))
@@ -123,7 +136,7 @@ class CreatedCaseTest(unittest.TestCase):
         wrong_case_url = f"/api/cases/{other_case['id']}/bang/{post['id']}/comments"
         self.assertEqual(client.get(wrong_case_url).status_code, 404)
         self.assertEqual(client.post(wrong_case_url, json={"text": "다른 사건의 댓글"}).status_code, 404)
-        self.assertEqual(_client("dev2").post(comments_url, json={"text": "다른 계정의 댓글"}).status_code, 403)
+        self.assertEqual(_client("user2").post(comments_url, json={"text": "다른 계정의 댓글"}).status_code, 403)
 
         token = client.post(f"{case_url}/share-links").json()["token"]
         shared_url = f"/api/shared/{token}/bang/{post['id']}/comments"
@@ -171,7 +184,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertNotIn("insurance_claim_number", saved)
         self.assertNotIn("police_report_number", saved)
         self.assertFalse(saved.get("case_number"))
-        self.assertEqual(_client("dev2").post(draft_url, content=police.encode()).status_code, 403)
+        self.assertEqual(_client("user2").post(draft_url, content=police.encode()).status_code, 403)
 
     def test_scanned_pdf_is_sent_as_visual_document(self):
         client = _client()
@@ -454,7 +467,7 @@ class CreatedCaseTest(unittest.TestCase):
         reviewed = client.get(f"/api/cases/{case_id}/workspace").json()
         self.assertEqual(reviewed["calc"]["recount"], 600000)
         self.assertEqual(reviewed["calc"]["source_file_id"], file_id)
-        self.assertTrue(any(node["branch"] == "사고 후 손해" and node["evidence"] for node in reviewed["causemap"]["nodes"]))
+        self.assertTrue(any(node["branch"] == "사고 후" and node["evidence"] for node in reviewed["causemap"]["nodes"]))
         node_id = reviewed["causemap"]["nodes"][0]["id"]
         self.assertEqual(client.put(f"/api/cases/{case_id}/causemap/nodes/{node_id}/confirm").status_code, 200)
         persisted = client.get(f"/api/cases/{case_id}/workspace").json()
@@ -468,6 +481,229 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertIsNone(client.get(f"/api/cases/{case_id}/workspace").json()["calc"])
         self.assertEqual(client.delete(f"/api/cases/{case_id}/files/{file_id}").status_code, 204)
         self.assertEqual(client.get(f"/api/cases/{case_id}/workspace").json()["estimate_reviews"], [])
+
+
+class SupabaseAuthFlowTest(unittest.TestCase):
+    def test_email_request_cooldown_applies_across_addresses(self):
+        with patch("app.services.supabase_auth.configured", return_value=True), \
+             patch("app.services.supabase_auth.send_otp") as send_otp:
+            client = TestClient(app)
+            first = client.post("/api/auth/email/start", json={"email": "first@example.com"})
+            self.assertEqual(first.status_code, 200)
+            self.assertEqual(first.json()["retry_after"], 30)
+            second = client.post("/api/auth/email/start", json={"email": "second@example.com"})
+            self.assertEqual(second.status_code, 429)
+            self.assertGreaterEqual(int(second.headers["Retry-After"]), 1)
+            send_otp.assert_called_once_with("first@example.com", create_user=True)
+
+    def test_social_only_identity_cannot_become_email_account(self):
+        from app.db import auth_store
+
+        identity = {"id": "22222222-2222-4222-8222-222222222222",
+                    "email": "social@example.com", "email_confirmed_at": "2026-12-10T00:00:00Z",
+                    "identities": [{"id": "google-only", "provider": "google"}]}
+        credentials = {"access_token": "social-access", "refresh_token": "social-refresh"}
+        with patch("app.services.supabase_auth.verify_link", return_value=credentials), \
+             patch("app.services.supabase_auth.user", return_value=identity):
+            client = TestClient(app)
+            result = client.post("/api/auth/email/confirm", json={"token_hash": "a" * 64})
+            self.assertEqual(result.status_code, 400)
+            self.assertIn("대표 이메일", result.json()["detail"])
+            self.assertFalse(auth_store.has_supabase_user(identity["id"]))
+            self.assertIsNone(client.get("/api/session").json()["user"])
+
+    def test_email_login_nickname_multiple_links_and_social_login(self):
+        from app.db import auth_store
+
+        identity = {"id": "11111111-1111-4111-8111-111111111111", "email": "main@example.com",
+                    "email_confirmed_at": "2026-12-10T00:00:00Z",
+                    "identities": [{"id": "email-1", "provider": "email"}]}
+        credentials = {"access_token": "access-test", "refresh_token": "refresh-test", "expires_in": 3600}
+        with patch.dict(os.environ, {"SUPABASE_AUTH_PROVIDERS": "google,kakao,naver"}), \
+             patch("app.services.supabase_auth.configured", return_value=True), \
+             patch("app.services.supabase_auth.enabled_providers", return_value={"google": True, "kakao": True, "custom:naver": True}), \
+             patch("app.services.supabase_auth.send_otp"), \
+             patch("app.services.supabase_auth.verify_link", return_value=credentials) as verify_link, \
+             patch("app.services.supabase_auth.user", side_effect=lambda _: identity), \
+             patch("app.services.supabase_auth.link_url", return_value="https://accounts.example.com/link"), \
+             patch("app.services.supabase_auth.login_url", return_value="https://accounts.example.com/login"), \
+             patch("app.services.supabase_auth.sign_out"):
+            client = TestClient(app)
+            self.assertEqual(client.post("/api/auth/email/start", json={"email": identity["email"]}).status_code, 200)
+            page = client.get("/api/auth/email/confirm?token_hash=" + "a" * 64)
+            self.assertEqual(page.status_code, 200)
+            # The page only hands the token to the app (URL fragment); the app makes the POST below.
+            self.assertIn("'/#email_confirm=' + encodeURIComponent(token_hash)", page.text)
+            self.assertNotIn("fetch(", page.text)
+            self.assertEqual(verify_link.call_count, 0)
+            self.assertIsNone(client.get("/api/session").json()["user"])
+            verified = client.post("/api/auth/email/confirm", json={"token_hash": "a" * 64})
+            self.assertEqual(verified.status_code, 200, verified.text)
+            self.assertEqual(verified.json()["action"], "email_verified")
+            self.assertEqual(client.get("/api/session").json()["user"]["email"], identity["email"])
+            self.assertTrue(client.get("/api/auth/nickname/check?nickname=사고%20도우미").json()["available"])
+            self.assertEqual(client.post("/api/auth/nickname", json={"nickname": "사고 도우미"}).status_code, 200)
+            self.assertEqual(client.post("/api/auth/nickname", json={"nickname": "다른이름"}).status_code, 409)
+            from app.services.supabase_auth import AuthError
+            with patch("app.services.supabase_auth.link_url", side_effect=AuthError("manual linking", 404)):
+                failed = client.get("/api/auth/link/google/start", follow_redirects=False)
+            self.assertEqual(failed.status_code, 303)
+            self.assertIn("reason=manual_linking", failed.headers["location"])
+            client.get("/api/auth/link/google/start", follow_redirects=False)
+            state = client.cookies.get("dma_link_state")
+            conflict = client.get(f"/api/auth/link/callback?state={state}&provider=google&error=server_error&error_code=identity_already_exists", follow_redirects=False)
+            self.assertIn("reason=identity_in_use", conflict.headers["location"])
+            for provider in ("google", "kakao", "naver"):
+                started = client.get(f"/api/auth/link/{provider}/start", follow_redirects=False)
+                self.assertEqual(started.status_code, 303, started.text)
+                self.assertEqual(started.headers["location"], "https://accounts.example.com/link")
+                identity["identities"].append({"id": f"{provider}-provider-id", "identity_id": f"{provider}-identity-id", "provider": "custom:naver" if provider == "naver" else provider})
+                state = client.cookies.get("dma_link_state")
+                callback = client.get(f"/api/auth/link/callback?state={state}&provider={provider}", follow_redirects=False)
+                self.assertEqual(callback.status_code, 303)
+            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["google", "kakao", "naver"])
+            with auth_store._connection() as connection:
+                stored = connection.execute("select identity_id from auth_social_links where user_id = ? and provider = ?",
+                                            (identity["id"], "google")).fetchone()
+            self.assertEqual(stored["identity_id"], "google-identity-id")
+            owner = client.post("/api/cases", json={"title": "인증 사건", "accident_date": "2026-11-17"}).json()
+            self.assertEqual(owner["owner_id"], identity["id"])
+            self.assertEqual(client.delete("/api/session").status_code, 204)
+            expired = client.get("/api/auth/link/google/start", follow_redirects=False)
+            self.assertIn("reason=login_required", expired.headers["location"])
+            login = client.get("/api/auth/social/google/start", follow_redirects=False)
+            self.assertEqual(login.status_code, 302)
+            self.assertEqual(login.headers["location"], "https://accounts.example.com/login")
+            state = client.cookies.get("dma_social_state")
+            social = client.post("/api/auth/social/session", json={"provider": "google", "state": state,
+                **credentials})
+            self.assertEqual(social.status_code, 200, social.text)
+            self.assertEqual(social.json()["user"]["id"], identity["id"])
+            self.assertEqual(auth_store.linked_providers(identity["id"]), {"google", "kakao", "naver"})
+            self.assertEqual(client.post("/api/auth/unlink/start", json={"provider": "google"}).status_code, 200)
+            def remove_google(_access, _identity_id):
+                identity["identities"] = [item for item in identity["identities"] if item["provider"] != "google"]
+            with patch("app.services.supabase_auth.unlink", side_effect=remove_google) as unlink_identity:
+                self.assertEqual(client.get("/api/auth/email/confirm?token_hash=" + "b" * 64).status_code, 200)
+                self.assertIn("google", client.get("/api/auth/identity").json()["linked"])
+                removed = client.post("/api/auth/email/confirm", json={"token_hash": "b" * 64})
+            unlink_identity.assert_called_once_with("access-test", "google-identity-id")
+            self.assertEqual(removed.status_code, 200, removed.text)
+            self.assertEqual(removed.json()["action"], "unlinked")
+            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["kakao", "naver"])
+            client.delete("/api/session")
+            client.get("/api/auth/social/google/start", follow_redirects=False)
+            state = client.cookies.get("dma_social_state")
+            denied = client.post("/api/auth/social/session", json={"provider": "google", "state": state,
+                **credentials})
+            self.assertEqual(denied.status_code, 403)
+
+
+class SessionPolicyTest(unittest.TestCase):
+    """30-day login, 7-day idle expiry, Supabase asked only near access-token expiry, outages keep the session."""
+
+    def setUp(self):
+        from app.db import auth_store
+        self.auth_store = auth_store
+        self.client = TestClient(app)
+        self.user = login(self.client, "policy")
+        self.token = self.client.cookies.get("dma_session")
+        self.digest = hashlib.sha256(self.token.encode()).hexdigest()
+        self.renewed = {"access_token": "renewed", "refresh_token": "renewed-refresh", "expires_in": 3600,
+                        "user": {"id": self.user["id"], "email_confirmed_at": "2026-12-10T00:00:00Z"}}
+
+    def _set(self, **values):
+        with self.auth_store._connection() as connection:
+            for column, value in values.items():
+                connection.execute(f"update auth_sessions set {column} = ? where token_hash = ?", (value, self.digest))
+        self.auth_store._forget(self.digest)
+
+    def _row(self):
+        with self.auth_store._connection() as connection:
+            row = connection.execute("select * from auth_sessions where token_hash = ?", (self.digest,)).fetchone()
+        return dict(row) if row else None
+
+    @staticmethod
+    def _ago(**delta):
+        return (datetime.now(timezone.utc) - timedelta(**delta)).isoformat()
+
+    def test_valid_access_token_skips_supabase(self):
+        with patch("app.services.supabase_auth.user", side_effect=AssertionError("Supabase was called")),              patch("app.services.supabase_auth.refresh", side_effect=AssertionError("Supabase was called")):
+            self.assertEqual(self.client.get("/api/cases").status_code, 200)
+            self.assertEqual(self.client.get("/api/session").json()["user"]["id"], self.user["id"])
+
+    def test_expiring_access_token_is_refreshed_once_for_concurrent_requests(self):
+        self._set(access_expires_at=self._ago(seconds=1))
+
+        def slow_refresh(_refresh_token):
+            time.sleep(0.2)
+            return self.renewed
+
+        with patch("app.services.supabase_auth.refresh", side_effect=slow_refresh) as refresh,              ThreadPoolExecutor(4) as pool:
+            users = list(pool.map(lambda _: self.auth_store.get_session_user(self.token), range(4)))
+        self.assertEqual(refresh.call_count, 1)
+        self.assertTrue(all(user and user["id"] == self.user["id"] for user in users))
+        self.assertEqual(self.auth_store.stored_access(self.token), "renewed")
+
+    def test_supabase_outage_keeps_the_session(self):
+        from app.services.supabase_auth import AuthError
+
+        self._set(access_expires_at=self._ago(seconds=1))
+        with patch("app.services.supabase_auth.refresh", side_effect=AuthError("down", 503)):
+            response = self.client.get("/api/cases")
+            self.assertEqual(response.status_code, 503)
+            self.assertIn("잠시 후", response.json()["detail"])
+            self.assertEqual(self.client.get("/api/session").status_code, 503)
+        with patch("app.services.supabase_auth.refresh", side_effect=AuthError("slow down", 429)):
+            self.assertEqual(self.client.get("/api/cases").status_code, 503)
+        self.assertIsNotNone(self._row())
+        with patch("app.services.supabase_auth.refresh", return_value=self.renewed):
+            self.assertEqual(self.client.get("/api/cases").status_code, 200)
+
+    def test_rejected_refresh_token_logs_out(self):
+        from app.services.supabase_auth import AuthError
+
+        self._set(access_expires_at=self._ago(seconds=1))
+        with patch("app.services.supabase_auth.refresh", side_effect=AuthError("invalid", 400)):
+            self.assertEqual(self.client.get("/api/cases").status_code, 401)
+        self.assertIsNone(self._row())
+
+    def test_unused_for_seven_days_ends_and_is_cleaned_up(self):
+        self._set(last_seen_at=self._ago(days=7, minutes=1))
+        self.assertEqual(self.client.get("/api/cases").status_code, 401)
+        self.assertIsNotNone(self._row())
+        self.auth_store.purge_expired_sessions()
+        self.assertIsNone(self._row())
+
+    def test_thirty_days_after_login_ends_even_when_used(self):
+        self._set(expires_at=self._ago(seconds=1), last_seen_at=self._ago(minutes=1))
+        self.assertEqual(self.client.get("/api/cases").status_code, 401)
+
+    def test_last_use_is_written_at_most_every_ten_minutes(self):
+        self._set(last_seen_at=self._ago(minutes=11))
+        self.client.get("/api/cases")
+        first = self._row()["last_seen_at"]
+        self.assertGreater(first, self._ago(minutes=1))
+        self.client.get("/api/cases")
+        self.assertEqual(self._row()["last_seen_at"], first)
+
+    def test_account_requests_always_ask_supabase(self):
+        from app.services.supabase_auth import AuthError
+
+        with patch("app.services.supabase_auth.user", side_effect=AuthError("down", 503)):
+            self.assertEqual(self.client.get("/api/auth/identity").status_code, 503)
+        self.assertIsNotNone(self._row())
+        # Signed out on Supabase: the access token and then the refresh token are rejected.
+        with patch("app.services.supabase_auth.user", side_effect=AuthError("bad token", 401)),              patch("app.services.supabase_auth.refresh", side_effect=AuthError("revoked", 400)):
+            self.assertEqual(self.client.get("/api/auth/identity").status_code, 401)
+        self.assertIsNone(self._row())
+
+    def test_logout_does_not_wait_for_supabase(self):
+        with patch("app.services.supabase_auth.user", side_effect=AssertionError("Supabase was called")),              patch("app.services.supabase_auth.sign_out") as sign_out:
+            self.assertEqual(self.client.delete("/api/session").status_code, 204)
+        sign_out.assert_called_once()
+        self.assertIsNone(self._row())
+        self.assertEqual(self.client.get("/api/cases").status_code, 401)
 
 
 if __name__ == "__main__":

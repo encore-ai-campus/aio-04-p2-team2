@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import CarLoader from './CarLoader.jsx'
 
 export const COMMUNITY_TAB = '사고해결방'
 const SHARED_SECTIONS = ['와글와글', '자료공유', 'Q&A', '기타']
@@ -255,7 +256,7 @@ export default function Bang({ caseId, caseTitle, token }) {
           )}
 
           {loadError ? <p className="warn" role="alert">{loadError}</p>
-            : posts === null ? <p className="sub" role="status">게시글 불러오는 중…</p>
+            : posts === null ? <CarLoader label="사고해결방 게시글을 불러오는 중" />
             : visiblePosts.length === 0 ? <p className="community-empty sub">게시글이 없습니다.</p>
             : <ul className="community-posts" aria-label="게시글 목록">
               {visiblePosts.map((post, index) => (

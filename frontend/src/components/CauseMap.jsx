@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import SceneDisc from './SceneDisc.jsx'
 
 const W = 1000, H = 640, C = [500, 320], BW = 190, BH = 72
 const spread = (n, k, gap) => (k - (n - 1) / 2) * gap
 
-// 가지 위치: 사고 전(왼쪽) / 직접 행위(위) / 충돌(오른쪽) / 사고 후 손해(아래). 노드는 시간순으로 놓는다.
+// 가지 위치: 사고 전(왼쪽) / 사고 직전(위) / 충돌(오른쪽) / 사고 후(아래). 노드는 시간순으로 놓는다.
 // 가지의 위치·크기는 중요도와 관계가 없다.
 const layout = (branch, n) => {
   const ks = Array.from({ length: n }, (_, k) => k)
   if (branch === '사고 전') return { chip: [330, 320], pos: ks.map(k => [140, 320 + spread(n, k, 90)]) }
-  if (branch === '직접 행위') return { chip: [500, 190], pos: ks.map(k => [500 + spread(n, k, 250), 110]) }
+  if (branch === '사고 직전') return { chip: [500, 190], pos: ks.map(k => [500 + spread(n, k, 250), 110]) }
   if (branch === '충돌') return { chip: [670, 320], pos: ks.map(k => [860, 320 + spread(n, k, 90)]) }
   return { chip: [500, 450], pos: ks.map(k => [500 + spread(n, k, 250), 530]) }
 }
@@ -23,6 +24,7 @@ const Compass = ({ c, HEAD }) => (
     <text x="578" y="354" fontSize="11" fill="#C9DBF5" textAnchor="end">90°</text>
     <text x="422" y="354" fontSize="11" fill="#C9DBF5">270°</text>
     <text x="500" y="445" textAnchor="middle" fontSize="14" fontWeight="700" fill="#fff">사고(충돌)</text>
+    {!HEAD.length && <text x="500" y="418" textAnchor="middle" fontSize="12" fontWeight="700" fill="#FDE68A">차량 진행 방위 미확인</text>}
     {HEAD.map(h => <g key={h.n}>
       <line x1={h.x} y1={h.y} x2={h.x} y2={h.y - 52} stroke="#C9DBF5" strokeWidth="1.2" strokeDasharray="2 3" />
       <g transform={`translate(${h.x} ${h.y}) rotate(${h.a})`}>
@@ -35,30 +37,32 @@ const Compass = ({ c, HEAD }) => (
 )
 
 const shownState = (n, ok) => (n.state === '미확정' && ok[n.id] ? '확정' : n.state)
-const stClass = s => ({ '확정': 'conf', '사용자 확인': 'conf', '미제출': 'none', '확인 불가': 'none' }[s] || '')
+const stClass = s => ({ '확정': 'conf', '사용자 확인': 'conf', '미제출': 'none', '확인 불가': 'none', '사건 자료와 다름': 'diff' }[s] || '')
 const St = ({ t }) => <span className={'badge ' + stClass(t)}>{t}</span>
 
-function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, fileBase, readOnly = false }) {
+// actions: AI 결과 화면이 넘겨주는 [사건 자료와 맞음]·[사건 자료와 다름] 버튼. 없으면 기존 [내용 확인] 버튼.
+function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, actions, fileBase, readOnly = false }) {
   const s = shownState(n, ok)
   return (
     <div className="card" style={{ borderStyle: s === '확정' ? 'solid' : 'dashed' }}>
-      <div className="row"><strong>{n.id} · {n.branch}</strong><St t={s} /></div>
+      <div className="row"><strong>{n.name || `${n.id} · ${n.branch}`}</strong><St t={s} /></div>
       <p>{n.label}</p>
       <p className="sub">시각: {n.time} · 누가 말했나: {n.said_by}</p>
       {n.sources.length === 0
         ? <p className="sub">출처: {n.none_note}</p>
-        : n.sources.map((x, i) => <p className="sub" key={i}>출처: {x.doc} · {x.derived ? '확인한 수치의 요약 · 원문 인용 아님' : x.ok ? <>원문 인용: “{x.quote}”</> : <span className="warn">원문 인용 확인 불가</span>}</p>)}
+        : n.sources.map((x, i) => <p className="sub" key={i}>출처: {x.doc} · {x.derived ? '확인한 수치의 요약 · 사건 자료 인용 아님' : x.ok ? <>사건 자료 인용: “{x.quote}”</> : <span className="warn">사건 자료 인용 확인 불가</span>}</p>)}
       {n.evidence.length > 0 && <table><thead><tr><th>증빙 번호</th><th>이름</th><th>상태</th></tr></thead><tbody>
         {n.evidence.map((e, index) => <tr key={`${e.no}-${index}`}><td><strong>{e.no}</strong></td><td>{e.file_id && fileBase ? <a href={`${fileBase}/${e.file_id}`}>{e.name} 다운로드</a> : e.name}</td>
           <td><span className={'badge ' + ({ '있음': 'conf', '없음': 'none' }[e.status] || '')}>{e.status}</span></td></tr>)}</tbody></table>}
       <p className="sub">앞 노드와의 순서(프로그램 검사): {n.order}</p>
       {n.tl_no && <p><button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => goTimeline(n.tl_no)}>타임밴드 {n.tl_no}번 보기</button></p>}
-      {!readOnly && n.state === '미확정' && !ok[n.id] && <button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => onConfirm ? onConfirm(n.id) : setOk({ ...ok, [n.id]: true })}>내용 확인</button>}
+      {actions && !readOnly && <div>{actions(n)}</div>}
+      {!actions && !readOnly && n.state === '미확정' && !ok[n.id] && <button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => onConfirm ? onConfirm(n.id) : setOk({ ...ok, [n.id]: true })}>내용 확인</button>}
     </div>
   )
 }
 
-export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onConfirm, fileBase, readOnly = false }) {
+export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onConfirm, actions, fileBase, readOnly = false }) {
   const [view, setView] = useState('map')
   const [fold, setFold] = useState({})
   const [z, setZ] = useState(1)
@@ -120,7 +124,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
   return (
     <section className="card">
-      <div className="row"><h2>근인맵</h2><span><St t="미확정" /></span></div>
+      <div className="row"><h2>사고 경위 맵</h2><span><St t="미확정" /></span></div>
       <p className="fixed" role="note">{cm.notice}</p>
       <p className="sub">{cm.note} 가지의 위치·크기·색은 중요도나 비중을 뜻하지 않습니다.</p>
       <p>
@@ -133,7 +137,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
       {view === 'map' && <>
         <div className="cmwrap" ref={wrap} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClickCapture={noClickAfterDrag}
-          aria-label="근인맵 그림. 끌어서 움직이고, 두 손가락 또는 휠로 크기를 바꿉니다">
+          aria-label="사고 경위 맵 그림. 끌어서 움직이고, 두 손가락 또는 휠로 크기를 바꿉니다">
           <div style={{ width: W * z, height: H * z }}>
             <div className="cmmap" style={{ width: W, height: H, transform: `scale(${z})` }}>
               <svg width={W} height={H} className="cmsvg" aria-hidden="true">
@@ -141,7 +145,7 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
                   <line x1={C[0]} y1={C[1]} x2={L.chip[0]} y2={L.chip[1]} className="cmline" />
                   {!fold[b] && nodes.map((n, k) => <line key={n.id} x1={L.chip[0]} y1={L.chip[1]} x2={L.pos[k][0]} y2={L.pos[k][1]}
                     className={'cmline' + lineCls(n) + (n.state === '미제출' ? ' faint' : '')} />)}</g> })}
-                <Compass c={C} HEAD={cm.heads || []} />
+                {cm.scene?.status === '그림' ? <SceneDisc c={C} scene={cm.scene} /> : <Compass c={C} HEAD={cm.heads || []} />}
               </svg>
               {byBranch.map(({ b, nodes }) => { const L = layout(b, nodes.length); return <div key={b}>
                 <button className="cmchip" style={{ left: L.chip[0] - 60, top: L.chip[1] - 16 }} aria-expanded={!fold[b]}
@@ -149,18 +153,18 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
                 {!fold[b] && nodes.map((n, k) => { const s = shownState(n, ok); return (
                   <button key={n.id} className={'cmnode ' + stClass(s) + (sel === n.id ? ' sel' : '')} aria-pressed={sel === n.id}
                     style={{ left: L.pos[k][0] - BW / 2, top: L.pos[k][1] - BH / 2, width: BW, height: BH }} onClick={() => setSel(n.id)}>
-                    <span className="cmid">{n.id} <St t={s} /></span><span className="cmlabel">{n.label}</span></button>) })}</div> })}
+                    <span className="cmid">{n.name || n.id} <St t={s} /></span><span className="cmlabel">{n.label}</span></button>) })}</div> })}
             </div>
           </div>
         </div>
-        <p className="sub">그림 가운데의 차 방향{cm.heads_text ? `(${cm.heads_text})` : ''}: {cm.heads_basis}. 끌어서 움직이고, 두 손가락이나 휠, [확대 +]·[축소 −]로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
-        {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
+        <p className="sub">{cm.scene?.status === '그림' ? `그림 가운데의 사고 그림(미확정): ${cm.scene.basis}. ` : `그림 가운데의 차 방향${cm.heads_text ? `(${cm.heads_text})` : ''}: ${cm.heads_basis}. `}끌어서 움직이고, 두 손가락이나 휠, [확대 +]·[축소 −]로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
+        {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
       </>}
 
       {view === 'list' && <>
         <p className="sub">위에서 아래 순서는 가지별 시간 순서이며 원인을 뜻하지 않습니다.</p>
         {byBranch.map(({ b, nodes }) => <div key={b}><h2>{b}</h2>
-          {nodes.map(n => <div key={n.id} style={{ marginBottom: 10 }}><NodeDetail n={n} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} fileBase={fileBase} readOnly={readOnly} /></div>)}</div>)}
+          {nodes.map(n => <div key={n.id} style={{ marginBottom: 10 }}><NodeDetail n={n} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /></div>)}</div>)}
       </>}
     </section>
   )

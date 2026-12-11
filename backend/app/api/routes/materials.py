@@ -109,7 +109,7 @@ def created_estimate_review(case_id: str, file_id: str, body: dict):
 
 @router.post("/api/cases/{case_id}/estimates/{file_id}/ai-read")
 def created_estimate_ai_read(case_id: str, file_id: str):
-    """초안만 돌려주고 저장하지 않는다. 사용자가 확인 저장해야 계산에 반영된다."""
+    """결과만 돌려주고 저장하지 않는다. 사용자가 확인 저장해야 계산에 반영된다."""
     file = get_case_file(case_id, file_id)
     if not file or file["evidence_code"] != "E16":
         raise HTTPException(404, "수리 견적서 파일이 없습니다")

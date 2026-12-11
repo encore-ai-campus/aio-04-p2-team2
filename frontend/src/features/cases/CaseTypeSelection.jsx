@@ -1,5 +1,25 @@
 import { useEffect, useState } from 'react'
 
+// 유형 저장. 새 추천 목록에서 빠지는 파일이 있으면 알리고, 취소하면 false를 돌려준다. 자료 추천 화면도 같이 쓴다.
+export async function saveSelectedChart(caseId, chartNo) {
+  const request = async confirmExcluded => {
+    const response = await fetch(`/api/cases/${caseId}/selected-chart`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chart_no: chartNo, confirm_excluded: confirmExcluded }) })
+    const body = await response.json()
+    return { response, body }
+  }
+  let { response, body } = await request(false)
+  if (response.status === 409 && body.detail?.excluded_files) {
+    const names = body.detail.excluded_files.map(file => `• ${file.name}`).join('\n')
+    const approved = window.confirm(`유형을 바꾸면 다음 업로드 자료가 새 추천 목록에서 제외됩니다. 파일은 사건 정보에 보존됩니다.\n\n${names}\n\n계속할까요?`)
+    if (!approved) return false
+    ;({ response, body } = await request(true))
+  }
+  if (!response.ok) throw new Error(typeof body.detail === 'string' ? body.detail : '유형을 저장하지 못했습니다.')
+  return true
+}
+
 export default function CaseTypeSelection({ caseId, analysis, savedInput, draft, savingInput, onChanged, onSelected }) {
   const [suggestion, setSuggestion] = useState(null)
   const [answers, setAnswers] = useState({})

@@ -65,7 +65,7 @@ if (-not (Test-Path -LiteralPath $python)) {
 }
 
 $ErrorActionPreference = 'Continue'
-& $python -c 'import fastapi, uvicorn, httpx, dotenv, pypdf, psycopg, psycopg_pool' *> $null
+& $python -c 'import fastapi, uvicorn, httpx, dotenv, pypdf, psycopg, psycopg_pool, cryptography' *> $null
 $ErrorActionPreference = 'Stop'
 if ($LASTEXITCODE -ne 0) {
     Write-Host 'Installing backend packages...'

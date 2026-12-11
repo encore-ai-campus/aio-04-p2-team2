@@ -5,7 +5,9 @@ import CaseInfoTab from '../features/cases/views/CaseInfoTab.jsx'
 import DashboardTab from '../features/cases/views/DashboardTab.jsx'
 import ShareTab from '../features/cases/views/ShareTab.jsx'
 import Bang, { COMMUNITY_TAB } from '../components/Bang.jsx'
+import CaseHeader from '../features/cases/views/CaseHeader.jsx'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
+import CarLoader from '../components/CarLoader.jsx'
 
 export default function SharedCaseView({ token }) {
   const [view, setView] = useState(null)
@@ -22,13 +24,14 @@ export default function SharedCaseView({ token }) {
     }).catch(cause => setError(cause.message))
   }, [token])
   if (error) return <main><p role="alert" className="warn">{error}</p></main>
-  if (!view) return <main>공유 사건을 불러오는 중…</main>
+  if (!view) return <CarLoader label="공유 사건을 불러오는 중" />
   const item = view.case
   const fileBase = `/api/shared/${encodeURIComponent(token)}/files`
   const goTimeline = number => { setSelectedTimeline(number); setAnalysisSection('타임밴드') }
   return <>
     <div className="notice">공유받은 사건 · 읽기 전용입니다. 게시글과 댓글도 열람할 수 있습니다.</div>
-    <header className="workspace-header"><div><h1>{item.title}</h1><span className="sub">사고일 {item.accident_date} · 공유 열람</span></div><div className="workspace-actions"><button className="text-button" aria-pressed={tab === COMMUNITY_TAB} onClick={() => setTab(COMMUNITY_TAB)}>{COMMUNITY_TAB}</button><span className="badge">읽기 전용</span></div></header>
+    <CaseHeader title={item.title} meta={`사고일 ${item.accident_date} · 공유 열람`} badge={<span className="badge">읽기 전용</span>}
+      bangOpen={tab === COMMUNITY_TAB} onBang={() => setTab(tab === COMMUNITY_TAB ? '대시보드' : COMMUNITY_TAB)} />
     <nav className="tabs" role="tablist" aria-label="공유 사건 탭">{CASE_TABS.map(name => <button key={name} className="tab" role="tab" aria-selected={tab === name} onClick={() => setTab(name)}>{name}</button>)}</nav>
     <main className="created-main">
       {tab === '대시보드' && <DashboardTab item={item} view={view} readOnly />}

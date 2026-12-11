@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useRef, useState } from 'react'
 
 // 업로드 공통 코드: 자료 추천 칸(ChartAnalysis)도 같이 쓴다.
 const MB = 1024 * 1024
@@ -36,61 +36,110 @@ export const refresh = async onChanged => {
 }
 export const progressLabel = progress => progress < 100 ? `올리는 중 ${progress}%` : '저장 중…'
 
-function ExtraFile({ file, caseId, fileBase, onChanged, readOnly }) {
-  const [title, setTitle] = useState(file.title || file.name)
-  const [replacement, setReplacement] = useState(null)
+// 추천 자료와 추가 자료가 같이 쓰는 한 줄: 왼쪽 이름, 오른쪽 파일 상자.
+// 고르거나 끌어다 놓으면 바로 올린다. 여러 개는 순서대로, 안 되는 파일은 건너뛰고 이유를 모아 알린다.
+// headers가 없으면 올리기 없이 목록만 보여준다. headers(file)은 파일마다 올릴 때 붙일 값을 돌려준다.
+export function FileRow({ name, head, headers, blocked = '', files, caseId, fileBase, onChanged, readOnly, confirmedFileIds = [], onSaved }) {
   const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(null)
+  const [progress, setProgress] = useState(0)
+  const [sending, setSending] = useState('')
+  const [over, setOver] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { setTitle(file.title || file.name) }, [file.title, file.name])
-  const url = `/api/cases/${caseId}/files/${file.id}`
-  const run = async action => {
+  const addInput = useRef(null)
+  const canUpload = !readOnly && Boolean(headers)
+  const upload = async picked => {
+    if (!picked.length || busy) return
+    if (blocked) { setError(blocked); return }
+    const failed = []
+    let saved = false
     setBusy(true); setError('')
     try {
-      await action()
-      setReplacement(null)
+      for (const file of picked) {
+        const problem = checkFile(file)
+        if (problem) { failed.push(`${file.name}: ${problem}`); continue }
+        setSending(file.name); setProgress(0)
+        try {
+          await sendFile(`/api/cases/${caseId}/files`, 'POST', file, headers(file), setProgress)
+        } catch (cause) { failed.push(`${file.name}: ${cause.message}`); continue }
+        saved = true
+        await refresh(onChanged)
+      }
+    } catch (cause) { failed.push(cause.message) }
+    setBusy(false); setError(failed.join(' / '))
+    if (saved) onSaved?.()
+  }
+  const take = input => { const picked = [...input.files]; input.value = ''; upload(picked) }  // 비워야 같은 파일을 다시 고를 수 있다
+  const drop = e => { e.preventDefault(); setOver(false); upload([...e.dataTransfer.files]) }
+  const remove = async file => {
+    const effect = confirmedFileIds.includes(file.id) ? '\n확인한 견적서라 계산표·수리 견적일·견적서 합계·사고 경위 맵의 견적 값에서도 빠지거나 바뀝니다.' : ''
+    if (!window.confirm(`'${file.name}' 파일을 삭제할까요?${effect}`)) return
+    setBusy(true); setError('')
+    try {
+      await sendChange(`/api/cases/${caseId}/files/${file.id}`, { method: 'DELETE' }, '삭제하지 못했습니다.')
       await refresh(onChanged)
-    } catch (cause) { setError(cause.message) } finally { setBusy(false); setProgress(null) }
+    } catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
-  const pick = picked => {
-    const problem = picked ? checkFile(picked) : ''
-    setError(problem); setReplacement(picked && !problem ? picked : null)
-  }
-  return <div className="extra-file"><div><strong>{file.title || file.name}</strong><span className="sub">{file.name} · {(file.size / 1024).toFixed(1)}KB</span></div>
-    <a href={`${fileBase}/${file.id}`}>다운로드</a>
-    {!readOnly && <><label>자료 제목<input value={title} maxLength={100} onChange={event => setTitle(event.target.value)} /></label>
-      <button type="button" onClick={() => run(() => sendChange(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) }, '제목을 저장하지 못했습니다.'))} disabled={busy || !title.trim() || title.trim() === (file.title || file.name)}>제목 저장</button>
-      <input type="file" key={file.sha256} aria-label={`${file.title || file.name} 교체 파일`} accept=".txt,.pdf,.png,.jpg,.jpeg,.mp4,.mov" onChange={event => pick(event.target.files[0] || null)} />
-      <button type="button" disabled={busy || !replacement} onClick={() => run(() => { setProgress(0); return sendFile(url, 'PUT', replacement, {}, setProgress) })}>{progress === null ? '파일 교체' : progressLabel(progress)}</button>
-      {progress !== null && <progress max="100" value={progress} aria-label="업로드 진행률" />}
-      <button type="button" disabled={busy} onClick={() => { if (window.confirm(`'${file.title || file.name}' 자료를 삭제할까요?`)) run(() => sendChange(url, { method: 'DELETE' }, '삭제하지 못했습니다.')) }}>삭제</button></>}
-    {error && <span role="alert" className="warn">{error}</span>}
+  return <div className="material-row">
+    <div>{head}</div>
+    <div className="material-actions">
+      <div className={`drop-box${over ? ' over' : ''}`} {...(canUpload ? { onDrop: drop, onDragOver: e => { e.preventDefault(); setOver(true) }, onDragLeave: e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false) } } : {})}>
+        {files.length > 0 && <ol>{[...files].reverse().map(file => <li key={file.id}>
+          <a href={`${fileBase}/${file.id}`} title="눌러서 내려받기">{file.name}</a>
+          {!readOnly && <button type="button" className="remove" aria-label={`${file.name} 삭제`} title="삭제" onClick={() => remove(file)} disabled={busy}>×</button>}
+        </li>)}</ol>}
+        {!canUpload ? !files.length && <span className="sub">올린 파일 없음</span> : <>
+          <button type="button" className="drop-hint" aria-label={`${name} 파일 올리기`} onClick={() => blocked ? setError(blocked) : addInput.current.click()} disabled={busy}>{busy ? `${sending} · ${progressLabel(progress)}` : '파일을 끌어다 놓거나 눌러서 선택'}</button>
+          {busy && <progress max="100" value={progress} aria-label="업로드 진행률" />}
+          <input ref={addInput} type="file" multiple hidden accept=".txt,.pdf,.png,.jpg,.jpeg,.mp4,.mov" onChange={e => take(e.target)} />
+        </>}
+      </div>
+      {error && <span role="alert" className="warn">{error}</span>}
+    </div>
   </div>
+}
+
+// 추가 자료는 제목이 같은 파일끼리 한 줄로 묶는다. 제목을 고치면 그 줄의 파일이 모두 바뀐다.
+function TitleHead({ title, ids, caseId, onChanged }) {
+  const [value, setValue] = useState(title)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const next = value.trim()
+  const save = async event => {
+    event.preventDefault()
+    if (!next || next === title || busy) return
+    setBusy(true); setError('')
+    try {
+      for (const id of ids) await sendChange(`/api/cases/${caseId}/files/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: next }) }, '제목을 저장하지 못했습니다.')
+      await refresh(onChanged)
+    } catch (cause) { setError(cause.message) } finally { setBusy(false) }
+  }
+  return <form className="title-edit" onSubmit={save}>
+    <input aria-label={`${title} 자료 제목`} value={value} maxLength={100} onChange={event => setValue(event.target.value)} />
+    {next && next !== title && <button type="submit" disabled={busy}>저장</button>}
+    {error && <span role="alert" className="warn">{error}</span>}
+  </form>
 }
 
 export default function ExtraMaterial({ files, unrecommendedFiles = [], caseId, fileBase, onChanged, readOnly }) {
   const [title, setTitle] = useState('')
-  const [file, setFile] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const [progress, setProgress] = useState(0)
-  const [error, setError] = useState('')
-  const pick = picked => {
-    const problem = picked ? checkFile(picked) : ''
-    setError(problem); setFile(picked && !problem ? picked : null)
-  }
-  const upload = async () => {
-    if (!title.trim() || !file) return
-    setBusy(true); setError(''); setProgress(0)
-    try {
-      await sendFile(`/api/cases/${caseId}/files`, 'POST', file, { 'X-Evidence-Code': 'E99', 'X-Document-Title': encodeURIComponent(title.trim()) }, setProgress)
-      setTitle(''); setFile(null)
-      await refresh(onChanged)
-    } catch (cause) { setError(cause.message) } finally { setBusy(false) }
+  const rows = (list, canAdd) => {
+    const groups = new Map()
+    for (const file of [...list].reverse()) {
+      const key = file.title || file.name
+      groups.set(key, [file, ...(groups.get(key) || [])])  // 서버 순서(최신 먼저)를 유지한다
+    }
+    return [...groups].map(([name, group]) => <FileRow key={name} name={name} files={group} caseId={caseId} fileBase={fileBase} onChanged={onChanged} readOnly={readOnly}
+      head={readOnly ? <strong>{name}</strong> : <TitleHead title={name} ids={group.map(file => file.id)} caseId={caseId} onChanged={onChanged} />}
+      headers={canAdd ? () => ({ 'X-Evidence-Code': 'E99', 'X-Document-Title': encodeURIComponent(name) }) : undefined} />)
   }
   return <section className="card"><h2>추가 자료</h2><p className="sub">추천 목록에 없는 자료도 제목을 정해 이 사건에 보관할 수 있습니다. 유형을 바꿔도 추가 자료는 유지됩니다.</p>
-    {!readOnly && <div className="extra-upload"><label>자료 제목<input value={title} maxLength={100} placeholder="예: 사고 현장 약도" onChange={event => setTitle(event.target.value)} /></label><label>파일 선택<input type="file" accept=".txt,.pdf,.png,.jpg,.jpeg,.mp4,.mov" key={files.length} onChange={event => pick(event.target.files[0] || null)} /></label><button className="solid-button" type="button" disabled={!title.trim() || !file || busy} onClick={upload}>{busy ? progressLabel(progress) : '추가 자료 업로드'}</button>{busy && <progress max="100" value={progress} aria-label="업로드 진행률" />}</div>}
-    {error && <p role="alert" className="warn">{error}</p>}
-    {files.length ? <div className="extra-files">{files.map(item => <ExtraFile key={item.id} file={item} caseId={caseId} fileBase={fileBase} onChanged={onChanged} readOnly={readOnly} />)}</div> : <p>추가 자료가 없습니다.</p>}
-    {unrecommendedFiles.length > 0 && <><h3>현재 추천 목록에서 제외된 기존 자료</h3><p className="sub">유형을 바꾸어도 파일은 삭제되지 않습니다.</p><div className="extra-files">{unrecommendedFiles.map(item => <ExtraFile key={item.id} file={item} caseId={caseId} fileBase={fileBase} onChanged={onChanged} readOnly={readOnly} />)}</div></>}
+    <div className="material-list">{rows(files, true)}
+      {!readOnly && <FileRow name="새 추가 자료" files={[]} caseId={caseId} fileBase={fileBase} onChanged={onChanged}
+        head={<div className="title-edit"><input aria-label="새 자료 제목" value={title} maxLength={100} placeholder="새 자료 제목 (예: 사고 현장 약도)" onChange={event => setTitle(event.target.value)} /></div>}
+        headers={() => ({ 'X-Evidence-Code': 'E99', 'X-Document-Title': encodeURIComponent(title.trim()) })}
+        blocked={title.trim() ? '' : '자료 제목을 먼저 입력해 주세요.'} onSaved={() => setTitle('')} />}
+    </div>
+    {readOnly && !files.length && <p>추가 자료가 없습니다.</p>}
+    {unrecommendedFiles.length > 0 && <><h3>현재 추천 목록에서 제외된 기존 자료</h3><p className="sub">유형을 바꾸어도 파일은 삭제되지 않습니다.</p><div className="material-list">{rows(unrecommendedFiles, false)}</div></>}
   </section>
 }

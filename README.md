@@ -1,17 +1,110 @@
 # DMA 사고 자료 대시보드
 
 기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL(신규 사건·원본 파일 저장, 접속 URL로 직접 연결) / 선택적 외부 LLM API.
-현재는 로그인 대신 비밀번호 없는 개발용 계정 3개(`테스트 사용자 1~3`)로 사건을 구분합니다. 실제 사건 자료나 개인정보를 입력하지 마세요. 이메일·비밀번호 로그인과 카카오·네이버·구글 간편가입은 추후 작업입니다.
+Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글·카카오·네이버는 상단의 [간편인증 관리]에서 각각 선택적으로 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
 
-## 개발용 계정
+## Supabase Auth 설정
 
-첫 화면에서 계정을 고르면 `dma_dev_user` 쿠키에 저장되어 새로고침해도 유지되고, 상단 표시줄의 [계정 바꾸기]로 바꿀 수 있습니다. 계정을 고르기 전에는 `/api/cases` 경로가 401을 돌려줍니다. 새 사건에는 만든 계정이 `owner_id`로 저장되고, 사건 목록에는 그 계정으로 만든 사건만 보입니다. 소유자가 없는 사건(계정 기능 이전 코드로 만든 사건)이 있으면 모든 계정에 ‘공용’으로 보입니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 계정 없이 열립니다.
+아래 메뉴는 [Supabase Dashboard](https://supabase.com/dashboard)에서 **사용할 프로젝트를 연 다음**의 경로입니다. 메뉴 이름이 바뀌면 연결된 공식 문서의 최신 화면을 확인하세요. 팀에서 같은 프로젝트를 쓰면 Auth 설정과 SQL 실행은 프로젝트에 한 번 적용하고, 각 PC의 `.env`만 따로 설정합니다.
 
-- 계정 목록: `backend/app/data/dev_accounts.py`
-- 현재 사용자와 사건 접근 검사: `backend/app/api/session.py` (로그인 구현 시 `current_user()`만 실제 인증으로 바꿉니다)
-- 계정 선택 화면과 상단 표시줄: `frontend/src/features/session/DevSession.jsx`
+### 1. 프로젝트 주소·키와 로컬 `.env`
 
-첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·근인맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 마방은 사건 상단의 별도 버튼으로 엽니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 새 사건, 입력값, 파일과 업로드 원본을 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
+| 설정할 값 | Supabase 메뉴와 확인 방법 | 프로젝트 루트 `.env` 변수 |
+| --- | --- | --- |
+| Auth 프로젝트 URL (`https://<project-ref>.supabase.co`) | **프로젝트 화면** 상단 **Connect**를 눌러 열린 창의 **Project URL**을 복사. 보이지 않으면 **Project Settings → API Keys**의 Project URL 확인 | `SUPABASE_AUTH_URL` |
+| Publishable key 또는 이전 형식의 anon key | **Project Settings → API Keys**에서 복사 | `SUPABASE_ANON_KEY` |
+| PostgreSQL 접속 URI | 상단 **Connect → Session pooler → URI**에서 복사하고 `[YOUR-PASSWORD]`를 DB 비밀번호로 교체 | `SUPABASE_URL` |
+
+`SUPABASE_AUTH_URL`은 HTTPS 주소이고, `SUPABASE_URL`은 `postgresql://`로 시작하는 DB 접속 주소입니다. 둘을 바꾸어 입력하면 로그인 또는 DB 연결이 실패합니다. `SUPABASE_ANON_KEY`에는 **secret/service_role 키를 넣지 않습니다**. DB 접속 URI에는 비밀번호가 포함되므로 `.env`는 Git에 올리지 않습니다. 기존 DB의 URI 설정은 아래 [Git에서 받은 뒤 로컬 실행](#git에서-받은-뒤-로컬-실행)도 참고하세요. ([Supabase API 키 안내](https://supabase.com/docs/guides/api/api-keys))
+
+Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 필요합니다. 공유 Supabase DB에 사건을 저장하려면 `SUPABASE_URL`도 필요하며, 비우면 로컬 SQLite를 사용합니다. `AUTH_BASE_URL`은 생략 시 `http://localhost:8000`이 기본값이지만, 다른 포트나 배포 주소에서는 명시해야 합니다. 실제 이메일 인증에는 아래의 `AUTH_EMAIL_KEY`도 설정해야 합니다.
+
+### 2. 이메일 가입과 계정 연결 허용
+
+1. **Authentication → Sign In / Providers → User Signups**에서 **Allow new users to sign up**을 켭니다.
+2. 같은 화면의 **Identity Linking**에서 **Allow manual linking**을 켭니다. 로그인한 사용자가 구글·카카오·네이버 계정을 추가 연결할 때 필요합니다.
+3. **Authentication → Sign In / Providers → Email**을 열어 이메일 제공자를 켜고 **Confirm email**을 켭니다. 신규 가입자가 메일 확인 버튼을 눌러야 로그인됩니다. 변경한 항목마다 **Save**를 누릅니다. ([Auth 일반 설정](https://supabase.com/docs/guides/auth/general-configuration), [Identity Linking](https://supabase.com/docs/guides/auth/auth-identity-linking))
+
+### 3. 앱 주소와 리다이렉트
+
+**Authentication → URL Configuration**에서 로컬 개발 기준으로 다음을 설정합니다.
+
+| 항목 | 입력값 | 용도 |
+| --- | --- | --- |
+| **Site URL** | `http://localhost:8000` | 이메일 템플릿의 `{{ .SiteURL }}`에 들어갈 주소 |
+| **Redirect URLs** | `http://localhost:8000/**` 추가 | 간편로그인 완료와 계정 연결 콜백 허용 |
+| 루트 `.env`의 `AUTH_BASE_URL` | `http://localhost:8000` | 앱이 만드는 간편로그인 리다이렉트 주소 |
+
+세 주소의 호스트와 포트를 맞추고 끝의 `/`는 넣지 않습니다. `localhost`로 설정했다면 메일 확인 링크도 **앱 서버가 실행 중인 PC에서** 열어야 합니다. `run.bat -Port 8001`을 쓴다면 위 값들도 `8001`로 바꿉니다. 외부에서 쓰는 서버는 공개 HTTPS 주소를 Site URL과 `AUTH_BASE_URL`에 쓰고, Redirect URLs에도 해당 주소를 추가합니다. 이메일 확인 버튼은 `/api/auth/email/confirm`으로 이동하며, 간편로그인은 앱의 `/` 또는 `/api/auth/link/callback`으로 돌아옵니다. ([Redirect URL 설정](https://supabase.com/docs/guides/auth/redirect-urls))
+
+### 4. 인증 메일 제목과 본문
+
+**Authentication → Email Templates**에서 아래 두 템플릿을 **각각 열어** 제목을 입력하고, 해당 HTML 파일의 **전체 내용을 복사해 본문 편집기에 붙여넣은 뒤 Save**합니다. 파일 경로 자체를 본문에 입력하는 방식이 아닙니다.
+
+| Supabase 템플릿 | 제목 | 복사할 파일 | 보내는 때 |
+| --- | --- | --- | --- |
+| **Confirm sign up** | `DMA 가입을 완료해 주세요` | `samples/email_confirmation_template.html` | 신규 이메일 가입 확인 |
+| **Magic link or OTP** | `DMA 요청을 확인해 주세요` | `samples/email_account_verification_template.html` | 기존 계정의 이메일 재로그인, 간편로그인 연결 해제 확인 |
+
+두 파일의 `{{ .SiteURL }}`과 `{{ .TokenHash }}`는 Supabase가 메일 발송 시 채우므로 그대로 둡니다. 이 앱은 메일의 버튼을 사용하는 방식이므로 기존 `{{ .Token }}` 인증번호나 `{{ .ConfirmationURL }}` 링크로 바꾸지 않습니다. **일반적인 간편로그인에는 인증 메일이 매번 발송되지 않습니다.** ([이메일 템플릿](https://supabase.com/docs/guides/auth/auth-email-templates), [비밀번호 없는 이메일 로그인](https://supabase.com/docs/guides/auth/auth-email-passwordless))
+
+팀 계정 외의 실제 주소로 메일을 보내려면 **Authentication → Emails → SMTP Settings**에서 Custom SMTP의 발신 주소·서버·포트·계정·비밀번호를 설정합니다. SMTP 제공 업체에서 받은 값이 필요합니다. 기본 메일 발송에는 수신 대상과 발송량 제한이 있어 팀 외 사용자 테스트에 맞지 않습니다. ([Custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp))
+
+### 5. 간편로그인 제공자
+
+먼저 **Authentication → Sign In / Providers → Auth Providers**에서 사용할 제공자를 켭니다. 각 제공자의 개발자 콘솔에서 별도 OAuth 앱과 Client ID/Secret을 만들고 Supabase 설정 화면에 입력해야 합니다. **제공자 개발자 콘솔의 콜백 주소에는 Supabase가 표시하는 Callback URL**을 등록합니다. `http://localhost:8000/api/auth/link/callback`은 제공자 콘솔에 넣는 주소가 아니라 Supabase 인증 이후 앱으로 돌아오는 주소입니다.
+
+| 제공자 | Supabase에서 열 메뉴 | 준비할 값과 주의사항 |
+| --- | --- | --- |
+| 구글 | **Auth Providers → Google** | Google Cloud Console의 OAuth Client ID·Secret; Supabase가 표시하는 Callback URL을 Google의 승인된 리다이렉트 URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)) |
+| 카카오 | **Auth Providers → Kakao** | Kakao Developers 앱의 REST API 키·Client Secret; Supabase Callback URL을 카카오 Redirect URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)) |
+| 네이버 | **Auth Providers → Custom Providers → New Provider → Manual configuration** | OAuth2 제공자 식별자를 `custom:naver`로 지정하고 Naver Client ID·Secret, Authorization·Token·UserInfo URL을 입력. 화면의 Callback URL을 Naver 개발자 콘솔에 등록 ([Custom OAuth 문서](https://supabase.com/docs/guides/auth/custom-oauth-providers)) |
+
+설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google,kakao`처럼 쉼표로 적습니다. 네이버가 검증되면 `naver`를 추가합니다. [간편인증 관리]에서 각 제공자를 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
+
+로그인·계정 연결 화면은 Supabase Auth의 실제 제공자 활성화 상태도 확인합니다. `.env`에 제공자 이름만 적고 Supabase의 제공자를 켜지 않았다면 버튼에 **Supabase에서 활성화 필요**가 표시됩니다. 서버는 이 상태를 1분 동안 저장해 두므로, Supabase 설정을 저장하고 1분쯤 뒤 앱 화면을 새로고침하면 버튼이 바뀝니다. 서버를 다시 켜면 바로 반영됩니다.
+
+### 6. 암호화 키와 DB 스키마
+
+프로젝트 루트에서 아래 명령의 출력값을 `.env`의 `AUTH_EMAIL_KEY`에 넣습니다.
+
+```powershell
+.venv\Scripts\python.exe -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+```
+
+같은 DB를 쓰는 모든 서버에는 **동일한 키**를 설정합니다. 키를 잃으면 앱 DB의 이메일 사본과 저장된 세션 토큰을 복호화할 수 없습니다. 이 키는 Supabase의 `auth.users.email`을 암호화하는 설정은 아닙니다.
+
+**SQL Editor → New query**에서 `supabase/accident_schema.sql`의 전체 내용을 붙여넣고 **Run**을 누릅니다. 이후 **Database → Tables**에서 `accident` 스키마의 사건·프로필·세션·간편로그인 연결 테이블을 확인합니다. 공유 DB에서는 팀원 한 사람이 실행하면 됩니다. 기존 사건 테이블을 지우지 않습니다. 로컬 SQLite는 테이블을 자동 생성합니다. Auth 메뉴 설정이나 `.env` 작성만으로 이 SQL이 자동 실행되지는 않습니다.
+
+### 7. 로컬에서 확인
+
+`run.bat`을 실행해 `http://localhost:8000`에서 이메일 가입 → 메일의 **확인하고 로그인** → 닉네임 확정 순서로 확인합니다. 기존 계정은 이메일 재로그인 시 **Magic link or OTP** 템플릿의 메일을 받습니다. 간편로그인은 제공자를 실제 연결한 뒤 확인합니다. `.env`의 `SUPABASE_AUTH_URL`, `SUPABASE_ANON_KEY`, `AUTH_EMAIL_KEY` 또는 SQL이 빠졌으면 기능이 완료되지 않습니다.
+
+메일의 확인 버튼을 누르면 확인 페이지가 토큰을 주소의 `#` 뒤(서버로 보내지 않는 부분)에 실어 앱으로 넘기고, 앱이 그 토큰으로 로그인 세션을 만듭니다. 링크 미리보기나 보안 검사 프로그램이 링크를 열어도 토큰은 쓰이지 않습니다. 인증 확인부터 사건 목록까지는 차 모양 로딩바 하나만 보입니다. 이메일 인증 후 Supabase 사용자 ID를 사건 소유자 ID로 사용합니다. 최초 로그인 시 닉네임(한글·영문·숫자·`_` 및 글자 사이 공백, 2~20자)을 중복 확인하고 변경 불가에 동의한 뒤 확정합니다. 앞뒤 공백은 허용하지 않습니다. 간편로그인은 [간편인증 관리]에서 제공자별로 연결하며, 연결한 제공자만 앱 로그인에 쓸 수 있습니다. 해제 전에는 기본 이메일로 받은 확인 버튼을 다시 눌러 인증합니다. 모든 간편로그인을 해제해도 이메일 인증으로 로그인할 수 있습니다.
+
+개발과 시험도 같은 이메일 로그인으로 합니다. 비밀번호 없는 개발용 계정은 없습니다.
+
+## 로그인과 사건 소유자
+
+사건 API(`/api/cases`)는 이메일 로그인과 닉네임 확정을 마친 뒤에만 쓸 수 있고, 로그인 전에는 401을 돌려줍니다. 로그인 세션은 `dma_session` 쿠키에 저장됩니다. 새 사건에는 로그인한 Supabase 사용자 ID가 `owner_id`로 저장되고, 사건 목록에는 그 계정의 사건만 보입니다. 다른 계정의 사건 API는 403을 돌려줍니다. 공유 링크(`/api/shared/{token}`)는 로그인 없이 열립니다.
+
+- 현재 사용자와 사건 접근 검사: `backend/app/api/session.py`
+- 로그인 화면과 상단 표시줄: `frontend/src/features/session/LoginScreen.jsx`, `SessionBar.jsx`
+- 테스트와 채점 도구(`scripts/eval_analysis.py`)는 임시 DB에 시험용 로그인 세션을 만들어 씁니다: `backend/tests/login_helper.py`
+- 시연용 가상 사건은 로그인해 닉네임을 정한 계정에 만듭니다: `backend/scripts/seed_fake_demo.py 닉네임 [팀샘플_닉네임]`
+
+### 세션 정책
+
+- 로그인은 최대 30일 유지되고, 7일 동안 쓰지 않으면 만료됩니다. 마지막 사용 시각은 10분에 한 번만 기록합니다.
+- 요청마다 Supabase Auth를 부르지 않습니다. 저장해 둔 access 토큰이 2분 안에 만료될 때만 refresh 토큰으로 갱신하고, 같은 세션의 갱신은 한 번만 일어납니다.
+- refresh 토큰이 거절되면(400·401 등) 세션을 지워 로그아웃합니다. 네트워크 오류·429·5xx처럼 일시적인 문제면 세션을 그대로 두고 그 요청만 503으로 답합니다.
+- 계정 확인·간편로그인 연결·해제·닉네임 확정처럼 계정을 바꾸는 요청은 항상 Supabase Auth에 다시 확인합니다.
+- 로그아웃은 Supabase를 확인하지 않고 지금 기기의 세션만 지웁니다. 만료된 세션은 로그인할 때와 하루 한 번 정리합니다.
+- 속도를 위해 세션은 60초, 사건 기본 정보(제목·사고일·소유자)는 60초 동안 서버 메모리에 둡니다. 사건 정보를 저장하거나 닉네임을 정하면 바로 지웁니다.
+- 로그인 화면의 간편로그인 상태(Supabase 제공자 켜짐 여부)는 서버가 켜질 때 미리 받아 1분 동안 저장합니다. 1분이 지나면 이전 상태를 바로 보여 주고 뒤에서 새로 받습니다.
+- 설정값: `backend/app/db/auth_store.py`의 `SESSION_DAYS`, `IDLE_DAYS` 등
+
+첫 화면에서 새 사건을 만들거나 기존 사건 목록을 열 수 있습니다. 상단은 대시보드·사건 정보·자료 추천·분석 결과·사건 공유의 5개 탭입니다. 타임밴드·계산표·사고 경위 맵은 [분석 결과]에서 전환하며, 하단 타임라인은 유지됩니다. 사건 상단의 [사고해결방]에서 제목과 본문이 있는 글을 작성하고 댓글을 남길 수 있습니다. 공유 링크에서는 글과 댓글을 읽을 수 있습니다. `.env`의 `SUPABASE_URL`에 PostgreSQL 접속 URL이 있으면 사건과 게시판 데이터를 Supabase PostgreSQL의 `accident` 스키마에 저장합니다. 연결값이 없으면 기존 로컬 SQLite와 `backend/.uploads/`를 사용합니다.
 
 ## 신규 사건 시험
 
@@ -44,13 +137,19 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 2. URI의 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿔 `setup.bat`/`run.bat`이 물을 때 붙여넣거나, 루트 `.env`에 `SUPABASE_URL=postgresql://...`로 직접 넣습니다. `run.bat`은 이 값을 그대로 읽어 실행합니다.
 3. `SUPABASE_URL`에 예전 `https://프로젝트ID.supabase.co` 주소가 남아 있으면 `run.bat`이 접속 URL을 물어봅니다. 붙여넣은 URL로 연결되면 `.env`에 저장하고, 쓰지 않는 `SUPABASE_SECRET_KEY` 줄은 지웁니다. 비밀번호의 특수문자는 자동으로 URL 인코딩합니다.
 
-이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 공유 사건 목록이 보이지 않습니다. 개발용 계정은 비밀번호 없이 쿠키 값만으로 구분하므로 서버를 외부에 공개하지 마세요.
+이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 팀 DB의 사건이 보이지 않습니다.
 
 이미 쓰던 프로젝트는 원본 파일 칸 추가를 위해 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행합니다. 실행 전에는 파일 업로드·다운로드가 실패합니다.
 
 ```sql
 alter table accident.case_files add column if not exists content bytea;
 alter table accident.case_files alter column storage_path drop not null;
+```
+
+로그인 세션의 7일 미사용 만료를 위해 아래도 한 번 실행합니다. 이 칸이 없으면 `run.bat`이 SQL을 안내하고 서버를 켜지 않습니다.
+
+```sql
+alter table accident.auth_sessions add column if not exists last_seen_at timestamptz;
 ```
 
 새 Supabase 프로젝트를 만들 때에는 `supabase/accident_schema.sql` 전체를 SQL Editor에서 실행합니다. Data API 노출이나 Storage 버킷은 필요하지 않습니다.
@@ -66,10 +165,12 @@ alter table accident.case_files alter column storage_path drop not null;
 ## 폴더
 
 - `backend/app/main.py`: FastAPI 진입점
-- `backend/app/api/routes/`: 개발용 계정, 사건, 분석, 자료, 공유, 마방 API
+- `backend/app/api/routes/`: 이메일 로그인·세션, 사건, 분석, 자료, 공유, 사고해결방 API
 - `backend/app/services/`: 사건 화면 구성, 사고유형·근인맵·견적 분석, 계산, LLM
 - `backend/app/db/`: 저장소 선택, Supabase·SQLite 저장
-- `backend/app/data/`: 사고유형·증거 기준 데이터, 개발용 계정
+- `backend/app/data/`: 사고유형·증거 기준 데이터
+- `backend/app/db/auth_store.py`, `email_crypto.py`: 로그인 계정·세션과 이메일 암복호화
+- `frontend/src/features/session/LoginScreen.jsx`: 이메일 인증·닉네임·간편로그인 연결 화면
 - `backend/.uploads/`: SQLite 모드의 원본 파일(버전 관리 제외)
 - `frontend/src/App.jsx`: 계정 선택, 첫 화면, 새 사건, 사건 목록
 - `frontend/src/pages/`: 사용자 사건·공유 사건 화면
@@ -85,7 +186,7 @@ alter table accident.case_files alter column storage_path drop not null;
 ## 확인한 것 / 못한 것
 - 확인: 서버 계산(12분, 5,000원, 5일), 화면 표시, 유형 고르기와 확인 버튼.
 - 개발 환경에서 확인: Supabase 사건 저장·입력·파일 업로드·교체·다운로드·삭제, 공유 링크, 로컬 사건 이전, 앱 API에서 목록·상세·파일 다운로드.
-- 미확인: 외부 LLM 호출, 실제 로그인과 사용자별 RLS 정책.
+- 미확인: 실제 제공자 앱 키를 사용하는 로그인, 외부 LLM 호출, 사용자별 RLS 정책. OAuth 콜백은 제공자 응답 모의 테스트로 확인했습니다.
 - 키와 주소는 최상단 `.env`에만 적는다. 코드는 환경변수만 읽으므로 직접 실행할 때 `.env`가 있으면 `--env-file ../.env`로 켜야 설정이 적용된다(python-dotenv 필요).
 
 ## 탭메뉴별 파일 매핑

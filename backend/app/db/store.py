@@ -1,6 +1,7 @@
 """Persistence backend selected by environment configuration."""
 
 import os
+import time
 
 from . import sqlite_store
 from .db_url import ENV_KEY, is_postgres_url
@@ -16,11 +17,7 @@ elif _url:
 else:
     _selected = sqlite_store
 
-list_created_cases = _selected.list_created_cases
-get_created_case = _selected.get_created_case
-create_case = _selected.create_case
 get_case_input = _selected.get_case_input
-save_case_input = _selected.save_case_input
 list_case_files = _selected.list_case_files
 get_case_file = _selected.get_case_file
 read_case_file = _selected.read_case_file
@@ -39,6 +36,44 @@ list_bang_posts = _selected.list_bang_posts
 add_bang_post = _selected.add_bang_post
 list_bang_comments = _selected.list_bang_comments
 add_bang_comment = _selected.add_bang_comment
+
+
+# Case records (title, date, owner) are read on almost every case request but change only when the
+# case info is saved. Keeping them briefly in memory saves a database round trip per request.
+RECORD_SECONDS = 60
+_records = {}
+
+
+def _keep(record):
+    _records[record["id"]] = (time.monotonic(), dict(record))
+    return dict(record)
+
+
+def get_created_case(case_id):
+    hit = _records.get(case_id)
+    if hit and time.monotonic() - hit[0] < RECORD_SECONDS:
+        return dict(hit[1])
+    record = _selected.get_created_case(case_id)
+    if not record:
+        _records.pop(case_id, None)
+        return None
+    return _keep(record)
+
+
+def list_created_cases(owner_id):
+    return [_keep(record) for record in _selected.list_created_cases(owner_id)]
+
+
+def create_case(*args, **kwargs):
+    return _keep(_selected.create_case(*args, **kwargs))
+
+
+def save_case_input(case_id, data, *, title=None, accident_date=None):
+    try:
+        return _selected.save_case_input(case_id, data, title=title, accident_date=accident_date)
+    finally:
+        if title is not None or accident_date is not None:
+            _records.pop(case_id, None)
 
 
 def _composed_snapshot(case_id):

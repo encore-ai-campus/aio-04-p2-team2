@@ -1,8 +1,41 @@
 import { useEffect, useState } from 'react'
 import CreatedCaseView from './pages/CreatedCaseView.jsx'
 import SharedCaseView from './pages/SharedCaseView.jsx'
-import { AccountPicker, DevSessionBar } from './features/session/DevSession.jsx'
+import { SessionBar } from './features/session/SessionBar.jsx'
+import { IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
+import CarLoader from './components/CarLoader.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
+
+// 메일의 [확인하고 로그인] 링크는 /api/auth/email/confirm 을 거쳐 토큰을 주소의 # 뒤(서버로 가지 않음)에 실어 온다.
+// 여기서 바로 주소에서 지우고, 로그인 → 사건 목록까지 차 로딩바 하나로 기다린다.
+const emailToken = new URLSearchParams(window.location.hash.slice(1)).get('email_confirm') || ''
+if (emailToken) window.history.replaceState(null, '', window.location.pathname)
+let emailConfirm = null
+function confirmEmailOnce() {
+  if (!emailToken) return Promise.resolve()
+  emailConfirm ||= fetch('/api/auth/email/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token_hash: emailToken }) })
+    .then(async response => {
+      if (!response.ok) throw new Error('verification failed')
+      const result = await response.json()
+      if (result.action === 'unlinked') {
+        try { localStorage.setItem('dma-auth-links-updated', String(Date.now())) } catch {}
+      }
+      // 결과는 예전처럼 주소의 auth_notice / auth_error 로 남겨, 로그인·간편인증 관리 화면이 안내를 띄운다.
+      window.history.replaceState(null, '', result.action === 'unlinked' ? '/?auth_notice=unlinked' : '/')
+    })
+    .catch(() => window.history.replaceState(null, '', '/?auth_error=email_link'))
+  return emailConfirm
+}
+const screenFromQuery = () => {
+  const query = new URLSearchParams(window.location.search)
+  return ['linked', 'unlinked', 'link_failed'].includes(query.get('auth_notice')) || query.get('auth_error') === 'email_link' ? 'account' : 'landing'
+}
+
+const Waiting = () => <div className="login-shell"><CarLoader /></div>
+function ErrorScreen({ message }) {
+  return <div className="login-shell"><main className="status-main"><div className="status-card" role="alert">
+    <strong className="warn">{message}</strong><button className="text-button" onClick={() => window.location.reload()}>다시 시도</button></div></main></div>
+}
 
 export default function App() {
   const token = window.location.hash.match(/^#\/share\/([A-Za-z0-9_-]+)$/)?.[1]
@@ -12,32 +45,43 @@ export default function App() {
 function PrivateApp() {
   const [user, setUser] = useState(undefined)
   const [list, setList] = useState(null)
-  const [screen, setScreen] = useState('landing')
+  const [screen, setScreen] = useState(screenFromQuery)
   const [caseId, setCaseId] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
-    fetch('/api/session').then(r => r.json()).then(j => setUser(j.user)).catch(() => setErr(SERVER_ERROR))
+    // 503: 로그인 확인 서버가 잠시 응답하지 않음(세션은 유지됨). 서버가 보낸 안내를 그대로 보여 준다.
+    confirmEmailOnce().then(() => { setScreen(screenFromQuery()); return fetch('/api/session') }).then(async r => {
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) { setErr(j.detail || SERVER_ERROR); return }
+      setUser(j.user)
+    }).catch(() => setErr(SERVER_ERROR))
   }, [])
   useEffect(() => {
-    if (!user) return
+    if (!user?.nickname) return
     setList(null)
-    fetch('/api/cases').then(r => {
+    fetch('/api/cases').then(async r => {
       if (r.status === 401) { setUser(null); return null }
-      if (!r.ok) throw new Error()
-      return r.json()
-    }).then(j => j && setList(j.cases)).catch(() => setErr(SERVER_ERROR))
-  }, [user?.id])
+      const j = await r.json().catch(() => ({}))
+      if (!r.ok) throw new Error(j.detail || SERVER_ERROR)
+      return j
+    }).then(j => j && setList(j.cases)).catch(cause => setErr(cause instanceof TypeError ? SERVER_ERROR : cause.message))
+  }, [user?.id, user?.nickname])
   const switchAccount = async () => {
     await fetch('/api/session', { method: 'DELETE' })
     setUser(null); setList(null); setCaseId(null); setScreen('landing')
   }
-  if (err) return <main><p className="warn">{err}</p></main>
-  if (user === undefined) return <main><p>불러오는 중…</p></main>
-  if (!user) return <AccountPicker onPicked={setUser} />
-  if (!list) return <main><p>불러오는 중…</p></main>
-  const withBar = content => <><DevSessionBar user={user} onSwitch={switchAccount} />{content}</>
+  // 상단 바는 어떤 화면이든 같은 높이로 먼저 그린다. 계정 정보는 닉네임까지 정한 로그인 뒤에만 오른쪽에 채운다.
+  // 메일 인증 확인 → 로그인 정보 → 사건 목록까지 같은 로딩바 하나가 이어진다(문구 없음).
+  const signedIn = Boolean(user?.nickname)
+  const withBar = content => <><SessionBar user={signedIn ? user : null} active={screen === 'account'} onLogout={switchAccount} onSettings={() => setScreen('account')} />{content}</>
+  if (err) return withBar(<ErrorScreen message={err} />)
+  if (user === undefined) return withBar(<Waiting />)
+  if (!user) return withBar(<LoginScreen onLoggedIn={setUser} />)
+  if (!user.nickname) return withBar(<NicknameSetup user={user} onDone={setUser} onLogout={switchAccount} />)
+  if (!list) return withBar(<Waiting />)
   const openCase = id => { setCaseId(id); setScreen('case') }
   const selected = list.find(c => c.id === caseId)
+  if (screen === 'account') return withBar(<IdentitySettings user={user} onBack={() => setScreen('landing')} />)
   if (screen === 'landing') return withBar(<Landing user={user} onCreate={() => setScreen('create')} onList={() => setScreen('list')} />)
   if (screen === 'create') return withBar(<CreateCase onBack={() => setScreen('landing')} onCreated={c => {
     setList(current => [c, ...current]); openCase(c.id)
@@ -50,7 +94,6 @@ function PrivateApp() {
 
 function Landing({ user, onCreate, onList }) {
   return <div className="landing-shell">
-    <div className="landing-top"><strong>DMA</strong><span>교통사고 자료 정리 도우미</span></div>
     <main className="landing-main">
       <span className="landing-kicker">사건별 자료 정리</span>
       <h1>사고 자료를 한곳에서<br />차근차근 확인하세요.</h1>
@@ -59,7 +102,7 @@ function Landing({ user, onCreate, onList }) {
         <button className="landing-action primary" onClick={onCreate}><span>새 사건 만들기</span><small>사건명과 사고일을 입력합니다</small><span aria-hidden="true">→</span></button>
         <button className="landing-action" onClick={onList}><span>기존 사건 보기</span><small>이 계정으로 만든 사건을 선택합니다</small><span aria-hidden="true">→</span></button>
       </div>
-      <p className="landing-note">새 사건에 텍스트를 입력하고 원본 파일을 올려 화면을 구성할 수 있습니다. 로그인 대신 비밀번호 없는 개발용 계정으로 사건을 나누므로 실제 개인정보는 입력하지 마세요.</p>
+      <p className="landing-note">새 사건에 텍스트를 입력하고 원본 파일을 올려 화면을 구성할 수 있습니다.</p>
     </main>
   </div>
 }
@@ -97,12 +140,10 @@ function CreateCase({ onBack, onCreated }) {
 
 function CaseList({ list, user, onBack, onCreate, onPickCase }) {
   const mine = list.filter(c => c.owner_id === user.id)
-  const shared = list.filter(c => !c.owner_id)
   const item = c => <button className="case-list-item" key={c.id} onClick={() => onPickCase(c.id)}><strong>{c.title}</strong><span>{c.accident_date}{c.case_number && ` · ${c.case_number}`}</span><b aria-hidden="true">→</b></button>
   return <div className="entry-shell"><header className="entry-header"><strong>DMA · 사건 목록</strong><button className="text-button" onClick={onBack}>첫 화면으로</button></header>
     <main className="entry-main case-list-main"><div className="row"><div><span className="landing-kicker">기존 사건</span><h1>어떤 사건을 열까요?</h1></div><button className="solid-button" onClick={onCreate}>새 사건 만들기</button></div>
       <section><h2>내가 만든 사건 <span className="sub">{user.name} · {mine.length}건</span></h2>
         {mine.length ? mine.map(item) : <div className="empty-list">이 계정으로 만든 사건이 없습니다.</div>}</section>
-      {shared.length > 0 && <section><h2>공용 사건 <span className="sub">계정 기능 전에 만든 사건 · {shared.length}건</span></h2>{shared.map(item)}</section>}
     </main></div>
 }

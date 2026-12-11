@@ -1,7 +1,39 @@
 -- Run once in the Supabase SQL Editor. The backend connects with the PostgreSQL URL
 -- (SUPABASE_URL in .env), not an API key. Keep this schema private to the backend
--- until Supabase Auth and per-user RLS policies are implemented.
+-- because authentication and case ownership checks run in the backend.
 create schema if not exists accident;
+
+create table if not exists accident.auth_users (
+  id text primary key,
+  provider text not null,
+  provider_user_id text not null,
+  email_ciphertext bytea not null,
+  nickname text,
+  nickname_key text unique,
+  created_at timestamptz not null default now(),
+  unique(provider, provider_user_id)
+);
+create table if not exists accident.auth_sessions (
+  token_hash text primary key,
+  user_id text not null references accident.auth_users(id) on delete cascade,
+  expires_at timestamptz not null,
+  access_ciphertext bytea,
+  refresh_ciphertext bytea,
+  access_expires_at timestamptz,
+  last_seen_at timestamptz
+);
+alter table accident.auth_sessions add column if not exists access_ciphertext bytea;
+alter table accident.auth_sessions add column if not exists refresh_ciphertext bytea;
+alter table accident.auth_sessions add column if not exists access_expires_at timestamptz;
+-- last use, for the 7-day idle expiry
+alter table accident.auth_sessions add column if not exists last_seen_at timestamptz;
+create index if not exists auth_sessions_user_id_idx on accident.auth_sessions(user_id);
+create table if not exists accident.auth_social_links (
+  user_id text not null references accident.auth_users(id) on delete cascade,
+  provider text not null,
+  identity_id text not null unique,
+  primary key(user_id, provider)
+);
 
 create table if not exists accident.created_cases (
   id text primary key,
@@ -67,6 +99,9 @@ alter table accident.case_files enable row level security;
 alter table accident.case_estimates enable row level security;
 alter table accident.case_node_reviews enable row level security;
 alter table accident.share_links enable row level security;
+alter table accident.auth_users enable row level security;
+alter table accident.auth_sessions enable row level security;
+alter table accident.auth_social_links enable row level security;
 
 -- The Data API (anon/authenticated keys) has no access; only the backend's database connection does.
 revoke all on all tables in schema accident from anon, authenticated;

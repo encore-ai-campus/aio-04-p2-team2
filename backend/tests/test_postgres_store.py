@@ -42,16 +42,16 @@ class PostgresStoreTest(unittest.TestCase):
 
     def test_case_flow_round_trip(self):
         store = self.store
-        case = store.create_case("PG 저장소 확인", "2026-11-17", "dev1")
-        self.assertEqual(store.get_created_case(case["id"])["owner_id"], "dev1")
-        self.assertIn(case["id"], [row["id"] for row in store.list_created_cases("dev1")])
-        self.assertNotIn(case["id"], [row["id"] for row in store.list_created_cases("dev2")])
+        case = store.create_case("PG 저장소 확인", "2026-11-17", "user1")
+        self.assertEqual(store.get_created_case(case["id"])["owner_id"], "user1")
+        self.assertIn(case["id"], [row["id"] for row in store.list_created_cases("user1")])
+        self.assertNotIn(case["id"], [row["id"] for row in store.list_created_cases("user2")])
 
         store.save_case_input(case["id"], {"statement": "직진 중 접촉"})
         updated = {"statement": "수정한 경위", "case_number": "교통-2026-001"}
         store.save_case_input(case["id"], updated, title="수정한 사건", accident_date="2026-11-18")
         self.assertEqual(store.get_case_input(case["id"]), updated)
-        listed = next(row for row in store.list_created_cases("dev1") if row["id"] == case["id"])
+        listed = next(row for row in store.list_created_cases("user1") if row["id"] == case["id"])
         self.assertEqual(listed["title"], "수정한 사건")
         self.assertEqual(listed["accident_date"], "2026-11-18")
         with self.assertRaises(ValueError):
