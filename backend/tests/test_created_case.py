@@ -361,7 +361,8 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(shared.json()["case"]["id"], case_id)
         self.assertEqual(client.get(f"/api/shared/{token}/files/{file_id}").content, b"second")
         self.assertEqual(next(row["title"] for row in shared.json()["files"] if row["id"] == extra.json()["id"]), "확인한 현장 약도")
-        self.assertEqual(client.post(f"/api/shared/{token}/files", content=b"x").status_code, 405)
+        # No write route on shared links: 405 when the built SPA's catch-all GET exists, 404 without frontend/dist (CI).
+        self.assertIn(client.post(f"/api/shared/{token}/files", content=b"x").status_code, (404, 405))
         self.assertEqual(client.delete(f"/api/cases/{case_id}/files/{file_id}").status_code, 204)
         self.assertEqual(client.get(f"/api/cases/{case_id}/files/{file_id}").status_code, 404)
         self.assertEqual(client.delete(f"/api/cases/{case_id}/share-links/{token}").status_code, 204)
