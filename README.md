@@ -1,7 +1,7 @@
 # DMA 사고 자료 대시보드
 
 기술: React(화면) / FastAPI(서버, 계산) / Supabase PostgreSQL(신규 사건·원본 파일 저장, 접속 URL로 직접 연결) / 선택적 외부 LLM API.
-Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글·카카오·네이버는 상단의 [간편인증 관리]에서 각각 선택적으로 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
+Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합니다. 첫 로그인에서 닉네임을 확정합니다. 구글은 상단의 [간편인증 관리]에서 연결하는 추가 로그인 수단입니다. 서비스의 기본 이메일은 Supabase Auth에서 인증한 이메일이며, 제공자 이메일은 앱 DB에 별도로 저장하지 않습니다. 앱 DB의 이메일 사본과 Supabase 토큰은 AES-GCM으로 암호화합니다. Supabase Auth 자체의 `auth.users.email`은 Supabase가 관리하므로 앱의 `AUTH_EMAIL_KEY`로 암호화되지 않습니다.
 
 ## Supabase Auth 설정
 
@@ -22,7 +22,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 ### 2. 이메일 가입과 계정 연결 허용
 
 1. **Authentication → Sign In / Providers → User Signups**에서 **Allow new users to sign up**을 켭니다.
-2. 같은 화면의 **Identity Linking**에서 **Allow manual linking**을 켭니다. 로그인한 사용자가 구글·카카오·네이버 계정을 추가 연결할 때 필요합니다.
+2. 같은 화면의 **Identity Linking**에서 **Allow manual linking**을 켭니다. 로그인한 사용자가 구글 계정을 추가 연결할 때 필요합니다.
 3. **Authentication → Sign In / Providers → Email**을 열어 이메일 제공자를 켜고 **Confirm email**을 켭니다. 신규 가입자가 메일 확인 버튼을 눌러야 로그인됩니다. 변경한 항목마다 **Save**를 누릅니다. ([Auth 일반 설정](https://supabase.com/docs/guides/auth/general-configuration), [Identity Linking](https://supabase.com/docs/guides/auth/auth-identity-linking))
 
 ### 3. 앱 주소와 리다이렉트
@@ -57,10 +57,8 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 | 제공자 | Supabase에서 열 메뉴 | 준비할 값과 주의사항 |
 | --- | --- | --- |
 | 구글 | **Auth Providers → Google** | Google Cloud Console의 OAuth Client ID·Secret; Supabase가 표시하는 Callback URL을 Google의 승인된 리다이렉트 URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)) |
-| 카카오 | **Auth Providers → Kakao** | Kakao Developers 앱의 REST API 키·Client Secret; Supabase Callback URL을 카카오 Redirect URI에 등록 ([설정 문서](https://supabase.com/docs/guides/auth/social-sign-in/auth-kakao)) |
-| 네이버 | **Auth Providers → Custom Providers → New Provider → Manual configuration** | OAuth2 제공자 식별자를 `custom:naver`로 지정하고 Naver Client ID·Secret, Authorization·Token·UserInfo URL을 입력. 화면의 Callback URL을 Naver 개발자 콘솔에 등록 ([Custom OAuth 문서](https://supabase.com/docs/guides/auth/custom-oauth-providers)) |
 
-설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google,kakao`처럼 쉼표로 적습니다. 네이버가 검증되면 `naver`를 추가합니다. [간편인증 관리]에서 각 제공자를 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
+설정을 마치고 실제 로그인을 확인한 제공자만 `.env`의 `SUPABASE_AUTH_PROVIDERS=google`처럼 쉼표로 적습니다. [간편인증 관리]에서 구글 계정을 연결·해제할 수 있으며, 사용자의 기본 이메일은 Supabase Auth에서 확인한 이메일입니다. **Authentication → OAuth Server**는 이 앱 설정에 필요하지 않습니다. 그것은 Supabase를 다른 앱의 OAuth 제공자로 사용할 때의 기능입니다.
 
 로그인·계정 연결 화면은 Supabase Auth의 실제 제공자 활성화 상태도 확인합니다. `.env`에 제공자 이름만 적고 Supabase의 제공자를 켜지 않았다면 버튼에 **Supabase에서 활성화 필요**가 표시됩니다. 서버는 이 상태를 1분 동안 저장해 두므로, Supabase 설정을 저장하고 1분쯤 뒤 앱 화면을 새로고침하면 버튼이 바뀝니다. 서버를 다시 켜면 바로 반영됩니다.
 

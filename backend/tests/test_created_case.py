@@ -444,7 +444,7 @@ class SupabaseAuthFlowTest(unittest.TestCase):
             self.assertFalse(auth_store.has_supabase_user(identity["id"]))
             self.assertIsNone(client.get("/api/session").json()["user"])
 
-    def test_email_login_nickname_multiple_links_and_social_login(self):
+    def test_email_login_nickname_google_link_and_social_login(self):
         from app.db import auth_store
 
         identity = {"id": "11111111-1111-4111-8111-111111111111", "email": "main@example.com",
@@ -461,6 +461,12 @@ class SupabaseAuthFlowTest(unittest.TestCase):
              patch("app.services.supabase_auth.login_url", return_value="https://accounts.example.com/login"), \
              patch("app.services.supabase_auth.sign_out"):
             client = TestClient(app)
+            self.assertNotIn("kakao", client.get("/api/auth/providers").json()["providers"])
+            self.assertNotIn("naver", client.get("/api/auth/providers").json()["providers"])
+            blocked_kakao = client.get("/api/auth/social/kakao/start", follow_redirects=False)
+            self.assertIn("auth_error=social_start", blocked_kakao.headers["location"])
+            blocked_naver = client.get("/api/auth/social/naver/start", follow_redirects=False)
+            self.assertIn("auth_error=social_start", blocked_naver.headers["location"])
             self.assertEqual(client.post("/api/auth/email/start", json={"email": identity["email"]}).status_code, 200)
             page = client.get("/api/auth/email/confirm?token_hash=" + "a" * 64)
             self.assertEqual(page.status_code, 200)
@@ -485,7 +491,7 @@ class SupabaseAuthFlowTest(unittest.TestCase):
             state = client.cookies.get("dma_link_state")
             conflict = client.get(f"/api/auth/link/callback?state={state}&provider=google&error=server_error&error_code=identity_already_exists", follow_redirects=False)
             self.assertIn("reason=identity_in_use", conflict.headers["location"])
-            for provider in ("google", "kakao", "naver"):
+            for provider in ("google",):
                 started = client.get(f"/api/auth/link/{provider}/start", follow_redirects=False)
                 self.assertEqual(started.status_code, 303, started.text)
                 self.assertEqual(started.headers["location"], "https://accounts.example.com/link")
@@ -493,7 +499,7 @@ class SupabaseAuthFlowTest(unittest.TestCase):
                 state = client.cookies.get("dma_link_state")
                 callback = client.get(f"/api/auth/link/callback?state={state}&provider={provider}", follow_redirects=False)
                 self.assertEqual(callback.status_code, 303)
-            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["google", "kakao", "naver"])
+            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["google"])
             with auth_store._connection() as connection:
                 stored = connection.execute("select identity_id from auth_social_links where user_id = ? and provider = ?",
                                             (identity["id"], "google")).fetchone()
@@ -511,18 +517,20 @@ class SupabaseAuthFlowTest(unittest.TestCase):
                 **credentials})
             self.assertEqual(social.status_code, 200, social.text)
             self.assertEqual(social.json()["user"]["id"], identity["id"])
-            self.assertEqual(auth_store.linked_providers(identity["id"]), {"google", "kakao", "naver"})
+            self.assertEqual(auth_store.linked_providers(identity["id"]), {"google"})
             self.assertEqual(client.post("/api/auth/unlink/start", json={"provider": "google"}).status_code, 200)
             def remove_google(_access, _identity_id):
                 identity["identities"] = [item for item in identity["identities"] if item["provider"] != "google"]
             with patch("app.services.supabase_auth.unlink", side_effect=remove_google) as unlink_identity:
                 self.assertEqual(client.get("/api/auth/email/confirm?token_hash=" + "b" * 64).status_code, 200)
                 self.assertIn("google", client.get("/api/auth/identity").json()["linked"])
+                # The email link must still finish unlinking when the old DMA session has expired.
+                client.cookies.delete("dma_session")
                 removed = client.post("/api/auth/email/confirm", json={"token_hash": "b" * 64})
             unlink_identity.assert_called_once_with("access-test", "google-identity-id")
             self.assertEqual(removed.status_code, 200, removed.text)
             self.assertEqual(removed.json()["action"], "unlinked")
-            self.assertEqual(client.get("/api/auth/identity").json()["linked"], ["kakao", "naver"])
+            self.assertEqual(client.get("/api/auth/identity").json()["linked"], [])
             client.delete("/api/session")
             client.get("/api/auth/social/google/start", follow_redirects=False)
             state = client.cookies.get("dma_social_state")
