@@ -65,6 +65,6 @@ def build_analysis(record, snapshot):
     causemap = {"branches": ["사고 전", "사고 직전", "충돌", "사고 후"], "nodes": nodes,
                 "heads": [], "heads_text": "", "heads_basis": "방향 정보가 입력되지 않았습니다",
                 "notice": "입력 내용을 정리한 연결이며 원인이나 책임 판단이 아닙니다.",
-                "note": "사용자 입력을 토대로 만든 초안입니다. 원본 자료와 대조해 주세요."}
+                "note": "입력을 토대로 만든 초안입니다."}
 
     return {"calc": calc_result, "timeline": timeline, "timeline_gaps": gaps, "causemap": causemap}

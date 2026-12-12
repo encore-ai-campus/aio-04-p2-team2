@@ -37,7 +37,7 @@ export default function TimebandAi({ caseId }) {
   const guessed = data ? data.events.filter(row => row.certainty !== '적힌 날짜') : []
   return <section className="card" aria-label="자료에서 찾은 시점">
     <div className="row"><h2>자료에서 찾은 시점</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · {data.total ? `확인 ${data.confirmed}/${data.total}` : '찾은 문장 0건'}</span>}</div>
-    <p className="sub">사고 경위와 올린 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾습니다. 위 표(사용자 입력)는 바뀌지 않습니다.</p>
+    <p className="sub">사고 경위와 TXT·PDF 자료에서 날짜·시각이 적힌 문장을 찾습니다.</p>
     {!data && !error && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
     {data && <>
@@ -46,7 +46,7 @@ export default function TimebandAi({ caseId }) {
       <CompareNote compare={data.compare} />
       {data.stale && <p className="warn" role="status">{AGAIN}</p>}
       {written.length > 0 && <EventRows rows={written} busy={busy} onConfirm={confirm} />}
-      {guessed.length > 0 && <><h3>추정 시점</h3><p className="sub">날짜가 글에 적혀 있지 않아 순서를 확정할 수 없는 항목입니다.</p><EventRows rows={guessed} busy={busy} onConfirm={confirm} /></>}
+      {guessed.length > 0 && <><h3>추정 시점</h3><p className="sub">날짜가 없어 순서를 정할 수 없는 항목입니다.</p><EventRows rows={guessed} busy={busy} onConfirm={confirm} /></>}
     </>}
   </section>
 }

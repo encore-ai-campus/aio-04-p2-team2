@@ -52,6 +52,6 @@ def damage_table(calc_result):
     rows = [{"name": "수리비", "amount": calc_result["recount"] if calc_result else None,
              "basis": "확인한 견적 항목의 프로그램 재계산" if calc_result else "확인된 견적 없음",
              "state": "프로그램 계산" if calc_result else "자료 없음"}]
-    rows += [{"name": name, "amount": None, "basis": "이번 범위 밖(팀 미팅 뒤)", "state": "미작성"} for name in NOT_IN_SCOPE]
+    rows += [{"name": name, "amount": None, "basis": "준비 중", "state": "미작성"} for name in NOT_IN_SCOPE]
     return {"rows": rows, "sum": rows[0]["amount"],
             "notice": "추정 손해액은 확인한 자료의 합계이며 인정액이나 확정 손해액이 아닙니다."}

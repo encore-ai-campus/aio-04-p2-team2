@@ -123,14 +123,14 @@ def _ensure_community_schema():
         if _community_schema_ready:
             return
         with _conn() as connection:
-            row = connection.execute("""select count(*) = 9 and to_regclass('accident.bang_attachments') is not null
+            row = connection.execute("""select count(*) = 10 and to_regclass('accident.bang_attachments') is not null
                 and to_regclass('accident.bang_post_shares') is not null
                 and to_regclass('accident.bang_post_reports') is not null
                 and to_regclass('accident.bang_comment_reports') is not null as ready
                 from information_schema.columns
                 where table_schema = 'accident' and (table_name, column_name) in
                     (('bang_posts', 'title'), ('bang_posts', 'author_id'), ('bang_posts', 'edited_at'),
-                     ('bang_posts', 'deleted_at'), ('bang_posts', 'visible_to_all'),
+                     ('bang_posts', 'deleted_at'), ('bang_posts', 'visible_to_all'), ('bang_posts', 'removed_at'),
                      ('bang_comments', 'author_id'), ('bang_comments', 'parent_id'),
                      ('bang_comments', 'example_parent_id'), ('bang_comments', 'edited_at'))""").fetchone()
             if not row["ready"]:
@@ -155,7 +155,7 @@ def _ensure_share_schema():
 def list_bang_posts(case_id, section, *, include_section=None):
     _ensure_community_schema()
     return _all("""select p.id, p.section, p.title, p.text, p.author_id,
-        coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at,
+        coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at, p.removed_at,
         (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
         from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
         left join accident.share_links sl on sl.token_hash = substring(p.author_id from 7)
@@ -173,7 +173,7 @@ def initial_bang_board(case_id):
         coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'section', p.section,
             'title', p.title, 'text', p.text, 'author_id', p.author_id,
             'author_name', coalesce(u.nickname, sl.label), 'visible_to_all', p.visible_to_all,
-            'at', p.created_at, 'edited_at', p.edited_at,
+            'at', p.created_at, 'edited_at', p.edited_at, 'removed_at', p.removed_at,
             'comment_count', (select count(*) from accident.bang_comments where post_id = p.id))
             order by p.id desc)
             from accident.bang_posts p
@@ -223,53 +223,17 @@ def get_bang_attachment(case_id, post_id, attachment_id):
 def get_bang_post(case_id, post_id):
     _ensure_community_schema()
     return _first("""select p.id, p.section, p.title, p.text, p.author_id,
-        coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at,
+        coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at, p.removed_at,
         (select count(*) from accident.bang_comments where post_id = p.id) as comment_count
         from accident.bang_posts p left join accident.auth_users u on u.id = p.author_id
         left join accident.share_links sl on sl.token_hash = substring(p.author_id from 7)
         where p.case_id = %s and p.id = %s and p.deleted_at is null""", (case_id, post_id))
 
 
-def create_bang_post_share(case_id, post_id, *, source_token=None):
-    _ensure_community_schema()
-    token = secrets.token_urlsafe(32)
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    source = hashlib.sha256(source_token.encode()).hexdigest() if source_token else None
-    saved = _write("""insert into accident.bang_post_shares(token_hash, post_id, source_share_hash)
-        select %s, id, %s from accident.bang_posts where case_id = %s and id = %s for key share""", (digest, source, case_id, post_id))
-    return token if saved else None
-
-
-def resolve_bang_post_share(token):
-    _ensure_community_schema()
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    return _first("""select p.case_id, p.id from accident.bang_post_shares s
-        join accident.bang_posts p on p.id = s.post_id where s.token_hash = %s and p.deleted_at is null
-        and (p.author_id is null or p.author_id not like 'share:%%' or p.visible_to_all)
-        and (s.source_share_hash is null or exists (select 1 from accident.share_links source
-            where source.token_hash = s.source_share_hash and source.case_id = p.case_id
-            and source.revoked_at is null))""", (digest,))
-
-
-def add_bang_post_report(case_id, post_id, reporter_id, reason):
-    _ensure_community_schema()
-    return _write("""insert into accident.bang_post_reports(post_id, reporter_id, reason)
-        select id, %s, %s from accident.bang_posts where case_id = %s and id = %s for key share
-        on conflict(post_id, reporter_id) do nothing""", (reporter_id, reason, case_id, post_id)) == 1
-
-
-def add_bang_comment_report(case_id, post_id, comment_key, reporter_id, reason):
-    _ensure_community_schema()
-    return _write("""insert into accident.bang_comment_reports(post_id, comment_key, reporter_id, reason)
-        select id, %s, %s, %s from accident.bang_posts where case_id = %s and id = %s for key share
-        on conflict(post_id, comment_key, reporter_id) do nothing""",
-        (comment_key, reporter_id, reason, case_id, post_id)) == 1
-
-
 def update_bang_post(case_id, post_id, author_id, title, text):
     _ensure_community_schema()
     row = _write("""update accident.bang_posts set title = %s, text = %s, edited_at = statement_timestamp()
-        where case_id = %s and id = %s and author_id = %s and deleted_at is null returning edited_at""",
+        where case_id = %s and id = %s and author_id = %s and deleted_at is null and removed_at is null returning edited_at""",
         (title, text, case_id, post_id, author_id))
     return _text(row["edited_at"]) if row else None
 
@@ -278,7 +242,7 @@ def update_bang_post_with_attachments(case_id, post_id, author_id, title, text, 
     _ensure_community_schema()
     with _conn() as connection, connection.transaction():
         post = connection.execute("""select id from accident.bang_posts where case_id = %s and id = %s
-            and author_id = %s and deleted_at is null for update""", (case_id, post_id, author_id)).fetchone()
+            and author_id = %s and deleted_at is null and removed_at is null for update""", (case_id, post_id, author_id)).fetchone()
         if not post:
             return None
         rows = connection.execute("""select id, octet_length(content) as size from accident.bang_attachments
@@ -303,9 +267,23 @@ def update_bang_post_with_attachments(case_id, post_id, author_id, title, text, 
 
 def delete_bang_post(case_id, post_id, author_id):
     _ensure_community_schema()
-    return _write("""update accident.bang_posts set deleted_at = statement_timestamp()
-        where case_id = %s and id = %s and author_id = %s and deleted_at is null""",
-                  (case_id, post_id, author_id)) == 1
+    # 글을 실제로 지운다(딸린 기록은 on delete cascade). 다른 사람 댓글이 있으면 제목·본문·첨부만 지우고
+    # 댓글은 남긴다('삭제된 글입니다'). 한 문장으로 처리해 중간에 끊기지 않는다.
+    row = _write("""with target as (
+            select id from accident.bang_posts where case_id = %s and id = %s and author_id = %s
+            and deleted_at is null and removed_at is null),
+        keep as (
+            select t.id from target t where exists (select 1 from accident.bang_comments c
+                where c.post_id = t.id and c.author_id is distinct from %s)),
+        files as (delete from accident.bang_attachments where post_id in (select id from keep)),
+        shares as (delete from accident.bang_post_shares where post_id in (select id from keep)),
+        cleared as (update accident.bang_posts set title = '', text = '', removed_at = statement_timestamp()
+            where id in (select id from keep) returning id),
+        removed as (delete from accident.bang_posts
+            where id in (select id from target) and id not in (select id from keep) returning id)
+        select (select count(*) from cleared) + (select count(*) from removed) as changed""",
+                 (case_id, post_id, author_id, author_id))
+    return bool(row and row["changed"])
 
 
 def set_bang_post_visibility(case_id, post_id, visible):

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import CaseInfoFields from './CaseInfoFields.jsx'
-import { FieldError } from '../../../components/ui.jsx'
+import { AiOff, useAiStatus } from '../../../components/aiStatus.jsx'
+import { FileRow, UploadIcon, fileMeta, pickDialog } from '../../../components/ui.jsx'
 
 const DOCUMENT_LABELS = {
   statement: '사고경위서',
@@ -11,9 +12,9 @@ const DOCUMENT_LABELS = {
 const FIELD_LABELS = {
   accident_date: '사고일',
   place: '사고 장소',
-  statement_time: '사고 시각',
-  video_time: '영상 시계 시각',
-  photo_date: '현장 사진 촬영일',
+  statement_time: '진술 시각',
+  video_time: '영상 시계',
+  photo_date: '사진 촬영일',
   statement: '사고 경위'
 }
 
@@ -26,7 +27,7 @@ async function requestDraft(caseId, endpoint, body, signal) {
     if (response.ok) return result
     if (typeof result.detail === 'string') throw new Error(result.detail)
   }
-  throw new Error('문서를 읽지 못했습니다. 서버를 확인하거나 내용을 직접 입력해 주세요.')
+  throw new Error('문서를 읽지 못했습니다. 직접 입력해 주세요.')
 }
 
 function comparable(value) {
@@ -54,13 +55,12 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
   const [files, setFiles] = useState([])
   const [documents, setDocuments] = useState([])
   const [extracting, setExtracting] = useState(false)
-  const [nothingToRead, setNothingToRead] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const fileInput = useRef(null)
   const pendingExtraction = useRef(null)
   useEffect(() => () => pendingExtraction.current?.abort(), [])
-  const update = (key, value) => { if (key === 'statement') setNothingToRead(false); setForm(current => ({ ...current, [key]: value })) }
+  const update = (key, value) => setForm(current => ({ ...current, [key]: value }))
   const comparisons = groupDraftFields(documents).flatMap(field => {
     const current = comparable(form[field.key])
     const choices = field.choices.filter(choice => comparable(choice.value) !== current)
@@ -68,11 +68,18 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
     return [{ ...field, current: form[field.key], choices }]
   })
   const uploadedDocuments = documents.filter(document => document.filename)
+  const ai = useAiStatus()
+  const [dropOver, setDropOver] = useState(false)
+  const addFiles = list => {
+    const picked = Array.from(list || [])
+    if (!picked.length) return
+    setFiles(current => [...current, ...picked.filter(file => !current.some(old => old.name === file.name && old.size === file.size))])
+    setDocuments([]); setError(''); setNote('')
+  }
   const extract = async () => {
-    if (!(files.length || form.statement.trim())) { setNothingToRead(true); return }
-    setNothingToRead(false)
+    if (!files.length || !ai?.ready) return
     if (files.length > 6 || files.some(file => file.size > 10 * 1024 * 1024)) {
-      setError('문서는 한 번에 6개, 파일 하나당 10MB까지 선택할 수 있습니다.')
+      setError('6개까지, 개당 10MB까지 고를 수 있습니다.')
       return
     }
     const controller = new AbortController()
@@ -100,6 +107,8 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
         note = result.note
       }
       const fields = groupDraftFields(drafts)
+      // 사용자가 이미 적은 칸인데 AI 값이 다르면 묻고 바꾼다. 서류끼리 값이 갈리면 아래 비교 상자에서 고른다.
+      const overwrite = fields.filter(({ key, choices }) => comparable(form[key]) && choices.length === 1 && comparable(choices[0].value) !== comparable(form[key]))
       setDocuments(drafts)
       setForm(current => {
         const next = { ...current }
@@ -108,6 +117,20 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
         }
         return next
       })
+      if (overwrite.length) {
+        const short = value => { const text = String(value).replace(/\s+/g, ' ').trim(); return text.length > 36 ? `${text.slice(0, 36)}…` : text }
+        const picked = await pickDialog({
+          title: `입력한 값과 다른 항목 ${overwrite.length}개 · AI 값으로 바꿀 항목을 고르세요`,
+          items: overwrite.map(({ key, label, choices }) => ({ id: key, label, from: short(form[key]), to: short(choices[0].value) })),
+          action: n => `${n}개 AI 값으로 바꾸기`, cancel: '모두 그대로 두기',
+        })
+        if (controller.signal.aborted) return
+        if (picked.length) setForm(current => {
+          const next = { ...current }
+          for (const { key, choices } of overwrite) if (picked.includes(key)) next[key] = choices[0].value
+          return next
+        })
+      }
       setNote(note || (fields.some(field => field.choices.length)
         ? 'AI가 읽은 값을 확인한 뒤 사고 내용을 저장해 주세요.'
         : '비교하거나 채울 수 있는 정보를 찾지 못했습니다.'))
@@ -118,20 +141,26 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
     }
   }
   return <form aria-label="사건 정보 수정" onSubmit={onSubmit} className="created-form case-info-edit-form">
-        <CaseInfoFields item={item} view={view} form={form} onUpdate={update} disabled={busy || extracting} />
-        <div className="wide" style={{ display: 'grid', gap: 8 }}><span style={{ fontWeight: 600 }}>사고 관련 서류</span>
-          <div className="file-pick">
-            <label className="btn-secondary">파일 선택<input ref={fileInput} type="file" accept="application/pdf,image/png,image/jpeg,text/plain,.pdf,.png,.jpg,.jpeg,.txt" multiple disabled={busy || extracting} onChange={e => {
-              setFiles(Array.from(e.target.files || [])); setDocuments([]); setError(''); setNote(''); setNothingToRead(false)
-            }} /></label>
-            <span className="file-pick-names">{files.length ? files.map(file => file.name).join(', ') : 'PDF·PNG·JPG·UTF-8 TXT · 6개까지, 개당 10MB'}</span>
-            <button type="button" className="cmbtn" style={{ marginLeft: 'auto' }} onClick={extract} aria-describedby={nothingToRead ? 'extract-error' : undefined} disabled={busy || extracting}>{extracting ? '서류 읽는 중…' : 'AI로 채우기'}</button>
+        <section className="wide draft-upload" aria-labelledby="draft-upload-title">
+          <div className="draft-upload-head"><h3 id="draft-upload-title">서류로 채우기</h3>
+            <button type="button" className="cmbtn btn-sm" onClick={extract} aria-describedby="draft-upload-state" disabled={busy || extracting || !files.length || !ai?.ready}>{extracting ? '서류 읽는 중…' : 'AI로 채우기'}</button></div>
+          <p className="sub">경위서·사고접수 내역 등을 읽어 빈 칸을 채웁니다. 파일은 저장되지 않습니다.</p>
+          <div className={`drop-box${dropOver ? ' over' : ''}`}
+            onDragOver={event => { event.preventDefault(); setDropOver(true) }}
+            onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropOver(false) }}
+            onDrop={event => { event.preventDefault(); setDropOver(false); if (!busy && !extracting) addFiles(event.dataTransfer.files) }}>
+            {files.length > 0 && <ul className="file-list" aria-label="읽을 서류">{files.map((file, index) => <FileRow key={`${file.name}-${index}`} name={file.name}
+              meta={fileMeta(file)} busy={busy || extracting} removeLabel={`${file.name} 빼기`} onDismiss={() => setFiles(current => current.filter((_, i) => i !== index))} />)}</ul>}
+            <input ref={fileInput} type="file" hidden accept="application/pdf,image/png,image/jpeg,text/plain,.pdf,.png,.jpg,.jpeg,.txt" multiple disabled={busy || extracting} onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
+            <button type="button" className="drop-hint" disabled={busy || extracting} onClick={() => fileInput.current?.click()}><UploadIcon size={16} />파일을 끌어다 놓거나 <b>파일 선택</b></button>
           </div>
-          <FieldError id="extract-error">{nothingToRead && '서류 파일을 고르거나 사고 경위를 먼저 적어 주세요.'}</FieldError>
-        </div>
-        {uploadedDocuments.length > 0 && <ul className="wide" aria-label="서류별 분석 결과" aria-live="polite">
-          {uploadedDocuments.map((document, index) => <li key={index}>{document.filename} · {document.error || DOCUMENT_LABELS[document.document_type] || DOCUMENT_LABELS.unknown}</li>)}
+          <p className="sub draft-upload-limit" id="draft-upload-state">PDF·PNG·JPG·TXT · 6개까지, 개당 10MB{ai?.ready && !files.length ? ' · 파일을 넣으면 [AI로 채우기]가 켜집니다' : ''}</p>
+          <AiOff status={ai} />
+          {uploadedDocuments.length > 0 && <ul className="draft-results" aria-label="서류별 분석 결과" aria-live="polite">
+            {uploadedDocuments.map((document, index) => <li key={index}>{document.filename} · {document.error || DOCUMENT_LABELS[document.document_type] || DOCUMENT_LABELS.unknown}</li>)}
         </ul>}
+        </section>
+        <CaseInfoFields item={item} view={view} form={form} onUpdate={update} disabled={busy || extracting} />
         {comparisons.length > 0 && <aside className="wide case-draft-review" aria-label="사건 정보 비교">
           <h3 role="status">확인할 차이 {comparisons.length}개</h3>
           {comparisons.map(({ key, label, current, choices }) => (

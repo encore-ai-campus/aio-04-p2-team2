@@ -13,7 +13,7 @@ function SceneCard({ scene }) {
   const draft = scene.draft
   return <section className="card" aria-label="사고 그림">
     <div className="row"><h2>사고 그림 (원반 가운데)</h2>{draft && <span className="badge">{draft.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 미확정</span>}</div>
-    <p className="sub">충돌 직전 진행 경로와 충돌 지점을 사고 경위 맵 가운데 원반에 그립니다. 도로 모양과 배치는 기준표 도표 구도를 단순 도형으로 새로 그린 것이고, 방위와 움직임은 사고 경위 글에서 뽑습니다. 사진·영상 근거는 AI 키가 생긴 뒤에 더합니다.</p>
+    <p className="sub">충돌 직전 경로와 충돌 지점을 맵 가운데에 그립니다. 도로 모양은 기준표 도표를 단순화한 것입니다.</p>
     {scene.status !== '그림' ? <p>{scene.message}</p> : <>
       {!draft && <p className="sub">{NOT_YET}</p>}
       {draft && <CompareNote compare={draft.compare} />}
@@ -26,7 +26,6 @@ function SceneCard({ scene }) {
           <td><span className="badge">{v.state}</span></td></tr>)}
       </tbody></table>
       {scene.notes.map((note, k) => <p key={k} className="warn" role="status">{note}</p>)}
-      <p className="sub">{scene.basis}</p>
     </>}
   </section>
 }
@@ -56,12 +55,12 @@ export default function CausemapAi({ caseId, fileBase, original }) {
   const cm = data && {
     // 화면 이름: 단계별 차례 번호(예: 사고 직전 1). 안쪽 번호(AI-ACT-지문)는 확인 유지용으로 그대로 쓴다.
     branches: BRANCHES, nodes: data.nodes.map((n, k) => ({ ...n, name: `${n.branch} ${data.nodes.slice(0, k + 1).filter(m => m.branch === n.branch).length}` })), scene, heads: [], heads_text: '', heads_basis: '방향 정보가 입력되지 않았습니다',
-    notice: '사고 경위 문장을 시간 단계로 나눈 것이며 원인이나 책임 판단이 아닙니다.', note: data.note,
+    notice: '시간 순서로 나눈 것이며 원인·책임 판단이 아닙니다.', note: data.note,
   }
   return <>
     <section className="card" aria-label="사고 경위 맵 AI 결과">
       <div className="row"><h2>사고 경위 맵 AI 결과</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · 확인 {data.confirmed}/{data.total}</span>}</div>
-      <p className="sub">사고 경위 문장을 사고 전 · 사고 직전 · 충돌 · 사고 후로 나누고, 확인에 필요한 자료 번호를 붙입니다.</p>
+      <p className="sub">사고 경위를 사고 전·직전·충돌·사고 후로 나누고 필요한 자료 번호를 붙입니다.</p>
       {!data && !error && <p className="sub">{NOT_YET}</p>}
       {data && <div className="segmented" role="group" aria-label="사고 경위 맵 보기">
           <button type="button" aria-pressed={show === '기존'} onClick={() => setShow('기존')}>기존 사고 경위 맵</button>

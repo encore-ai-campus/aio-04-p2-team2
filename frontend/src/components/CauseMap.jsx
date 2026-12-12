@@ -161,12 +161,12 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
             </div>
           </div>
         </div>
-        <p className="sub">{cm.scene?.status === '그림' ? `그림 가운데의 사고 그림(미확정): ${cm.scene.basis}. ` : `그림 가운데의 차 방향${cm.heads_text ? `(${cm.heads_text})` : ''}: ${cm.heads_basis}. `}끌어서 움직이고, 두 손가락이나 휠, 확대·축소 버튼으로 크기를 바꿉니다. 그림 밖에서 휠을 굴리면 화면이 내려갑니다. 노드를 누르면 아래에 출처와 연결 자료가 열립니다. 실선은 사용자 확인, 점선은 미확정입니다. 사용자 확인은 책임 판단이나 원본 내용 검증을 뜻하지 않습니다.</p>
-        {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /> : <p className="sub">노드를 눌러 보십시오.</p>}
+        <p className="sub">실선은 확인함, 점선은 미확정입니다. 노드를 누르면 출처가 열립니다.</p>
+        {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /> : null}
       </>}
 
       {view === 'list' && <>
-        <p className="sub">위에서 아래 순서는 가지별 시간 순서이며 원인을 뜻하지 않습니다.</p>
+        <p className="sub">위→아래는 시간 순서이며 원인을 뜻하지 않습니다.</p>
         {byBranch.map(({ b, nodes }) => <div key={b}><h2>{b}</h2>
           {nodes.map(n => <div key={n.id} style={{ marginBottom: 10 }}><NodeDetail n={n} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /></div>)}</div>)}
       </>}

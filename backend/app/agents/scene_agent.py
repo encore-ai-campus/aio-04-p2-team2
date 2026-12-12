@@ -65,7 +65,7 @@ def run(statement):
     try:
         answer = analysis_llm.ask_json(SYSTEM, f"사고 경위:\n{statement}")
         raw, method = answer.get("vehicles", []), "AI"
-        note = "AI가 사고 경위에서 차의 방위와 움직임을 뽑았습니다. 그림의 도로 모양과 배치는 기준표 도표 구도를 따릅니다."
+        note = "AI가 사고 경위에서 차의 방위와 움직임을 뽑았습니다."
     except (analysis_llm.LlmNotConfigured, analysis_llm.LlmError) as error:
         raw, method = rule_rows(statement), "규칙 기반"
         reason = "AI 키가 없어" if isinstance(error, analysis_llm.LlmNotConfigured) else "AI 호출이 실패해"

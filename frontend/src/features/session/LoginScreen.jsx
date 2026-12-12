@@ -73,12 +73,12 @@ export function LoginScreen({ config, initialError = '' }) {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search)
     if (query.get('auth_error') === 'email_link') {
-      setError('이메일 확인 링크가 만료됐거나 유효하지 않습니다. 새 링크를 요청해 주세요.')
+      setError('링크가 만료됐습니다. 새 링크를 요청해 주세요.')
       window.history.replaceState(null, '', window.location.pathname)
       return
     }
     if (query.get('auth_error') === 'social_start') {
-      setError('간편로그인을 시작하지 못했습니다. 잠시 후 다시 시도하거나 이메일로 로그인한 뒤 [간편인증 관리]에서 연결 상태를 확인해 주세요.')
+      setError('간편로그인을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.')
       window.history.replaceState(null, '', window.location.pathname)
       return
     }
@@ -110,11 +110,11 @@ export function LoginScreen({ config, initialError = '' }) {
   }
   return <div className="login-shell">
     <main className="login-main"><div className="login-intro">
-      <h1>사고 기록과 필요한 자료를<br />사건 하나로 모읍니다</h1><p>사고 내용을 적고 원본 파일을 올리면, 사고유형에 맞춰 확인할 자료를 알려 드립니다.</p>
+      <h1>사고 기록과 필요한 자료를<br />사건 하나로 모읍니다</h1><p>사고 내용과 원본을 올리면 확인할 자료를 알려 드립니다.</p>
       <CaseFilePreview /></div>
       <section className="login-card" aria-labelledby="login-title">
         <h2 id="login-title">{step === 'email' ? '이메일로 시작하기' : '메일을 확인해 주세요'}</h2>
-        <p>{step === 'email' ? '대표 이메일로 가입하거나 로그인합니다. 간편로그인은 가입 후 연결할 수 있습니다.' : `${email}로 보낸 메일에서 [확인하고 로그인] 버튼을 누르면 자동으로 로그인됩니다.`}</p>
+        <p>{step === 'email' ? '이메일로 가입하거나 로그인합니다.' : `${email}로 보낸 메일의 [확인하고 로그인]을 눌러 주세요.`}</p>
         {error && <p className="warn" role="alert">{error}</p>}
         {step === 'email' ? <form className="signup-form" onSubmit={send} noValidate><label htmlFor="login-email">이메일</label>
           <input id="login-email" type="email" required value={email} onChange={event => { setEmail(event.target.value); setEmailError('') }} autoComplete="email"
@@ -133,7 +133,7 @@ export function LoginScreen({ config, initialError = '' }) {
             : <div key={id} className={`login-provider ${id} disabled`} aria-label={`${label} ${providerStatus(config?.provider_reasons?.[id])}`}>
               <ProviderMark id={id} /><span>{label} · {providerStatus(config?.provider_reasons?.[id])}</span></div>
         })}</div>
-        <p className="login-footnote">처음 이용한다면 이메일로 가입한 뒤 [간편인증 관리]에서 간편로그인을 연결해 주세요.</p>
+        <p className="login-footnote">처음이라면 이메일로 가입한 뒤 연결할 수 있습니다.</p>
       </section></main></div>
 }
 
@@ -176,7 +176,7 @@ export function NicknameSetup({ user, onDone, onLogout }) {
         {checked && checked === nickname && <p className={available ? 'nickname-ok' : 'warn'} role="status">{available ? '사용할 수 있는 닉네임입니다.' : '이미 사용 중인 닉네임입니다.'}</p>}
         {error && <p className="warn" role="alert">{error}</p>}
         <label className="nickname-consent"><input type="checkbox" checked={acknowledged} onChange={event => { setAcknowledged(event.target.checked); setConsentError(false) }}
-          aria-invalid={consentError || undefined} aria-describedby={consentError ? 'consent-error' : undefined} /><span>확정한 닉네임은 나중에 변경할 수 없음을 확인했습니다.</span></label>
+          aria-invalid={consentError || undefined} aria-describedby={consentError ? 'consent-error' : undefined} /><span>닉네임은 나중에 바꿀 수 없습니다.</span></label>
         <FieldError id="consent-error">{consentError && '위 내용을 확인했다면 체크해 주세요.'}</FieldError>
         <button className="solid-button" type="submit" disabled={busy}>{busy ? '저장 중…' : '닉네임 확정하고 시작'}</button>
       </form><button className="btn-quiet nickname-exit" onClick={onLogout}>다른 계정으로 로그인</button>
@@ -214,12 +214,12 @@ export function IdentitySettings({ user, onBack }) {
     const identityInUse = query.get('reason') === 'identity_in_use' || fragment.get('error_code') === 'identity_already_exists'
       || (fragment.get('error_description') || '').toLowerCase().includes('already linked to another user')
     if (query.get('auth_error') === 'email_link') {
-      setAuthError('이메일 확인에 실패해 간편로그인 연결이 해제되지 않았습니다. 연결 해제를 다시 요청하고 가장 최근에 받은 메일의 버튼을 눌러 주세요.')
+      setAuthError('연결 해제에 실패했습니다. 다시 요청한 뒤 가장 최근 메일의 버튼을 눌러 주세요.')
       window.history.replaceState(null, '', window.location.pathname)
     }
     if (query.get('auth_notice')) {
       if (identityInUse) {
-        setAuthError('이 Google 계정은 이미 다른 인증 계정에 등록되어 연결할 수 없습니다. 기존 인증 기록을 확인한 뒤 다시 시도해 주세요.')
+        setAuthError('이 Google 계정은 이미 다른 계정에 연결되어 있습니다.')
       } else {
         setNotice(query.get('auth_notice') === 'linked' ? '간편로그인이 연결됐습니다.' : query.get('auth_notice') === 'unlinked' ? '간편로그인 연결을 해제했습니다.'
           : query.get('reason') === 'manual_linking' ? 'Supabase Auth에서 Allow manual linking 설정을 확인해 주세요.'
@@ -235,13 +235,13 @@ export function IdentitySettings({ user, onBack }) {
   }, [])
   const startUnlink = async provider => {
     setBusy(true); setError('')
-    try { await post('/api/auth/unlink/start', { provider }); setNotice(`${user.email}로 확인 메일을 보냈습니다. 아직 간편로그인이 연결된 상태입니다. DMA에 로그인한 브라우저에서 메일의 [요청 확인하기] 버튼을 누르면 해제됩니다.`) }
+    try { await post('/api/auth/unlink/start', { provider }); setNotice(`${user.email}로 메일을 보냈습니다. 메일의 [요청 확인하기]를 누르면 해제됩니다.`) }
     catch (cause) { setError(cause.message) } finally { setBusy(false) }
   }
   return <div className="login-shell">
     <main className="login-main account-main"><div className="login-intro">
       <button type="button" className="btn-quiet btn-sm back-btn" onClick={onBack}><ChevronLeft size={16} />첫 화면</button>
-      <h1 style={{ marginTop: 16 }}>간편인증 관리</h1><p>연결할 서비스를 선택하면 해당 서비스의 인증 화면으로 이동합니다.</p></div>
+      <h1 style={{ marginTop: 16 }}>간편인증 관리</h1><p>선택하면 해당 서비스 인증 화면으로 이동합니다.</p></div>
       <section className="login-card" aria-labelledby="account-title">
         <h2 id="account-title">계정 연결</h2><p>인증된 기본 이메일</p>
         <div className="nickname-email"><strong>{user.email}</strong></div>
@@ -258,6 +258,6 @@ export function IdentitySettings({ user, onBack }) {
             {linked && <button className="btn-danger btn-sm account-unlink" disabled={busy} onClick={() => startUnlink(id)}>연결 해제</button>}
           </div>
         }) : error ? <button className="cmbtn" onClick={reload}>다시 시도</button> : <CarLoader label="연결 정보를 불러오는 중" />}</div>
-        <p className="login-footnote">연결을 해제해도 기본 이메일로 로그인할 수 있습니다.</p>
+        <p className="login-footnote">해제해도 이메일로 로그인할 수 있습니다.</p>
       </section></main></div>
 }

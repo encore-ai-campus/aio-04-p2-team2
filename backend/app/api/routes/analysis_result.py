@@ -4,6 +4,7 @@
 AI 결과와 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. 서버를 다시 켜면 사라진다.
 """
 
+import os
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
@@ -353,5 +354,6 @@ def restore_previous(case_id: str):
 
 @router.get("/api/analysis/mode")
 def analysis_mode():
-    """화면 맨 위에 가짜 AI 모드 표시를 띄우려고 쓴다. 사건 자료는 돌려주지 않는다."""
-    return {"fake_ai": fake_ai.on()}
+    """AI를 쓸 수 있는지(키가 있거나 가짜 AI 모드)와 가짜 AI 모드인지 알려 준다. 키 값·사건 자료는 돌려주지 않는다."""
+    fake = fake_ai.on()
+    return {"fake_ai": fake, "ai_ready": fake or bool(os.getenv("LLM_API_KEY"))}

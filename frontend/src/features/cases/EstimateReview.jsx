@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileRow, DUPLICATE, sendChange, refresh } from './ExtraMaterial.jsx'
 import CarLoader from '../../components/CarLoader.jsx'
 import { FieldError, FoldIcon, HelpIcon, confirmDialog } from '../../components/ui.jsx'
+import { AiOff, useAiStatus } from '../../components/aiStatus.jsx'
 
 // 동그란 ? 버튼. 설명은 다시 누르거나, 바깥을 누르거나, Esc를 누르면 닫는다.
 export function Help({ label, children }) {
@@ -67,13 +68,13 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   useEffect(() => { onDirty(file.id, dirty); return () => onDirty(file.id, false) }, [dirty])
   const readable = /\.(pdf|png|jpe?g)$/i.test(file.name)
   const readByAi = async () => {
-    if (!await confirmDialog({ title: '견적서 원본을 AI로 읽을까요?', body: '원본이 OpenAI로 전송됩니다. 원본에 있는 이름·차량번호·전화번호도 함께 전송됩니다.\n읽은 값으로 아래 입력칸이 바뀝니다.', action: 'AI로 읽기' })) return
+    if (!await confirmDialog({ title: '견적서 원본을 AI로 읽을까요?', body: '원본(이름·차량번호·전화번호 포함)이 OpenAI로 전송되고, 읽은 값으로 입력칸이 바뀝니다.', action: 'AI로 읽기' })) return
     setReading(true); setError('')
     try {
       const response = await fetch(`/api/cases/${caseId}/estimates/${file.id}/ai-read`, { method: 'POST' })
       const draft = await response.json().catch(() => ({}))
       if (!response.ok) throw new Error(draft.detail || 'AI가 견적서를 읽지 못했습니다.')
-      if (!draft.items?.length) throw new Error('견적 항목을 읽지 못했습니다. 원본을 보며 직접 입력해 주세요.')
+      if (!draft.items?.length) throw new Error('항목을 읽지 못했습니다. 직접 입력해 주세요.')
       // 취소하면 올린 파일을 지운다. 이미 '확인'한 견적서는 지우지 않고 입력칸만 그대로 둔다.
       if (draft.duplicate && !await confirmDialog({ title: `'${file.name}' 파일을 한 번 더 올릴까요?`, body: `${DUPLICATE}.`, action: '중복 등록' })) {
         if (!confirmed) {
@@ -87,6 +88,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   }
   const sum = items.reduce((acc, row) => acc + (Number(row.amount) || 0), 0)
   const gap = total === '' ? null : Number(total) - sum
+  const ai = useAiStatus()
   const [rowErrors, setRowErrors] = useState(null)  // 저장을 눌렀을 때 비어 있던 칸
   const change = (index, key, value) => { setRowErrors(null); setItems(current => current.map((row, i) => i === index ? { ...row, [key]: value } : row)) }
   const errorId = `estimate-${file.id}-error`
@@ -122,9 +124,9 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
     {open && <div className="estimate-body">
     <Original file={file} url={`/api/cases/${caseId}/files/${file.id}`} />
     <div style={{ flex: '1 1 340px', minWidth: 0, display: 'grid', gap: 16 }}>
-    {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교한 뒤<br />‘확인’을 눌러야 계산표·사고 경위 맵에 반영됩니다.</p>
-      <p className="sub" style={{ margin: '4px 0 0' }}>견적일에 접수일·사고일이 들어갈 수 있으니 합계·항목과 함께 살펴 주세요.</p></div>}
-    {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy}>{reading ? 'AI로 읽는 중…' : 'AI로 채우기'}</button><span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span></div>}
+    {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교하고 ‘확인’을 눌러야 반영됩니다.</p>
+      <p className="sub" style={{ margin: '4px 0 0' }}>견적일에 접수일·사고일이 들어갔는지도 살펴 주세요.</p></div>}
+    {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy || !ai?.ready}>{reading ? 'AI로 읽는 중…' : 'AI로 채우기'}</button>{ai?.ready ? <span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span> : <AiOff status={ai} />}</div>}
     <div className="estimate-meta" style={blank}><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /><span className="sub">{total === '' ? '' : `${Number(total).toLocaleString()}원`}</span></label></div>
     <div style={{ display: 'grid', gap: 8 }}><strong>수리 항목·금액</strong>
@@ -135,8 +137,8 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
     </div>
     {items.length > 0 && <p className={gap ? 'warn' : 'sub'} style={blank}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-      <button className="cmbtn" type="button" style={blank} onClick={() => { setRowErrors(null); setItems(current => [...current, { name: '', amount: '' }]) }} disabled={items.length >= 50}>항목 추가</button>
-      <button className={confirmed ? 'cmbtn' : 'solid-button'} type="button" style={{ margin: 0, minWidth: 120 }} onClick={async () => { if (!checkRows()) return; if (await confirmDialog({ title: confirmed ? '고친 견적 내용을 저장할까요?' : '견적서 내용을 확인 완료로 저장할까요?', body: '원본과 날짜·합계·항목이 모두 일치하는지 다시 살펴 주세요. 저장하면 계산표·사고 경위 맵에 반영됩니다.', action: confirmed ? '수정 저장' : '확인' })) save() }} disabled={busy}>{busy ? '저장 중…' : confirmed ? '수정 저장' : '확인'}</button>
+      <button className="cmbtn" type="button" style={blank} onClick={() => { setRowErrors(null); setItems(current => [...current, { name: '', amount: '' }]) }} disabled={items.length >= 50}>항목 추가</button>{items.length >= 50 && <span className="need-hint">항목은 50개까지 넣을 수 있습니다.</span>}
+      <button className={confirmed ? 'cmbtn' : 'solid-button'} type="button" style={{ margin: 0, minWidth: 120 }} onClick={async () => { if (!checkRows()) return; if (await confirmDialog({ title: confirmed ? '고친 견적 내용을 저장할까요?' : '견적서 내용을 확인 완료로 저장할까요?', body: '원본과 날짜·합계·항목이 맞는지 확인하세요. 저장하면 계산표와 맵에 반영됩니다.', action: confirmed ? '수정 저장' : '확인' })) save() }} disabled={busy}>{busy ? '저장 중…' : confirmed ? '수정 저장' : '확인'}</button>
     </div>
     <FieldError id={errorId}>{rowErrors?.message}</FieldError>
     {error && <p role="alert" className="warn" style={blank}>{error}</p>}
@@ -166,7 +168,7 @@ export default function EstimateReview({ row, reviews, caseId, onChanged, focusK
     <h2>견적서 확인</h2>
     {row && <FileRow name={row.name} head={<><strong>{row.name}</strong><Help label={`${row.name} 설명`}>{row.fact} 확인 · {row.reason}</Help></>}
       headers={() => ({ 'X-Evidence-Code': 'E16' })} files={row.files} caseId={caseId} fileBase={`/api/cases/${caseId}/files`} onChanged={onChanged} confirmedFileIds={confirmedIds} onSaved={onSaved} />}
-    <p className="sub">파일을 올린 뒤 파일 이름을 누르고 원본의 항목과 금액을 확인해 주세요. 확인한 최신 견적서 한 건만 분석 결과의 계산표에 반영됩니다.</p>
-    {files.length ? [...files].sort((a, b) => leadNumber(a) - leadNumber(b)).map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} onDirty={onDirty} />) : <p>수리 견적서 파일을 올리면 여기에 목록이 생깁니다.</p>}
+    <p className="sub">파일 이름을 눌러 항목·금액을 확인하세요. 확인한 최신 견적서 1건만 계산표에 반영됩니다.</p>
+    {files.length ? [...files].sort((a, b) => leadNumber(a) - leadNumber(b)).map(file => <ReviewForm key={file.id} file={file} review={reviews.find(row => row.file_id === file.id)} caseId={caseId} onChanged={onChanged} onDirty={onDirty} />) : <p>견적서를 올리면 여기에 보입니다.</p>}
   </section>
 }

@@ -452,3 +452,75 @@ input[type=checkbox][aria-invalid="true"]{outline:2px solid var(--danger);outlin
 .empty-state{display:grid;gap:var(--sp-3);justify-items:start}
 .empty-state p{margin:0;color:var(--sub)}
 [aria-invalid="true"]:focus-visible,[aria-invalid="true"]:focus{outline-color:var(--danger)}
+
+/* 선택 칩: 보기가 몇 개뿐인 선택(사고 상황 확인, 추가 질문). 소통공간 분류 버튼과 같은 모양 */
+.choice-chips{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.choice-chip{position:relative;display:inline-flex;align-items:center;min-height:36px;padding:0 var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:#fff;color:var(--ink-2);font-size:var(--fs-md);font-weight:500;cursor:pointer;transition:background-color var(--dur) var(--ease),border-color var(--dur) var(--ease),color var(--dur) var(--ease);user-select:none}
+.choice-chip input{position:absolute;opacity:0;pointer-events:none;width:1px;height:1px}
+@media (hover:hover){.choice-chip:hover{border-color:var(--hair-hover);background:var(--bg)}}
+.choice-chip.unknown{color:var(--sub)}
+.choice-chip.on{border-color:var(--navy);background:var(--navy-tint);color:var(--navy);font-weight:600;box-shadow:inset 0 0 0 1px var(--navy)}
+.choice-chip.unknown.on{border-color:var(--hair-strong);background:var(--sunken);color:var(--ink-2);box-shadow:none}
+.choice-chip:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
+.choice-chip:has(input:disabled){opacity:.6;cursor:not-allowed}
+@media (pointer:coarse){.choice-chip{min-height:44px}}
+
+.fact-list{display:grid;margin:var(--sp-3) 0 var(--sp-4);border-bottom:1px solid var(--line)}
+.fact-row{display:grid;gap:var(--sp-2);padding:var(--sp-3) 0;border-top:1px solid var(--line)}
+.fact-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--sp-3)}
+.fact-head strong{font-size:var(--fs-md)}.fact-head .sub{font-size:var(--fs-sm)}
+
+.type-question{grid-template-columns:minmax(0,1fr)!important;gap:var(--sp-2)!important}
+.type-question .type-question-text strong{display:block;margin:0 0 var(--sp-1);font-size:var(--fs-base)}
+
+/* 사고유형 직접 선택: 번호·이름이 바로 보이는 라디오 목록 */
+.type-radio-list{display:grid;margin:var(--sp-2) 0 var(--sp-3);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;background:#fff}
+.type-radio{position:relative;display:grid;grid-template-columns:20px 64px minmax(0,1fr);align-items:center;gap:var(--sp-3);min-height:44px;padding:var(--sp-2) var(--sp-4);border-top:1px solid var(--hair-soft);cursor:pointer;font-size:var(--fs-md)}
+.type-radio:first-child{border-top:0}
+.type-radio input{width:18px;height:18px;margin:0;accent-color:var(--navy)}
+@media (hover:hover){.type-radio:hover{background:var(--bg)}}
+.type-radio.on{background:var(--navy-tint)}
+.type-radio-no{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.type-radio.on .type-radio-no,.type-radio.on .type-radio-name{color:var(--navy)}
+.type-radio:has(input:disabled){opacity:.6;cursor:not-allowed}
+
+/* 남는 셀렉트(작성자 필터 등): 입력칸과 같은 높이·테두리·화살표 */
+select.select-field,.community-share-filter select,.created-select{appearance:none;-webkit-appearance:none;min-height:40px;padding:0 36px 0 12px;border:1px solid var(--border-input);border-radius:var(--r-md);background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 8l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 12px center;color:var(--ink);font:inherit;font-size:var(--fs-md);font-weight:500;cursor:pointer}
+select.select-field:hover,.community-share-filter select:hover{border-color:var(--hair-hover)}
+select.select-field:focus-visible,.community-share-filter select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.community-share-filter{display:inline-flex;align-items:center;gap:var(--sp-2);font-size:var(--fs-md);font-weight:600;color:var(--ink-2)}
+.compose-section{display:grid;gap:var(--sp-1)}.compose-section>span{font-weight:600}.compose-section .segmented{margin:0;justify-self:start}
+.type-manual .type-radio-list .type-radio{margin:0}
+
+/* 사건 정보 수정 맨 위: 서류로 채우기 (다른 업로드와 같은 끌어다 놓기 상자) */
+.draft-upload{display:grid;gap:var(--sp-2);padding:var(--sp-4);border:1px solid var(--line);border-radius:var(--r-lg);background:#fff}
+.draft-upload-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3)}
+.draft-upload-head h3{margin:0;font-size:var(--fs-base)}
+.draft-upload>.sub{margin:0;font-size:var(--fs-sm)}
+.draft-upload .drop-box{display:grid}
+.draft-results{margin:0;padding-left:var(--sp-5);font-size:var(--fs-sm);color:var(--ink-2)}
+
+/* 바꿀 항목 고르기 창 */
+.pick-dialog{width:min(480px,calc(100% - 32px))}
+.pick-all{display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-4);font-size:var(--fs-sm);font-weight:600;color:var(--sub);cursor:pointer}
+.pick-list{display:grid;margin-top:var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden}
+.pick-row{display:grid;grid-template-columns:18px minmax(0,1fr);gap:var(--sp-3);align-items:start;padding:var(--sp-3);border-top:1px solid var(--hair-soft);cursor:pointer}
+.pick-row:first-child{border-top:0}
+.pick-row:has(input:checked){background:var(--navy-tint)}
+.pick-dialog input[type=checkbox]{width:18px;height:18px;margin:2px 0 0;accent-color:var(--navy)}
+.pick-text{display:grid;gap:2px;min-width:0}
+.pick-text strong{font-size:var(--fs-md)}
+.pick-values{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:var(--fs-sm);overflow-wrap:anywhere}
+.pick-from{color:var(--sub)}.pick-row:has(input:checked) .pick-from{text-decoration:line-through}
+.pick-arrow{color:var(--muted)}
+.pick-to{color:var(--ink);font-weight:600}
+.pick-dialog .solid-button:disabled{opacity:.5}
+
+/* AI를 쓸 수 없을 때 버튼 옆·아래 안내 */
+.ai-off{display:flex;align-items:center;gap:var(--sp-2);margin:0;padding:var(--sp-2) var(--sp-3);border:1px dashed var(--hair-strong);border-radius:var(--r-md);background:var(--sunken);color:var(--sub);font-size:var(--fs-sm);line-height:1.5}
+.ai-off::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.type-recommend .ai-off{margin:var(--sp-2) 0}
+/* 입력이 모자라 버튼이 꺼져 있을 때 이유를 버튼 곁에 적는다 */
+.need-hint{margin:0;color:var(--sub);font-size:var(--fs-sm);line-height:1.5}
+.need-hint::before{content:"ⓘ ";color:var(--muted)}
+.community-post-removed{color:var(--sub);font-weight:500;font-style:normal}

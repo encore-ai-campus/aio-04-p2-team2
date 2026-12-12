@@ -40,25 +40,14 @@ class PostgresStoreTest(unittest.TestCase):
         cls.outer.__exit__(None, None, None)
         cls.connection.close()
 
-    def test_community_post_share_and_report(self):
+    def test_case_share_link_can_be_toggled(self):
         store = self.store
-        case_id = store.create_case("게시글 공유 확인", "2026-11-17", "user1")["id"]
-        self.assertTrue(store.add_bang_post(case_id, "Q&A", "공유 글", "본문", "user1", 10))
-        post = store.list_bang_posts(case_id, "Q&A")[0]
+        case_id = store.create_case("사건 공유 확인", "2026-11-17", "user1")["id"]
         case_token = store.create_share_link(case_id)
-        post_token = store.create_bang_post_share(case_id, post["id"], source_token=case_token)
-        self.assertEqual(store.resolve_bang_post_share(post_token), {"case_id": case_id, "id": post["id"]})
-        self.assertTrue(store.add_bang_post_report(case_id, post["id"], "user2", "신고 사유"))
-        self.assertFalse(store.add_bang_post_report(case_id, post["id"], "user2", "중복 신고"))
-        comment = store.add_bang_comment(case_id, post["id"], "댓글", "user1")
-        self.assertTrue(store.add_bang_comment_report(case_id, post["id"], str(comment["id"]), "user2", "댓글 신고"))
-        self.assertFalse(store.add_bang_comment_report(case_id, post["id"], str(comment["id"]), "user2", "중복 신고"))
         store.revoke_share_link(case_id, case_token)
-        self.assertIsNone(store.resolve_bang_post_share(post_token))
         link_id = hashlib.sha256(case_token.encode()).hexdigest()
         self.assertTrue(store.set_share_link_enabled(case_id, link_id, True))
         self.assertEqual(store.shared_case(case_token)["id"], case_id)
-        self.assertEqual(store.resolve_bang_post_share(post_token), {"case_id": case_id, "id": post["id"]})
         self.assertTrue(store.set_share_link_enabled(case_id, link_id, False))
         self.assertIsNone(store.shared_case(case_token))
 
@@ -91,6 +80,23 @@ class PostgresStoreTest(unittest.TestCase):
         self.assertTrue(store.delete_bang_post(case_id, post["id"], "user1"))
         self.assertIsNone(store.get_bang_attachment(case_id, post["id"], file["id"]))
         self.assertIsNone(self.connection.execute("select id from accident.bang_attachments where id = %s", (file["id"],)).fetchone())
+
+    def test_community_delete_keeps_other_peoples_comments(self):
+        store = self.store
+        case_id = store.create_case("삭제된 글 자리", "2026-11-17", "user1")["id"]
+        self.assertTrue(store.add_bang_post(case_id, "Q&A", "제목", "본문", "user1", 10,
+                                            attachments=[("메모.txt", "text/plain", b"sample")]))
+        post = store.list_bang_posts(case_id, "Q&A")[0]
+        file = store.list_bang_attachments(case_id, post["id"])[0]
+        comment = store.add_bang_comment(case_id, post["id"], "다른 사람 댓글", "user2")
+        self.assertTrue(store.delete_bang_post(case_id, post["id"], "user1"))
+        kept = store.list_bang_posts(case_id, "Q&A")[0]
+        self.assertEqual((kept["id"], kept["title"], kept["text"]), (post["id"], "", ""))
+        self.assertIsNotNone(kept["removed_at"])
+        self.assertIsNone(store.get_bang_attachment(case_id, post["id"], file["id"]))
+        self.assertEqual([row["id"] for row in store.list_bang_comments(case_id, post["id"])], [comment["id"]])
+        self.assertFalse(store.update_bang_post(case_id, post["id"], "user1", "다시", "다시"))
+        self.assertFalse(store.delete_bang_post(case_id, post["id"], "user1"))
 
     def test_community_author_names_are_resolved_from_profiles(self):
         store = self.store

@@ -16,6 +16,13 @@ export const MinusIcon = ({ size = 16 }) => <Svg size={size}><path d="M4 10h12" 
 export const ResetIcon = ({ size = 16 }) => <Svg size={size}><path d="M4 10a6 6 0 1 0 2-4.5M4 3v3h3" /></Svg>
 export const HelpIcon = ({ size = 18 }) => <Svg size={size}><circle cx="10" cy="10" r="7.5" /><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.2v.5" /><path d="M10 14.2v.1" /></Svg>
 export const MoreIcon = ({ size = 18 }) => <Svg size={size}><path d="M10 5v.1M10 10v.1M10 15v.1" strokeWidth="2.2" /></Svg>
+// 보기가 몇 개뿐인 선택: 셀렉트 대신 한눈에 보이는 칩. 실제 라디오라 화살표 키로도 고른다.
+export function ChoiceChips({ name, options, value, onChange, disabled, labelledBy, describedBy }) {
+  return <div className="choice-chips" role="radiogroup" aria-labelledby={labelledBy} aria-describedby={describedBy}>
+    {options.map(([key, text]) => <label key={key} className={`choice-chip${value === key ? ' on' : ''}${key === 'unknown' ? ' unknown' : ''}`}>
+      <input type="radio" name={name} value={key} checked={value === key} disabled={disabled} onChange={() => onChange(key)} />{text}</label>)}
+  </div>
+}
 // 칸 바로 아래 붙는 오류 문구. 입력칸의 aria-describedby와 id를 맞춘다.
 export const FieldError = ({ id, children }) => children ? <p id={id} className="field-error" role="alert">{children}</p> : null
 export const FoldIcon = ({ open }) => <span className={`fold-icon${open ? ' open' : ''}`}><ChevronRight size={16} /></span>
@@ -71,6 +78,51 @@ export function confirmDialog({ title, body = '', action = '확인', cancel = '�
     no.onclick = () => dialog.close()
     yes.onclick = () => { answer = true; dialog.close() }
     dialog.addEventListener('close', () => { dialog.remove(); resolve(answer) })
+    document.body.append(dialog)
+    dialog.showModal()
+    no.focus()
+  })
+}
+
+// 고를 수 있는 확인 창: 항목마다 체크박스(처음엔 모두 선택). 고른 항목의 id 목록을 돌려주고, 취소하면 빈 목록.
+export function pickDialog({ title, items, action = n => `선택한 ${n}개 적용`, cancel = '취소' }) {
+  return new Promise(resolve => {
+    const dialog = document.createElement('dialog')
+    dialog.className = 'confirm-dialog pick-dialog'
+    const heading = document.createElement('h2'); heading.textContent = title
+    const list = document.createElement('div'); list.className = 'pick-list'
+    const boxes = items.map(item => {
+      const row = document.createElement('label'); row.className = 'pick-row'
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = true; box.value = item.id
+      const text = document.createElement('span'); text.className = 'pick-text'
+      const name = document.createElement('strong'); name.textContent = item.label
+      const from = document.createElement('span'); from.className = 'pick-from'; from.textContent = item.from
+      const to = document.createElement('span'); to.className = 'pick-to'; to.textContent = item.to
+      const arrow = document.createElement('span'); arrow.className = 'pick-arrow'; arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = '→'
+      const values = document.createElement('span'); values.className = 'pick-values'; values.append(from, arrow, to)
+      text.append(name, values); row.append(box, text); list.append(row)
+      return box
+    })
+    const all = document.createElement('label'); all.className = 'pick-all'
+    const allBox = document.createElement('input'); allBox.type = 'checkbox'; allBox.checked = true
+    all.append(allBox, document.createTextNode('전체 선택'))
+    const row = document.createElement('div'); row.className = 'form-actions'
+    const no = document.createElement('button'); no.type = 'button'; no.className = 'btn-quiet'; no.textContent = cancel
+    const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'solid-button'
+    const refresh = () => {
+      const n = boxes.filter(box => box.checked).length
+      yes.textContent = n ? action(n) : '항목을 골라 주세요'; yes.disabled = !n
+      allBox.checked = n === boxes.length; allBox.indeterminate = n > 0 && n < boxes.length
+    }
+    boxes.forEach(box => box.addEventListener('change', refresh))
+    allBox.addEventListener('change', () => { boxes.forEach(box => { box.checked = allBox.checked }); refresh() })
+    row.append(no, yes)
+    dialog.append(heading, ...(items.length > 1 ? [all] : []), list, row)
+    let answer = []
+    no.onclick = () => dialog.close()
+    yes.onclick = () => { answer = boxes.filter(box => box.checked).map(box => box.value); dialog.close() }
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(answer) })
+    refresh()
     document.body.append(dialog)
     dialog.showModal()
     no.focus()

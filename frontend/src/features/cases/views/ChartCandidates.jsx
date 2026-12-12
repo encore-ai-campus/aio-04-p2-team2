@@ -37,7 +37,7 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
   const [label, kind] = draft ? (RESULT_BADGE[draft.result] || [draft.result, '']) : ['아직 만들지 않음', '']
   return <section className="card" aria-label="도표 후보">
     <div className="row"><h2>도표 후보</h2><span className={'badge' + (kind ? ' ' + kind : '')}>{label}</span></div>
-    <p className="sub">사고 경위에 맞는 기준표 도표를 고릅니다. 답은 세 가지입니다: 도표 있음 / 비슷한 도표를 빌려 씀(준용) / 기준표 해당 없음. 비율 숫자는 도표를 확인한 뒤 기준표 표에서 프로그램이 꺼냅니다.</p>
+    <p className="sub">사고 경위에 맞는 기준표 도표를 고릅니다. 결과: 도표 있음 · 준용(비슷한 도표) · 해당 없음.</p>
     {!readOnly && !draft && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
     <p className="sub">[자료 추천]에서 고른 도표: {data.selected || '없음'} · 확인한 도표: <span className="fixed">{data.pick || '없음'}</span>
@@ -61,9 +61,9 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
             {!readOnly && data.pick !== c.chart && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(c.chart)}`, 'PUT')}>이 도표로 확인</button></>}</td>
         </tr>)}
       </tbody></table>}
-      {draft.candidates.length > 1 && <p className="sub">고르는 조건: 후보끼리 서로 다른 점만 적었습니다. 이 조건이 사건 자료로 확인되면 도표가 하나로 정해집니다. [사건 자료에 있나]는 사고 경위 글에 그 낱말이 있는지만 찾은 것입니다.</p>}
+      {draft.candidates.length > 1 && <p className="sub">후보끼리 다른 조건만 적었습니다. 사건 자료로 확인되면 도표가 하나로 정해집니다.</p>}
       {draft.candidates.length > 1 && new Set(draft.candidates.map(c => c.quote)).size === 1 && <p className="warn" role="status">후보 {draft.candidates.length}건의 근거가 같습니다. 사건 자료에서 신호 색 같은 고르는 조건을 확인해야 {draft.candidates.length}개 도표 중 하나를 고를 수 있습니다.</p>}
-      {draft.result === '준용' && <p className="fixed" role="note">준용은 딱 맞는 도표가 아니라 비슷한 도표를 빌려 쓴 것입니다. 사람이 확인하기 전에는 비율 숫자를 보여 주지 않습니다.</p>}
+      {draft.result === '준용' && <p className="fixed" role="note">준용은 비슷한 도표를 빌려 쓴 것으로, 확인 전에는 비율을 보여 주지 않습니다.</p>}
     </>}
   </section>
 }

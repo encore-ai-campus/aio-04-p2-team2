@@ -211,5 +211,5 @@ def run(accident_date, sources):
     events = _finish(rows, accident_date)
     dropped = sum(reasons.values())
     # 버린 줄·찾지 못함 문장은 화면에 쓰지 않는다(12-10 결정). 남은 시점이 있을 때만 안내 문장을 둔다.
-    note = f"{who} 자료에서 날짜·시각이 적힌 문장 {len(events)}건을 찾았습니다. 사건 자료와 대조한 뒤 확인해 주세요." if events else ""
+    note = f"{who} 자료에서 {len(events)}건을 찾았습니다. 대조 후 확인해 주세요." if events else ""
     return {"method": method, "note": note, "events": events, "dropped": dropped, "drop_reasons": reasons}

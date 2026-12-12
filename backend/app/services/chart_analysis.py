@@ -67,9 +67,16 @@ QUESTIONS = {
 }
 
 
+def display_no(chart_no):
+    """화면에 보일 도표 번호. 앱 안에서는 기준표 옛 번호(245 등)를 그대로 쓰고, 사용자에게는 지금 번호(차42-1 등)를 보인다."""
+    from .ratio_table import TABLE
+    return TABLE.get(chart_no, {}).get("current", chart_no)
+
+
 def chart_options():
-    return [{"chart_no": chart["no"], "name": chart["name"], "source_url": chart["url"]} for chart in CHARTS] + [
-        {"chart_no": OTHER, "name": "해당 도표 없음 · 담당자 검토", "source_url": SOURCE}]
+    return [{"chart_no": chart["no"], "display_no": display_no(chart["no"]), "name": chart["name"], "source_url": chart["url"]}
+            for chart in CHARTS] + [
+        {"chart_no": OTHER, "display_no": "", "name": "해당 도표 없음 · 담당자 검토", "source_url": SOURCE}]
 
 
 def validate_chart_no(value):
@@ -208,4 +215,4 @@ def analyze(statement="", place="", overrides=None, files=None, selected_chart_n
                                     if file["evidence_code"] not in {row["evidence_code"] for row in recommendations}
                                     and file["evidence_code"] != "E99"],
             "source_url": SOURCE, "checked_at": CHECKED,
-            "scope_note": "공식 도표 일부만 색인한 시범 기능입니다. 도표 원문과 개정 여부를 확인한 뒤 적용 여부를 판단해 주세요. 추천 자료는 공식 필수 제출 목록이 아닙니다."}
+            "scope_note": "시범 기능입니다. 도표 원문과 개정 여부를 확인해 주세요."}

@@ -107,6 +107,8 @@ def _db():
             connection.execute("alter table bang_posts add column deleted_at text")
         if "visible_to_all" not in post_columns:
             connection.execute("alter table bang_posts add column visible_to_all integer not null default 0")
+        if "removed_at" not in post_columns:
+            connection.execute("alter table bang_posts add column removed_at text")
         connection.execute("create index if not exists bang_posts_case_section_idx on bang_posts(case_id, section, id)")
         connection.execute("""create table if not exists bang_comments (
             id integer primary key autoincrement,
@@ -219,7 +221,7 @@ def list_bang_posts(case_id, section, *, include_section=None):
     with _db() as connection:
         rows = connection.execute("""select p.id, p.section, p.title, p.text, p.author_id,
             coalesce(u.nickname, sl.label) as author_name, p.visible_to_all,
-            p.created_at as at, p.edited_at,
+            p.created_at as at, p.edited_at, p.removed_at,
             (select count(*) from bang_comments where post_id = p.id) as comment_count
             from bang_posts p left join auth_users u on u.id = p.author_id
             left join share_links sl on sl.token_hash = substr(p.author_id, 7)
@@ -261,7 +263,7 @@ def get_bang_attachment(case_id, post_id, attachment_id):
 def get_bang_post(case_id, post_id):
     with _db() as connection:
         row = connection.execute("""select p.id, p.section, p.title, p.text, p.author_id,
-            coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at,
+            coalesce(u.nickname, sl.label) as author_name, p.visible_to_all, p.created_at as at, p.edited_at, p.removed_at,
             (select count(*) from bang_comments where post_id = p.id) as comment_count
             from bang_posts p left join auth_users u on u.id = p.author_id
             left join share_links sl on sl.token_hash = substr(p.author_id, 7)
@@ -270,50 +272,10 @@ def get_bang_post(case_id, post_id):
     return dict(row) if row else None
 
 
-def create_bang_post_share(case_id, post_id, *, source_token=None):
-    token = secrets.token_urlsafe(32)
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    source = hashlib.sha256(source_token.encode()).hexdigest() if source_token else None
-    with _db() as connection:
-        saved = connection.execute("""insert into bang_post_shares(token_hash, post_id, source_share_hash)
-            select ?, id, ? from bang_posts where case_id = ? and id = ?""", (digest, source, case_id, post_id))
-    return token if saved.rowcount else None
-
-
-def resolve_bang_post_share(token):
-    digest = hashlib.sha256(token.encode()).hexdigest()
-    with _db() as connection:
-        row = connection.execute("""select p.case_id, p.id from bang_post_shares s
-            join bang_posts p on p.id = s.post_id where s.token_hash = ?
-            and p.deleted_at is null and (p.author_id is null or p.author_id not like 'share:%' or p.visible_to_all = 1)
-            and (s.source_share_hash is null or exists (select 1 from share_links source
-                where source.token_hash = s.source_share_hash and source.case_id = p.case_id
-                and source.revoked_at is null))""", (digest,)).fetchone()
-    return dict(row) if row else None
-
-
-def add_bang_post_report(case_id, post_id, reporter_id, reason):
-    with _db() as connection:
-        saved = connection.execute("""insert into bang_post_reports(post_id, reporter_id, reason, created_at)
-            select id, ?, ?, ? from bang_posts where case_id = ? and id = ?
-            on conflict(post_id, reporter_id) do nothing""",
-            (reporter_id, reason, datetime.now(timezone.utc).isoformat(), case_id, post_id))
-    return saved.rowcount == 1
-
-
-def add_bang_comment_report(case_id, post_id, comment_key, reporter_id, reason):
-    with _db() as connection:
-        saved = connection.execute("""insert into bang_comment_reports(post_id, comment_key, reporter_id, reason, created_at)
-            select id, ?, ?, ?, ? from bang_posts where case_id = ? and id = ?
-            on conflict(post_id, comment_key, reporter_id) do nothing""",
-            (comment_key, reporter_id, reason, datetime.now(timezone.utc).isoformat(), case_id, post_id))
-    return saved.rowcount == 1
-
-
 def update_bang_post(case_id, post_id, author_id, title, text):
     with _db() as connection:
         row = connection.execute("""update bang_posts set title = ?, text = ?, edited_at = ?
-            where case_id = ? and id = ? and author_id = ? and deleted_at is null returning edited_at""",
+            where case_id = ? and id = ? and author_id = ? and deleted_at is null and removed_at is null returning edited_at""",
             (title, text, datetime.now(timezone.utc).isoformat(), case_id, post_id, author_id)).fetchone()
     return row["edited_at"] if row else None
 
@@ -321,7 +283,7 @@ def update_bang_post(case_id, post_id, author_id, title, text):
 def update_bang_post_with_attachments(case_id, post_id, author_id, title, text, keep_ids, attachments):
     with _db() as connection:
         post = connection.execute("""select id from bang_posts where case_id = ? and id = ?
-            and author_id = ? and deleted_at is null""", (case_id, post_id, author_id)).fetchone()
+            and author_id = ? and deleted_at is null and removed_at is null""", (case_id, post_id, author_id)).fetchone()
         if not post:
             return None
         existing = connection.execute("select id, length(content) as size from bang_attachments where post_id = ?",
@@ -343,10 +305,23 @@ def update_bang_post_with_attachments(case_id, post_id, author_id, title, text, 
 
 
 def delete_bang_post(case_id, post_id, author_id):
+    """글을 실제로 지운다. 다른 사람 댓글이 있으면 제목·본문·첨부만 지우고 댓글은 남긴다('삭제된 글입니다').
+    SQLite는 외래키 연쇄 삭제가 꺼져 있어 딸린 기록을 직접 지운다."""
     with _db() as connection:
-        return connection.execute("""update bang_posts set deleted_at = ?
-            where case_id = ? and id = ? and author_id = ? and deleted_at is null""",
-            (datetime.now(timezone.utc).isoformat(), case_id, post_id, author_id)).rowcount == 1
+        found = connection.execute("""select id from bang_posts where case_id = ? and id = ? and author_id = ?
+            and deleted_at is null and removed_at is null""", (case_id, post_id, author_id)).fetchone()
+        if not found:
+            return False
+        others = connection.execute("""select 1 from bang_comments where post_id = ?
+            and (author_id is null or author_id != ?) limit 1""", (post_id, author_id)).fetchone()
+        for table in ("bang_post_reports", "bang_post_shares", "bang_attachments"):
+            connection.execute(f"delete from {table} where post_id = ?", (post_id,))
+        if others:
+            return connection.execute("update bang_posts set title = '', text = '', removed_at = ? where id = ?",
+                                      (datetime.now(timezone.utc).isoformat(), post_id)).rowcount == 1
+        for table in ("bang_comment_reports", "bang_comments"):
+            connection.execute(f"delete from {table} where post_id = ?", (post_id,))
+        return connection.execute("delete from bang_posts where id = ?", (post_id,)).rowcount == 1
 
 
 def set_bang_post_visibility(case_id, post_id, visible):

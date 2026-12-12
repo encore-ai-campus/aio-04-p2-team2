@@ -66,12 +66,12 @@ export default function ShareLinks({ caseId, caseTitle, onChanged }) {
     <dialog ref={dialog} className="share-dialog" aria-labelledby={titleId}>
       <header className="share-dialog-header"><h2 id={titleId}>사건 공유</h2>
         <form method="dialog"><button className="btn-quiet btn-sm"><CloseIcon size={16} />닫기</button></form></header>
-      <p className="sub share-description">링크를 받은 사람은 <strong>「{caseTitle}」</strong>의 사건 정보와 자료를 열람할 수 있습니다. 공유를 끄면 접근이 중단되고, 다시 켜면 같은 링크로 열 수 있습니다.</p>
+      <p className="sub share-description">링크를 받은 사람은 <strong>「{caseTitle}」</strong> 사건을 볼 수 있습니다. 끄면 막히고, 다시 켜면 같은 링크로 열립니다.</p>
       <form className="share-create-form" onSubmit={create} noValidate><label>공유 대상 이름
         <input value={label} maxLength={60} placeholder="예: 담당 변호사" onChange={event => { setLabel(event.target.value); setLabelEmpty(false) }} required
           aria-invalid={labelEmpty || undefined} aria-describedby={labelEmpty ? `${titleId}-label-error` : undefined} />
       </label><button className="solid-button" disabled={busy}>공유 링크 만들기</button></form>
-      <FieldError id={`${titleId}-label-error`}>{labelEmpty && '누구에게 공유하는지 이름을 적어 주세요.'}</FieldError>
+      <FieldError id={`${titleId}-label-error`}>{labelEmpty && '공유 대상 이름을 적어 주세요.'}</FieldError>
       <div className="share-feedback">
         <p role="alert" className="warn">{error}</p>
         <p role="status">{error ? '' : message}</p>
@@ -88,7 +88,7 @@ export default function ShareLinks({ caseId, caseTitle, onChanged }) {
             </div>
           </div>}
         </div>)}</div>
-      {links?.some(link => !link.token) && <p className="sub">기존 링크 중 일부는 주소를 다시 표시할 수 없습니다. 새 링크를 만들어 전달할 수 있습니다.</p>}
+      {links?.some(link => !link.token) && <p className="sub">일부 링크는 주소를 다시 볼 수 없습니다. 새로 만들어 주세요.</p>}
     </dialog>
   </>
 }

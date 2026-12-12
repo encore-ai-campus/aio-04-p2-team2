@@ -113,7 +113,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
   const caseNumber = caseNumberForAccidentDate(savedCase, editing ? form.accident_date : savedCase.accident_date)
   const displayedAccidentDate = editing ? form.accident_date : savedCase.accident_date
   return <>
-    <div className="notice">자료 정리·대조 도구입니다. 법률 자문이 아닙니다. 공유 중인 링크로는 사건을 열람할 수 있습니다.</div>
+    <div className="notice">자료 정리·대조 도구이며 법률 자문이 아닙니다.</div>
     <CaseHeader title={savedCase.title} meta={`${caseNumber ? `${caseNumber} · ` : ''}사고일 ${displayedAccidentDate} · 사용자 사건`}
       onHome={async () => { if (await closeInput()) onHome() }} onList={async () => { if (await closeInput()) onList() }}
       shareAction={<ShareLinks caseId={item.id} caseTitle={savedCase.title} onChanged={() => setShareRevision(current => current + 1)} />}

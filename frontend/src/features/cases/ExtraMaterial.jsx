@@ -19,7 +19,7 @@ export const sendFile = (url, method, file, headers, onProgress) => new Promise(
   const all = { 'X-File-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream', ...headers }
   Object.entries(all).forEach(([key, value]) => xhr.setRequestHeader(key, value))
   xhr.upload.onprogress = e => e.lengthComputable && onProgress(Math.round(e.loaded / e.total * 100))
-  xhr.onerror = () => reject(new Error('네트워크 오류로 파일을 올리지 못했습니다. 다시 시도해 주세요.'))
+  xhr.onerror = () => reject(new Error('파일을 올리지 못했습니다. 다시 시도해 주세요.'))
   xhr.onload = () => {
     let result = {}
     try { result = JSON.parse(xhr.responseText) } catch { /* 본문 없음 */ }
@@ -33,7 +33,7 @@ export const sendChange = async (url, options, fallback) => {
 }
 // 저장은 성공하고 화면 갱신만 실패한 경우를 실패로 오해해 다시 올리지 않게 알린다.
 export const refresh = async onChanged => {
-  try { await onChanged() } catch { throw new Error('저장은 됐지만 화면을 갱신하지 못했습니다. 같은 작업을 다시 하지 말고, 새로고침한 뒤 사건을 다시 열어 확인해 주세요.') }
+  try { await onChanged() } catch { throw new Error('저장은 됐습니다. 다시 올리지 말고 새로고침해 주세요.') }
 }
 // 서버(materials.py)의 DUPLICATE와 같은 문구
 export const DUPLICATE = '이미 같은 내용의 견적서가 등록된 상태입니다'
@@ -79,7 +79,7 @@ export function FileRow({ name, head, headers, blocked = '', files, caseId, file
   const take = input => { const picked = [...input.files]; input.value = ''; upload(picked) }  // 비워야 같은 파일을 다시 고를 수 있다
   const drop = e => { e.preventDefault(); setOver(false); upload([...e.dataTransfer.files]) }
   const remove = async file => {
-    const effect = confirmedFileIds.includes(file.id) ? '확인한 견적서라 계산표·수리 견적일·견적서 합계·사고 경위 맵의 견적 값에서도 빠지거나 바뀝니다. ' : ''
+    const effect = confirmedFileIds.includes(file.id) ? '확인한 견적서라 계산표와 맵의 견적 값도 바뀝니다. ' : ''
     if (!await confirmDialog({ title: `'${file.name}' 파일을 삭제할까요?`, body: `${effect}되돌릴 수 없습니다.`, action: '삭제', danger: true })) return
     setBusy(true); setError('')
     try {
@@ -139,7 +139,7 @@ export default function ExtraMaterial({ files, unrecommendedFiles = [], caseId, 
       head={readOnly ? <strong>{name}</strong> : <TitleHead title={name} ids={group.map(file => file.id)} caseId={caseId} onChanged={onChanged} />}
       headers={canAdd ? () => ({ 'X-Evidence-Code': 'E99', 'X-Document-Title': encodeURIComponent(name) }) : undefined} />)
   }
-  return <section className="card"><h2>추가 자료</h2><p className="sub">추천 목록에 없는 자료도 제목을 정해 이 사건에 보관할 수 있습니다. 유형을 바꿔도 추가 자료는 유지됩니다.</p>
+  return <section className="card"><h2>추가 자료</h2><p className="sub">추천 목록에 없는 자료도 제목을 붙여 보관할 수 있습니다.</p>
     <div className="material-list">{rows(files, true)}
       {!readOnly && <FileRow name="새 추가 자료" files={[]} caseId={caseId} fileBase={fileBase} onChanged={onChanged}
         head={<div className="title-edit"><input aria-label="새 자료 제목" value={title} maxLength={100} placeholder="새 자료 제목 (예: 사고 현장 약도)" onChange={event => setTitle(event.target.value)} /></div>}
@@ -147,6 +147,6 @@ export default function ExtraMaterial({ files, unrecommendedFiles = [], caseId, 
         blocked={title.trim() ? '' : '자료 제목을 먼저 입력해 주세요.'} onSaved={() => setTitle('')} />}
     </div>
     {readOnly && !files.length && <p>추가 자료가 없습니다.</p>}
-    {unrecommendedFiles.length > 0 && <><h3>현재 추천 목록에서 제외된 기존 자료</h3><p className="sub">유형을 바꾸어도 파일은 삭제되지 않습니다.</p><div className="material-list">{rows(unrecommendedFiles, false)}</div></>}
+    {unrecommendedFiles.length > 0 && <><h3>현재 추천 목록에서 제외된 기존 자료</h3><div className="material-list">{rows(unrecommendedFiles, false)}</div></>}
   </section>
 }

@@ -164,7 +164,7 @@ def case_view(record):
     causemap = {"branches": ["사고 전", "사고 직전", "충돌", "사고 후"], "nodes": nodes,
                 "heads": [], "heads_text": "", "heads_basis": "방향 정보가 입력되지 않았습니다",
                 "notice": "입력 내용을 정리한 연결이며 원인이나 책임 판단이 아닙니다.",
-                "note": "사용자 입력을 토대로 만든 초안입니다. 원본 자료와 대조해 주세요."}
+                "note": "입력을 토대로 만든 초안입니다."}
     has_input = any(value for value in data.values())
     visible_input = {key: value for key, value in data.items() if key not in NUMBER_LABELS}
     return {"case": numbered_case(record), "input": visible_input, "files": files, "checks": checks, "calc": calc_result,

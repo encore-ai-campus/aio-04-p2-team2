@@ -4,7 +4,6 @@ import SharedCaseView from './pages/SharedCaseView.jsx'
 import { SessionBar } from './features/session/SessionBar.jsx'
 import { completeSocialLogin, IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
 import CarLoader from './components/CarLoader.jsx'
-import Bang from './components/Bang.jsx'
 import { Breadcrumb, ChevronRight, FieldError, PlusIcon } from './components/ui.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
 
@@ -40,8 +39,9 @@ function ErrorScreen({ message }) {
 }
 
 export default function App() {
-  const sharedPost = window.location.hash.match(/^#\/post\/([A-Za-z0-9_-]+)(?:\?comment=((?:example-)?[1-9][0-9]*))?$/)
-  if (sharedPost) return <main className="created-main"><Bang key={sharedPost[0]} postToken={sharedPost[1]} commentAnchor={sharedPost[2]} /></main>
+  // 글 공유 링크 기능은 없앴다. 예전에 보낸 #/post/… 주소는 안내만 보여 준다.
+  if (/^#\/post\//.test(window.location.hash)) return <div className="login-shell"><main className="status-main"><div className="status-card" role="alert">
+    <strong>더 이상 열 수 없는 링크입니다.</strong><p className="sub">게시글 공유 링크는 종료되었습니다. 사건 공유 링크로 들어와 주세요.</p></div></main></div>
   const token = window.location.hash.match(/^#\/share\/([A-Za-z0-9_-]+)$/)?.[1]
   return token ? <SharedCaseView token={token} /> : <PrivateApp />
 }
@@ -126,7 +126,7 @@ function Landing({ cases, onCreate, onList }) {
   return <div className="landing-shell">
     <main className="landing-main">
       <h1>사건을 새로 만들거나<br />이어서 정리하세요</h1>
-      <p className="landing-lead">사건마다 사고 내용과 원본 파일, 확인할 곳을 따로 모아 둡니다.</p>
+      <p className="landing-lead">사건별로 사고 내용·원본·확인할 곳을 모읍니다.</p>
       <div className="landing-actions">
         <button className="landing-action primary" onClick={onCreate}><span className="la-title">새 사건 만들기</span><ActionArrow />
           <small>사건명과 사고일을 입력합니다</small>
@@ -135,7 +135,6 @@ function Landing({ cases, onCreate, onList }) {
           <small>이 계정으로 만든 사건을 선택합니다</small>
           <span className="la-meta">{first ? <><strong>{cases.length}건</strong><span>·</span><span>{first.title}{cases.length > 1 && ' 등'}</span></> : '아직 만든 사건이 없습니다'}</span></button>
       </div>
-      <p className="landing-note">새 사건에 텍스트를 입력하고 원본 파일을 올려 화면을 구성할 수 있습니다.</p>
     </main>
   </div>
 }
@@ -166,12 +165,12 @@ function CreateCase({ onBack, onCreated }) {
   }
   return <div className="entry-shell"><div className="page-head"><Breadcrumb items={[{ label: '첫 화면', onClick: onBack }, { label: '새 사건 만들기' }]} /></div>
     <main className="entry-main"><div className="entry-card"><h1>새 사건 만들기</h1>
-      <p className="sub">사건을 만든 뒤 사고 내용을 저장하고 유형을 선택합니다. 자료 업로드는 [자료 추천]에서 시작합니다.</p>
+      <p className="sub">만든 뒤 사고 내용과 유형을 정합니다.</p>
       <form onSubmit={submit} className="case-form" noValidate>
         <label htmlFor="case-title">사건명</label><input id="case-title" value={title} onChange={e => { setTitle(e.target.value); setMissing(m => ({ ...m, title: '' })) }} maxLength={100} required placeholder="예: 교차로 접촉" autoFocus
           aria-invalid={missing.title ? true : undefined} aria-describedby={missing.title ? 'case-title-error' : undefined} />
         <FieldError id="case-title-error">{missing.title}</FieldError>
-        <label htmlFor="accident-date">사고일 <span className="sub">(달력에서 선택)</span></label><input id="accident-date" name="accident_date" type="date" required onClick={e => { try { e.currentTarget.showPicker?.() } catch {} }}
+        <label htmlFor="accident-date">사고일 </label><input id="accident-date" name="accident_date" type="date" required onClick={e => { try { e.currentTarget.showPicker?.() } catch {} }}
           onChange={() => setMissing(m => ({ ...m, date: '' }))} aria-invalid={missing.date ? true : undefined} aria-describedby={missing.date ? 'accident-date-error' : undefined} />
         <FieldError id="accident-date-error">{missing.date}</FieldError>
         {error && <p className="warn" role="alert">{error}</p>}

@@ -1,8 +1,12 @@
+import { AI_OFF_TEXT, useAiStatus } from '../../../components/aiStatus.jsx'
 // [다시 만들기] 뒤 이전 초안과 새 초안 비교 한 줄 (분석 담당 파일). 비교는 서버 프로그램(draft_compare.py)이 한다.
 // 같으면 "이전 초안과 같습니다.", 다르면 개수와 달라진 줄을 이전 것과 나란히 보여 준다.
 // 칸 안의 버튼: 맨 위 "AI 결과 만들기" 칸의 버튼과 같은 일을 한다(DraftAll이 이 신호를 받아 다섯 결과를 만든다).
 export const RUN_EVENT = 'dma-draft-all'
-export const RunButton = ({ label }) => <button className="pick cmbtn" onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
+export function RunButton({ label }) {
+  const ai = useAiStatus()
+  return <button className="pick cmbtn" disabled={!ai?.ready} title={ai && !ai.ready ? AI_OFF_TEXT : undefined} onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
+}
 export const AGAIN = <>자료가 바뀌었습니다. <RunButton label="다시 만들기" /> 를 눌러 주세요.</>
 export const NOT_YET = <><RunButton label="AI 결과 만들기" /> 를 누르면 결과가 만들어집니다.</>
 

@@ -41,16 +41,16 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
     <div className="row"><h2>과실비율 추정</h2><Badge t="참고 추정 · 확정 아님" /></div>
     <p className="fixed" role="note">{data.notice}</p>
     {error && <p role="alert" className="warn">{error}</p>}
-    {data.status !== '기본 비율' ? <p>{data.message}{data.chart_no && ` (선택한 유형: ${data.chart_no})`}</p> : <>
+    {data.status !== '기본 비율' ? <p>{data.message}{data.chart_no && ` (선택한 유형: ${data.current_no || data.chart_no})`}</p> : <>
       <table><tbody>
-        <tr><th>도표</th><td><span className="fixed">{data.current_no}</span>{data.current_no !== data.chart_no && <span className="sub"> (앱 유형 번호 {data.chart_no}, 기준표 옛 번호)</span>} {data.title}</td></tr>
+        <tr><th>도표</th><td><span className="fixed">{data.current_no}</span>{data.title}</td></tr>
         <tr><th>근거</th><td>{data.book} {data.page}쪽</td></tr>
         <tr><th>A</th><td>{data.a_role}</td></tr>
         <tr><th>B</th><td>{data.b_role}</td></tr>
       </tbody></table>
 
       <h3>갑은 어느 쪽인가요?</h3>
-      <p className="sub">{readOnly ? (data.our_side ? `사건 담당자가 갑 = ${data.our_side}로 골랐습니다.` : '사건 담당자가 아직 고르지 않았습니다.') : '사건 자료를 보고 사람이 고릅니다. 고르면 갑·을 비율로 바꿔 보여 주고, 사고 경위 맵 가운데 사고 그림의 갑·을 표시도 따라 바뀝니다.'}</p>
+      <p className="sub">{readOnly ? (data.our_side ? `사건 담당자가 갑 = ${data.our_side}로 골랐습니다.` : '사건 담당자가 아직 고르지 않았습니다.') : '사건 자료를 보고 직접 고르면 갑·을 비율과 그림 표시가 바뀝니다.'}</p>
       {!readOnly && <p>
         <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'A'} onClick={() => send('/side', 'PUT', { side: 'A' })}>갑 = A ({data.a_role})</button>{' '}
         <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'B'} onClick={() => send('/side', 'PUT', { side: 'B' })}>갑 = B ({data.b_role})</button>
@@ -74,7 +74,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
         {ai.adjustments.map(row => <tr key={row.id}><td style={strike(row)}>{row.side}</td><td style={strike(row)}>{row.factor}</td><td className="n" style={strike(row)}>{row.delta > 0 ? '+' : ''}{row.delta}</td>
           <td className="sub" style={strike(row)}>{row.source}: “{row.quote}”</td>
           <td><Judge row={row} busy={busy} readOnly={readOnly} onJudge={(id, action) => send(`/${id}/${action}`, 'PUT')} /></td></tr>)}
-      </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? <>AI 키가 생기면 <RunButton label="다시 만들기" /> 로 수정요소 후보를 찾습니다.</> : '사건 자료 근거가 있는 수정요소 후보가 없습니다.') : <><RunButton label="AI 결과 만들기" /> 를 누르면 AI가 사고 경위에서 근거 문장이 있는 수정요소 후보를 찾습니다.</>}</p>}
+      </tbody></table> : <p className="sub">{ai ? (ai.method === '없음' ? <>AI 키가 생기면 <RunButton label="다시 만들기" /> 로 수정요소 후보를 찾습니다.</> : '사건 자료 근거가 있는 수정요소 후보가 없습니다.') : <><RunButton label="AI 결과 만들기" /> 를 누르면 수정요소 후보를 찾습니다.</>}</p>}
 
       <table><tbody>
         <tr><td>기준표 기본 비율</td><td className="n">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>
