@@ -39,4 +39,6 @@ CASE_TABLES = ("bang_comment_reports", "bang_post_reports", "bang_post_shares",
                "bang_attachments", "bang_comments", "bang_posts",
                "share_links", "case_node_reviews", "case_estimates", "case_files", "case_inputs",
                "case_number_counters", "case_number_daily", "created_cases")
+# 초기화를 마쳤다는 표시 표. 있으면 다시는 지우지 않는다(예전 코드가 옛 표·칸을 다시 만들어도 그대로 둔다).
+RESET_DONE_TABLE = "case_data_reset"
 RESET_NOTICE = "사건 표가 예전 구조라 사건 데이터를 초기화하고 새 구조로 만들었습니다(로그인 정보는 그대로)"

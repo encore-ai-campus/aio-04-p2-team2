@@ -20,7 +20,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-from .case_record import (CASE_TABLES, OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_NOTICE, case_number, created_day,
+from .case_record import (CASE_TABLES, OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_DONE_TABLE, RESET_NOTICE, case_number, created_day,
                           validate_accident_date)
 from .db_url import ENV_KEY, normalize
 from .email_crypto import decrypt_share_token, encrypt_share_token
@@ -67,22 +67,31 @@ _CASE_SCHEMA = Path(__file__).resolve().parents[3] / "supabase" / "accident_sche
 
 
 def reset_old_case_tables():
-    """서버가 켜질 때 한 번: 사건 표가 예전 구조면 사건 데이터를 지우고 새 구조로 다시 만든다. 로그인 표는 남긴다.
-    서버 여러 대가 동시에 켜져도 잠금으로 한 번만 돈다. 초기화했으면 True."""
+    """서버가 켜질 때: 사건 표가 예전 구조면 사건 데이터를 지우고 새 구조로 다시 만든다. 로그인 표는 남긴다.
+    DB마다 단 한 번만 한다: 끝나면(또는 처음부터 새 구조면) 표시 표를 남기고, 표시가 있으면 다시 보지 않는다.
+    서버 여러 대가 동시에 켜져도 잠금으로 한 대만 처리한다. 초기화했으면 True."""
     with psycopg.connect(URL, connect_timeout=10, prepare_threshold=None) as connection:
         with connection.transaction():
             connection.execute("select pg_advisory_xact_lock(hashtext('dma_reset_old_case_tables'))")
+            if connection.execute(f"select to_regclass('accident.{RESET_DONE_TABLE}')").fetchone()[0]:
+                return False
             old = connection.execute("""select exists(select 1 from information_schema.tables
                     where table_schema = 'accident' and table_name = any(%s))
                 or exists(select 1 from information_schema.columns
                     where table_schema = 'accident' and (table_name || '.' || column_name) = any(%s))""",
                 (list(OLD_CASE_TABLES), [f"{table}.{column}" for table, column in OLD_CASE_COLUMNS])).fetchone()[0]
-            if not old:
-                return False
-            for table in CASE_TABLES:
-                connection.execute(f"drop table if exists accident.{table} cascade")
-            for path in (_CASE_SCHEMA, _COMMUNITY_SCHEMA):
-                connection.execute(path.read_text(encoding="utf-8"), prepare=False)
+            if old:
+                for table in CASE_TABLES:
+                    connection.execute(f"drop table if exists accident.{table} cascade")
+                for path in (_CASE_SCHEMA, _COMMUNITY_SCHEMA):
+                    connection.execute(path.read_text(encoding="utf-8"), prepare=False)
+            connection.execute(f"""create table accident.{RESET_DONE_TABLE} (done_at timestamptz not null default now(),
+                reset boolean not null)""")
+            connection.execute(f"alter table accident.{RESET_DONE_TABLE} enable row level security")
+            connection.execute(f"revoke all on accident.{RESET_DONE_TABLE} from anon, authenticated")
+            connection.execute(f"insert into accident.{RESET_DONE_TABLE}(reset) values (%s)", (old,))
+    if not old:
+        return False
     print(f"[저장소] {RESET_NOTICE}", file=sys.stderr, flush=True)
     return True
 

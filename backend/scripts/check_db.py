@@ -20,7 +20,7 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.db.case_record import OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_NOTICE  # noqa: E402
+from app.db.case_record import OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_DONE_TABLE, RESET_NOTICE  # noqa: E402
 from app.db.db_url import ENV_KEY, is_postgres_url, normalize  # noqa: E402
 
 OLD_KEY = "SUPABASE_SECRET_KEY"
@@ -45,7 +45,8 @@ def check(url):
                 from information_schema.columns where table_schema = 'accident'""")}
             missing = {column for column in NEWER_COLUMNS if column not in found}
             # 사건 표가 예전 구조면 서버가 켜질 때 한 번 초기화한다(postgres_store.reset_old_case_tables)
-            if {table for table, _ in found} & set(OLD_CASE_TABLES) or set(OLD_CASE_COLUMNS) & found:
+            reset_done = connection.execute(f"select to_regclass('accident.{RESET_DONE_TABLE}') is not null").fetchone()[0]
+            if not reset_done and ({table for table, _ in found} & set(OLD_CASE_TABLES) or set(OLD_CASE_COLUMNS) & found):
                 missing.add(("old", "case_tables"))
     except psycopg.Error as error:
         message = (str(error).strip().splitlines() or [type(error).__name__])[0][:200]

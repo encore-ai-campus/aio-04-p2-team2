@@ -10,7 +10,7 @@ import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from .case_record import (CASE_TABLES, OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_NOTICE, case_number, created_day,
+from .case_record import (CASE_TABLES, OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_DONE_TABLE, RESET_NOTICE, case_number, created_day,
                           validate_accident_date)
 from .email_crypto import decrypt_share_token, encrypt_share_token
 
@@ -22,10 +22,14 @@ _old_checked = set()
 
 
 def _reset_old_case_tables(connection):
-    """DB 파일마다 프로세스에서 한 번: 사건 표가 예전 구조면 사건 데이터와 원본 파일을 지운다. 로그인 표는 남긴다."""
+    """사건 표가 예전 구조면 사건 데이터와 원본 파일을 지운다. 로그인 표는 남긴다.
+    DB 파일마다 단 한 번: 끝나면(또는 처음부터 새 구조면) 표시 표를 남기고, 표시가 있으면 다시 보지 않는다."""
     if DB_PATH in _old_checked:
         return
     tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    if RESET_DONE_TABLE in tables:
+        _old_checked.add(DB_PATH)
+        return
     old = bool(tables & set(OLD_CASE_TABLES)) or any(
         table in tables and column in {row[1] for row in connection.execute(f"pragma table_info({table})")}
         for table, column in OLD_CASE_COLUMNS)
@@ -36,6 +40,9 @@ def _reset_old_case_tables(connection):
         connection.commit()
         shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
         print(f"[저장소] {RESET_NOTICE}", file=sys.stderr, flush=True)
+    connection.execute(f"create table {RESET_DONE_TABLE} (done_at text not null, reset integer not null)")
+    connection.execute(f"insert into {RESET_DONE_TABLE} values (?, ?)", (datetime.now(timezone.utc).isoformat(), int(old)))
+    connection.commit()
     _old_checked.add(DB_PATH)
 
 

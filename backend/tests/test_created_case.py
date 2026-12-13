@@ -753,6 +753,11 @@ class CreatedCaseTest(unittest.TestCase):
                 with sqlite_store._db():  # 두 번째로 열 때는 지우지 않는다
                     pass
                 self.assertEqual(len(sqlite_store.list_created_cases("u1")), 1)
+                # 예전 코드가 옛 표를 다시 만들어도, 초기화 표시가 있어 새 프로세스에서 다시 지우지 않는다
+                with sqlite_store._db() as connection:
+                    connection.execute("create table bang_post_reports (post_id integer)")
+                sqlite_store._old_checked.discard(path)
+                self.assertEqual(len(sqlite_store.list_created_cases("u1")), 1)
 
     def test_accident_date_edit_keeps_number_and_preserves_sharing(self):
         client = _client()
