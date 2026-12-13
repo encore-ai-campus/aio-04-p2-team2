@@ -86,6 +86,9 @@ def _db():
             create table if not exists case_node_reviews (
                 case_id text not null, node_id text not null, fingerprint text not null,
                 confirmed_at text not null, primary key(case_id, node_id));
+            create table if not exists case_analysis (
+                case_id text not null, kind text not null, data text not null, updated_at text not null,
+                primary key(case_id, kind));
             create table if not exists share_links (
                 token_hash text primary key, case_id text not null, created_at text not null,
                 label text not null, token_ciphertext blob not null, revoked_at text);
@@ -442,6 +445,25 @@ def save_case_estimate(case_id: str, file_id: str, data: dict, confirmed: bool):
             values(?, ?, ?, ?, ?) on conflict(file_id) do update set
             data = excluded.data, confirmed_at = excluded.confirmed_at, updated_at = excluded.updated_at""",
             (file_id, case_id, json.dumps(data, ensure_ascii=False), now if confirmed else None, now))
+
+
+def get_case_analysis(case_id: str, kind: str):
+    with _db() as connection:
+        row = connection.execute("select data from case_analysis where case_id = ? and kind = ?", (case_id, kind)).fetchone()
+    return json.loads(row["data"]) if row else None
+
+
+def save_case_analysis(case_id: str, kind: str, data):
+    with _db() as connection:
+        connection.execute("""insert into case_analysis(case_id, kind, data, updated_at) values (?, ?, ?, ?)
+            on conflict(case_id, kind) do update set data = excluded.data, updated_at = excluded.updated_at""",
+            (case_id, kind, json.dumps(data, ensure_ascii=False), datetime.now(timezone.utc).isoformat()))
+
+
+def clear_case_analysis():
+    """시험용."""
+    with _db() as connection:
+        connection.execute("delete from case_analysis")
 
 
 def get_node_reviews(case_id: str):

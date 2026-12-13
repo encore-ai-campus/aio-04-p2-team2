@@ -1,6 +1,6 @@
 """[과실비율 추정] 맨 위 "도표 후보" API (분석 담당 파일).
 
-도표 후보 에이전트(agents/chart_agent.py)의 결과와 사람이 고른 도표를 서버 메모리(analysis_memory)에 둔다.
+도표 후보 에이전트(agents/chart_agent.py)의 결과와 사람이 고른 도표를 DB(analysis_memory, case_analysis 표)에 둔다.
 사람이 고른 도표("chart_pick")는 [과실비율 추정]의 기준표 숫자를 정할 때 [자료 추천]의 선택보다 먼저 쓴다.
 계정 검사는 main.py의 case_access_guard가 /api/cases/{id}/... 주소마다 한다.
 """

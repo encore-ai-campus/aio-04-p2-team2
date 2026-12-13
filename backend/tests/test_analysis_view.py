@@ -1,7 +1,4 @@
-"""analysis_view.build_analysis()가 created_case.case_view()의 [분석 결과] 부분과 같은 결과를 내는지 확인한다.
-
-복사본을 고치기 전의 기준 시험이다. 일부러 고친 뒤에는 고친 부분만 이 시험에서 따로 다룬다.
-"""
+"""analysis_view.build_analysis()의 계산표가 created_case.case_view()와 같은지, 그리고 타임라인 구성을 확인한다."""
 
 import os
 import tempfile
@@ -20,7 +17,7 @@ from app.services.analysis_view import build_analysis  # noqa: E402
 from app.services.created_case import case_view  # noqa: E402
 from tests.login_helper import login  # noqa: E402
 
-KEYS = ("calc", "timeline", "timeline_gaps", "causemap")
+KEYS = ("calc",)
 STATEMENT = "교차로에서 직진했습니다. 좌회전 차량과 충돌했습니다. 앞 범퍼가 파손됐습니다."
 
 
@@ -51,7 +48,8 @@ class SameResultTest(unittest.TestCase):
 
     def test_empty_case(self):
         view = self.assertSame(self._case())
-        self.assertEqual(view["timeline"], [])
+        # 사고 시각을 넣지 않아도 사고일은 늘 타임라인에 있다
+        self.assertEqual([(row["key"], row["when"], row["clock"]) for row in view["timeline"]], [("accident", "2026-12-05", "")])
 
     def test_full_input_with_estimate(self):
         view = self.assertSame(self._case("2026-11-17", {
@@ -62,18 +60,17 @@ class SameResultTest(unittest.TestCase):
 
     def test_accident_time_on_timeline(self):
         view = self.assertSame(self._case("2026-12-05", {"accident_time": "09:00"}))
-        self.assertEqual([row["title"] for row in view["timeline"]], ["사고 발생 시각"])
+        self.assertEqual([(row["title"], row["clock"]) for row in view["timeline"]], [("사고 발생", "09:00")])
 
     def test_without_accident_time(self):
         view = self.assertSame(self._case("2026-12-05", {"statement": STATEMENT}))
-        self.assertEqual(view["timeline"], [])
-        self.assertEqual(view["timeline_gaps"], [])
+        self.assertEqual([(row["title"], row["clock"]) for row in view["timeline"]], [("사고 발생", "")])
+        self.assertTrue(all(node["tl_no"] == 1 for node in view["causemap"]["nodes"] if node["branch"] != "사고 후"))
 
     def test_accident_time_near_midnight(self):
         view = self.assertSame(self._case("2026-12-05", {
             "accident_time": "23:55", "statement": STATEMENT}))
         self.assertEqual(view["timeline"][0]["clock"], "23:55")
-        self.assertEqual(view["timeline_gaps"], [])
 
     def test_items_without_document_total(self):
         view = self.assertSame(self._case("2026-12-05", {"items": [{"name": "범퍼", "amount": 100000}]}))

@@ -90,6 +90,15 @@ create table if not exists accident.case_node_reviews (
   primary key(case_id, node_id)
 );
 
+-- [분석 결과] AI 결과와 사람 확인 기록. kind: timeband, causemap, scene, ratio_ai 등. data: 결과·바로 앞 결과·확인·다름·바뀐 줄
+create table if not exists accident.case_analysis (
+  case_id text not null references accident.created_cases(id) on delete cascade,
+  kind text not null,
+  data jsonb not null,
+  updated_at timestamptz not null default now(),
+  primary key(case_id, kind)
+);
+
 create table if not exists accident.share_links (
   token_hash text primary key,
   case_id text not null references accident.created_cases(id) on delete cascade,
@@ -106,6 +115,7 @@ alter table accident.case_files enable row level security;
 alter table accident.case_estimates enable row level security;
 alter table accident.case_node_reviews enable row level security;
 alter table accident.case_number_daily enable row level security;
+alter table accident.case_analysis enable row level security;
 alter table accident.share_links enable row level security;
 alter table accident.auth_users enable row level security;
 alter table accident.auth_sessions enable row level security;

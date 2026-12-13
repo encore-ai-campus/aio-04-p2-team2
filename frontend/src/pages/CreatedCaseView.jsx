@@ -127,7 +127,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
         typeSelection={!editing && <CaseTypeSelection caseId={item.id} analysis={view.chart_analysis} savedInput={view.input} draft={form}
           savingInput={saving} onChanged={load} onSelected={() => changeTab('자료 추천')} />} />}
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={() => changeTab('사건 정보')} onDirtyChange={value => { unsaved.current = value }} />}
-      {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} />}
+      {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} onRefresh={() => load().catch(() => {})} />}
       {tab === COMMUNITY_TAB && <Bang key={item.id} caseId={item.id} shareRevision={shareRevision} />}
     </main>
     <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={() => changeTab('사건 정보')} />

@@ -879,7 +879,7 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(view["calc"]["recount"], 740000)
         self.assertEqual(view["calc"]["diff"], 50000)
         self.assertEqual(len(view["timeline"]), 2)
-        self.assertEqual(view["timeline_gaps"], [])
+        self.assertNotIn("timeline_gaps", view)
         self.assertTrue(view["causemap"]["nodes"])
         self.assertEqual(view["type_check"]["type"]["id"], "교통-01")
         self.assertEqual(next(row["status"] for row in view["type_check"]["rows"] if row["no"] == "E24"), "있음")
@@ -914,7 +914,6 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual({key: view["input"][key] for key in data}, data)
         self.assertEqual([(row["when"], row["clock"]) for row in view["timeline"]],
                          [("2026-12-05", "23:55")])
-        self.assertEqual(view["timeline_gaps"], [])
         self.assertFalse(any(check["title"] == "사고 시각" for check in view["checks"]))
 
     def test_manual_statement_is_not_original_document(self):

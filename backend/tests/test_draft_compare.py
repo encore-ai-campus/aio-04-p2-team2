@@ -48,6 +48,38 @@ class DraftCompareTest(unittest.TestCase):
         self.assertIn("이전 결과와 같습니다.", steps["causemap"]["message"])
         self.assertEqual(view["causemap_ai"]["confirmed"], 1)  # 글자 그대로 남은 줄은 확인 유지
 
+    def test_confirmed_timeband_events_join_the_case_timeline(self):
+        """[타임밴드]에서 [맞음]으로 확인한 자료 시점만 사건 타임라인(하단 띠·공유 화면)에 들어간다."""
+        self.client.put(f"/api/cases/{self.case_id}/selected-chart", json={"chart_no": "차3-6"})
+        self.client.post(f"/api/cases/{self.case_id}/files", content=ESTIMATE.read_bytes(),
+                         headers={"X-File-Name": "estimate.txt", "X-Evidence-Code": "E99", "X-Document-Title": "estimate"})
+        steps, view = self.redo()
+        events = view["timeband_ai"]["events"]
+        self.assertTrue(events)
+        timeline = lambda: self.client.get(f"/api/cases/{self.case_id}/workspace").json()["timeline"]
+        self.assertEqual([row["kind"] for row in timeline()], ["입력"] * len(timeline()))
+        self.client.put(f"/api/cases/{self.case_id}/analysis/timeband/{events[0]['id']}/confirm")
+        rows = timeline()
+        self.assertEqual([row["key"] for row in rows if row["kind"] == "자료"], [events[0]["id"]])
+        self.assertEqual([row["no"] for row in rows], list(range(1, len(rows) + 1)))
+        self.client.put(f"/api/cases/{self.case_id}/analysis/timeband/{events[0]['id']}/reject")
+        self.assertFalse([row for row in timeline() if row["kind"] == "자료"])
+
+    def test_results_and_judgments_survive_a_server_restart(self):
+        """AI 결과와 [맞음/다름] 판정은 DB에 남아, 서버를 다시 켠 뒤(메모리를 비운 뒤)에도 그대로다."""
+        steps, view = self.redo()
+        nodes = view["causemap_ai"]["nodes"]
+        self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{nodes[0]['id']}/confirm")
+        self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{nodes[1]['id']}/reject")
+        before = self.client.get(f"/api/cases/{self.case_id}/analysis").json()
+        analysis_memory._cache.clear()  # 서버를 다시 켠 것과 같다
+        after = self.client.get(f"/api/cases/{self.case_id}/analysis").json()
+        self.assertEqual(after["causemap_ai"]["nodes"], before["causemap_ai"]["nodes"])
+        self.assertEqual([node["state"] for node in after["causemap_ai"]["nodes"][:2]], ["사용자 확인", "사건 자료와 다름"])
+        self.assertEqual(after["timeband_ai"], before["timeband_ai"])
+        self.assertEqual(after["last_run"], before["last_run"])
+        self.assertEqual(after["judged"], 2)
+
     def test_judged_count_and_unjudged_rows(self):
         """[다시 만들기] 전 확인창용 판정 수와, 글이 바뀌어 판정이 풀린 줄 수."""
         from app.api.routes import analysis_result

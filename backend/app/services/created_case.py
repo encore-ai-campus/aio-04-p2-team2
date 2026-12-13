@@ -2,7 +2,7 @@
 
 from datetime import date, datetime
 
-from . import calc
+from . import analysis_memory, calc
 from .chart_analysis import analyze, validate_chart_no, validate_facts
 from .causemap_analysis import build_nodes
 from ..db.store import case_snapshot
@@ -84,6 +84,28 @@ def validate_input(data):
     return clean
 
 
+def build_timeline(case_id, accident_date, accident_time, estimate_date, estimate_confirmed):
+    """하단 타임라인 띠와 공유 화면의 타임라인.
+    입력값(사고일·사고 시각, 수리 견적일)과, [타임밴드]에서 사용자가 [사건 자료와 맞음]으로 확인한 자료 시점만 넣는다.
+    날짜 → 시각 순으로 놓고(시각을 모르는 사고일은 그날 맨 앞), 날짜를 알 수 없는 시점은 맨 뒤에 둔다."""
+    rows = [{"key": "accident", "kind": "입력", "when": accident_date, "clock": accident_time or "",
+             "title": "사고 발생", "source": "사건 정보"}]
+    if estimate_date:
+        rows.append({"key": "estimate", "kind": "입력", "when": estimate_date, "clock": "", "title": "수리 견적일",
+                     "source": "견적서 확인값" if estimate_confirmed else "기존 입력값"})
+    draft = analysis_memory.get_draft(case_id, "timeband")
+    if draft:
+        confirmed = analysis_memory.confirmed_ids(case_id, "timeband")
+        rows += [{"key": event["id"], "kind": "자료", "when": event["when"], "clock": event["clock"], "title": event["title"],
+                  "source": event["doc"], "quote": event["quote"], "certainty": event["certainty"]}
+                 for event in draft["events"] if event["id"] in confirmed]
+    order = {"accident": 0, "estimate": 2}
+    def clock(row):
+        return row["clock"] or ("" if row["key"] == "accident" else "99:99")
+    rows.sort(key=lambda row: (row.get("certainty", "적힌 날짜") != "적힌 날짜", row["when"], clock(row), order.get(row["key"], 1)))
+    return [{"no": number, **row} for number, row in enumerate(rows, 1)]
+
+
 def case_view(record):
     snapshot = case_snapshot(record["id"])
     data, files, estimates = snapshot["input"], snapshot["files"], snapshot["estimates"]
@@ -108,15 +130,8 @@ def case_view(record):
             checks.append({"title": "견적서 합계", "badge": "불일치" if diff else "확인 필요",
                            "headline": f"{abs(diff):,}원 차이" if diff else "차이 없음",
                            "body": f"입력한 문서 합계 {doc_total:,}원, 항목 합계 {recount:,}원", "source": "사용자 입력"})
-    # 사고 시각은 선택 사항이다.
-    events = []
-    if accident_time:
-        events.append((acc, 0, {"when": acc, "clock": accident_time, "title": "사고 발생 시각", "source": "사용자 입력"}))
     estimate_date = confirmed_estimate.get("estimate_date") if confirmed_estimate else data.get("estimate_date")
-    if estimate_date:
-        events.append((estimate_date, 3, {"when": estimate_date, "clock": "", "title": "수리 견적일", "source": "견적서 확인값" if confirmed_estimate else "기존 입력값"}))
-    timeline = [{"no": n, **event} for n, (_, _, event) in enumerate(sorted(events, key=lambda e: e[:2]), 1)]
-    gaps = []
+    timeline = build_timeline(record["id"], acc, accident_time, estimate_date, bool(confirmed_estimate))
     chosen = next((t for t in TYPES if t[0] == data.get("type_id")), None)
     evidence = {file["evidence_code"]: ("있음", file["name"]) for file in files}
     if data.get("statement"):
@@ -135,10 +150,8 @@ def case_view(record):
     estimate_for_map = confirmed_estimate or ({"items": items, "estimate_date": estimate_date} if items else None)
     nodes = build_nodes(data.get("statement", ""), acc, accident_time, files, estimate_for_map, snapshot["reviews"])
     for node in nodes:
-        if node["branch"] == "사고 후" and node["said_by"] == "견적 확인값":
-            node["tl_no"] = next((i["no"] for i in timeline if i["title"] == "수리 견적일"), None)
-        elif accident_time:
-            node["tl_no"] = next((i["no"] for i in timeline if i["title"] == "사고 발생 시각"), None)
+        key = "estimate" if node["branch"] == "사고 후" and node["said_by"] == "견적 확인값" else "accident"
+        node["tl_no"] = next((row["no"] for row in timeline if row["key"] == key), None)
     causemap = {"branches": ["사고 전", "사고 직전", "충돌", "사고 후"], "nodes": nodes,
                 "heads": [], "heads_text": "", "heads_basis": "방향 정보가 입력되지 않았습니다",
                 "notice": "입력 내용을 정리한 연결이며 원인이나 책임 판단이 아닙니다.",
@@ -146,7 +159,7 @@ def case_view(record):
     has_input = any(value for value in data.values())
     visible_input = {key: value for key, value in data.items() if key not in NUMBER_LABELS}
     return {"case": numbered_case(record), "input": visible_input, "files": files, "checks": checks, "calc": calc_result,
-            "timeline": timeline, "timeline_gaps": gaps, "causemap": causemap, "type_check": type_check,
+            "timeline": timeline, "causemap": causemap, "type_check": type_check,
             "estimate_reviews": estimates,
             "chart_analysis": analyze(data.get("statement", ""), data.get("place", ""), data.get("fact_overrides"), files,
                                       data.get("selected_chart_no", "")),

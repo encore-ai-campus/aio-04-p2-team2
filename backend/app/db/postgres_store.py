@@ -31,6 +31,8 @@ _pool_lock = threading.Lock()
 _community_schema_lock = threading.Lock()
 _community_schema_ready = False
 _case_number_schema_lock = threading.Lock()
+_analysis_schema_lock = threading.Lock()
+_analysis_schema_ready = False
 _case_number_schema_ready = False
 _COMMUNITY_SCHEMA = Path(__file__).resolve().parents[3] / "supabase" / "accident_community.sql"
 
@@ -195,6 +197,40 @@ def _ensure_case_number_schema():
             connection.execute("""create table if not exists accident.case_number_daily (
                 created_on date primary key, last_value integer not null)""")
         _case_number_schema_ready = True
+
+
+def _ensure_analysis_schema():
+    """[분석 결과] 저장 표(supabase/accident_schema.sql에도 있다). 이미 초기화한 DB에서도 쓸 수 있게 없으면 만든다."""
+    global _analysis_schema_ready
+    with _analysis_schema_lock:
+        if _analysis_schema_ready:
+            return
+        with _conn() as connection:
+            connection.execute("""create table if not exists accident.case_analysis (
+                case_id text not null references accident.created_cases(id) on delete cascade,
+                kind text not null, data jsonb not null, updated_at timestamptz not null default now(),
+                primary key(case_id, kind))""")
+            connection.execute("alter table accident.case_analysis enable row level security")
+            connection.execute("revoke all on accident.case_analysis from anon, authenticated")
+        _analysis_schema_ready = True
+
+
+def get_case_analysis(case_id, kind):
+    _ensure_analysis_schema()
+    row = _first("select data from accident.case_analysis where case_id = %s and kind = %s", (case_id, kind))
+    return row["data"] if row else None
+
+
+def save_case_analysis(case_id, kind, data):
+    _ensure_analysis_schema()
+    _write("""insert into accident.case_analysis(case_id, kind, data) values (%s, %s, %s)
+        on conflict (case_id, kind) do update set data = excluded.data, updated_at = now()""", (case_id, kind, Jsonb(data)))
+
+
+def clear_case_analysis():
+    """시험용."""
+    _ensure_analysis_schema()
+    _write("delete from accident.case_analysis")
 
 
 def _next_case_sequence(connection, day):

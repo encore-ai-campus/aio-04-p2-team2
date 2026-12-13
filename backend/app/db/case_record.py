@@ -37,7 +37,7 @@ OLD_CASE_COLUMNS = (("bang_posts", "deleted_at"), ("case_files", "storage_path")
 # 초기화할 때 지우는 표. 참조하는 표가 앞에 온다(SQLite는 외래키 연쇄 삭제가 꺼져 있다).
 CASE_TABLES = ("bang_comment_reports", "bang_post_reports", "bang_post_shares",
                "bang_attachments", "bang_comments", "bang_posts",
-               "share_links", "case_node_reviews", "case_estimates", "case_files", "case_inputs",
+               "share_links", "case_analysis", "case_node_reviews", "case_estimates", "case_files", "case_inputs",
                "case_number_counters", "case_number_daily", "created_cases")
 # 초기화를 마쳤다는 표시 표. 있으면 다시는 지우지 않는다(예전 코드가 옛 표·칸을 다시 만들어도 그대로 둔다).
 RESET_DONE_TABLE = "case_data_reset"

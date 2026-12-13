@@ -1,7 +1,7 @@
 """[분석 결과] 탭 API (분석 담당 파일). 이 파일이 에이전트 실행 순서를 정하는 오케스트레이터 자리다.
 
 계정 검사는 main.py의 case_access_guard가 /api/cases/{id}/... 주소마다 한다.
-AI 결과와 확인 기록은 서버 메모리(analysis_memory.py)에 둔다. 서버를 다시 켜면 사라진다.
+AI 결과와 확인 기록은 DB(case_analysis 표, analysis_memory.py)에 둔다. 서버를 다시 켜도 남는다.
 """
 
 import os
@@ -237,7 +237,7 @@ def shared_ratio_view(token: str):
 
 @router.put("/api/cases/{case_id}/analysis/ratio/side")
 def ratio_side(case_id: str, body: SideReq):
-    """갑이 기준표의 A·B 중 어느 자리인지 사람이 고른다. 서버 메모리에 둔다."""
+    """갑이 기준표의 A·B 중 어느 자리인지 사람이 고른다. DB(analysis_memory)에 둔다."""
     record, snapshot = _case(case_id)
     memory.save_draft(case_id, RATIO_SIDE, body.side)
     return _ratio(case_id, record, snapshot)
