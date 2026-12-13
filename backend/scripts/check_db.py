@@ -20,14 +20,13 @@ from dotenv import dotenv_values
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
+from app.db.case_record import OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_NOTICE  # noqa: E402
 from app.db.db_url import ENV_KEY, is_postgres_url, normalize  # noqa: E402
 
 OLD_KEY = "SUPABASE_SECRET_KEY"
-ADD_CONTENT_SQL = ("  alter table accident.case_files add column if not exists content bytea;\n"
-                   "  alter table accident.case_files alter column storage_path drop not null;")
 ADD_LAST_SEEN_SQL = "  alter table accident.auth_sessions add column if not exists last_seen_at timestamptz;"
 # Columns added after the first schema: (table, column)
-NEWER_COLUMNS = (("case_files", "content"), ("auth_sessions", "last_seen_at"))
+NEWER_COLUMNS = (("auth_sessions", "last_seen_at"),)
 
 
 def check(url):
@@ -45,6 +44,9 @@ def check(url):
             found = {tuple(row) for row in connection.execute("""select table_name::text, column_name::text
                 from information_schema.columns where table_schema = 'accident'""")}
             missing = {column for column in NEWER_COLUMNS if column not in found}
+            # 사건 표가 예전 구조면 서버가 켜질 때 한 번 초기화한다(postgres_store.reset_old_case_tables)
+            if {table for table, _ in found} & set(OLD_CASE_TABLES) or set(OLD_CASE_COLUMNS) & found:
+                missing.add(("old", "case_tables"))
     except psycopg.Error as error:
         message = (str(error).strip().splitlines() or [type(error).__name__])[0][:200]
         if len(password) >= 4:  # shorter strings would also mask unrelated text
@@ -147,9 +149,8 @@ def main(argv=None):
         print("[저장소] 로그인 세션의 마지막 사용 시각 칸이 없어 로그인할 수 없습니다. SQL Editor에서 한 번 실행해 주세요:")
         print(ADD_LAST_SEEN_SQL)
         return 1
-    if ("case_files", "content") in missing:
-        print("[저장소] 주의: 원본 파일 칸이 없어 파일 업로드와 다운로드가 실패합니다. SQL Editor에서 한 번 실행해 주세요:")
-        print(ADD_CONTENT_SQL)
+    if ("old", "case_tables") in missing:
+        print(f"[저장소] 주의: 서버가 켜지면 {RESET_NOTICE.replace('초기화하고 새 구조로 만들었습니다', '초기화하고 새 구조로 만듭니다')}")
     return 0
 
 

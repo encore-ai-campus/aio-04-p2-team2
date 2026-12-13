@@ -27,6 +27,7 @@ elif is_postgres_url(_url):
     from . import postgres_store as _selected
     try:
         _selected.check_connection()
+        _selected.reset_old_case_tables()  # 예전 구조면 한 번 초기화(로그인 정보는 그대로)
     except RuntimeError as error:
         _stop(str(error))
     _selected.warm_up()  # opens the pool in the background while the server starts

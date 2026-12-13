@@ -73,7 +73,7 @@ Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 �
 
 같은 DB를 쓰는 모든 서버에는 **동일한 키**를 설정합니다. 키를 잃으면 앱 DB의 이메일 사본과 저장된 세션 토큰을 복호화할 수 없습니다. 이 키는 Supabase의 `auth.users.email`을 암호화하는 설정은 아닙니다.
 
-**SQL Editor → New query**에서 `supabase/accident_schema.sql`의 전체 내용을 붙여넣고 **Run**을 누릅니다. 이후 **Database → Tables**에서 `accident` 스키마의 사건·프로필·세션·간편로그인 연결 테이블을 확인합니다. 공유 DB에서는 팀원 한 사람이 실행하면 됩니다. 기존 사건 테이블을 지우지 않습니다. 로컬 SQLite는 테이블을 자동 생성합니다. Auth 메뉴 설정이나 `.env` 작성만으로 이 SQL이 자동 실행되지는 않습니다.
+**SQL Editor → New query**에서 `supabase/accident_schema.sql`의 전체 내용을 붙여넣고 **Run**을 누릅니다. 이후 **Database → Tables**에서 `accident` 스키마의 사건·프로필·세션·간편로그인 연결 테이블을 확인합니다. 공유 DB에서는 팀원 한 사람이 실행하면 됩니다. 이미 있는 테이블은 건드리지 않습니다. 로컬 SQLite는 테이블을 자동 생성합니다. Auth 메뉴 설정이나 `.env` 작성만으로 이 SQL이 자동 실행되지는 않습니다.
 
 ### 7. 로컬에서 확인
 
@@ -138,12 +138,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 
 이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 서버가 시작되지 않습니다. 기록이 각자 컴퓨터에 흩어지지 않도록 로컬 저장으로 넘어가지 않습니다.
 
-이미 쓰던 프로젝트는 원본 파일 칸 추가를 위해 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행합니다. 실행 전에는 파일 업로드·다운로드가 실패합니다.
-
-```sql
-alter table accident.case_files add column if not exists content bytea;
-alter table accident.case_files alter column storage_path drop not null;
-```
+사건 표가 예전 구조(게시글 공유·신고 표, 사고일 기준 순번 표 등이 남아 있음)이면 **서버가 처음 켜질 때 사건 데이터를 한 번 초기화**하고 사건 표를 새 구조로 다시 만듭니다. 사건·자료·공유·소통공간 데이터는 지워지고 되돌릴 수 없으며, **로그인 정보(`auth_users`, `auth_sessions`, `auth_social_links`)는 그대로 둡니다.** 로그에 `[저장소] 사건 표가 예전 구조라 사건 데이터를 초기화…`가 한 번 찍히고, 그 뒤로는 다시 일어나지 않습니다. 같은 DB를 쓰는 서버 중 가장 먼저 켜진 한 대만 처리합니다. 로컬 SQLite(`DMA_LOCAL_DB=1`)도 같은 방식으로 처리하고 원본 파일 폴더(`backend/.uploads/`)도 지웁니다.
 
 로그인 세션의 7일 미사용 만료를 위해 아래도 한 번 실행합니다. 이 칸이 없으면 `run.bat`이 SQL을 안내하고 서버를 켜지 않습니다.
 
@@ -153,9 +148,7 @@ alter table accident.auth_sessions add column if not exists last_seen_at timesta
 
 새 Supabase 프로젝트를 만들 때에는 `supabase/accident_schema.sql` 전체를 SQL Editor에서 실행합니다. Data API 노출이나 Storage 버킷은 필요하지 않습니다.
 
-기존 로컬 SQLite 사건을 Supabase로 복사할 때는 `.venv/Scripts/python.exe backend/scripts/migrate_sqlite_to_supabase.py`로 대상 수를 확인하고 `--apply`를 붙여 복사합니다. 로컬 원본은 유지됩니다.
-
-`run.bat`의 서버는 `Ctrl+C` 또는 창을 닫으면 종료됩니다. 종료 후에는 키를 누를 때까지 로그 창이 남습니다. `run.bat -SkipBuild`로 화면 빌드를 생략하거나 `run.bat -Port 8001`로 포트를 바꿀 수 있습니다. 같은 포트에 이전 DMA 서버가 남아 있으면 그 서버를 종료하고 새로 켭니다. 다른 프로그램이 포트를 쓰고 있으면 종료하지 않고 안내만 표시합니다. 서버를 켜기 전에 `.env`의 Supabase DB에 연결해 보고 접속 호스트와 왕복 시간을 표시합니다. 연결이 안 되거나 `accident` 스키마가 없으면 서버를 켜지 않고 이유를 보여 주며, 원본 파일 칸(`content`)이 없으면 실행할 SQL을 안내합니다. `run.ps1`도 같은 기능을 제공합니다.
+`run.bat`의 서버는 `Ctrl+C` 또는 창을 닫으면 종료됩니다. 종료 후에는 키를 누를 때까지 로그 창이 남습니다. `run.bat -SkipBuild`로 화면 빌드를 생략하거나 `run.bat -Port 8001`로 포트를 바꿀 수 있습니다. 같은 포트에 이전 DMA 서버가 남아 있으면 그 서버를 종료하고 새로 켭니다. 다른 프로그램이 포트를 쓰고 있으면 종료하지 않고 안내만 표시합니다. 서버를 켜기 전에 `.env`의 Supabase DB에 연결해 보고 접속 호스트와 왕복 시간을 표시합니다. 연결이 안 되거나 `accident` 스키마가 없으면 서버를 켜지 않고 이유를 보여 줍니다. 사건 표가 예전 구조이면 서버가 켜질 때 사건 데이터를 초기화한다고 미리 알려 줍니다. `run.ps1`도 같은 기능을 제공합니다.
 
 이미 서버가 켜져 있으면 Python 코드 변경 사항은 서버를 다시 실행해야 반영된다. 새 화면에서 사건 등록 시 `이전 버전 서버` 오류가 나오면 기존 서버를 종료하고 위 명령을 다시 실행하거나 `-Port 8001`로 실행한 주소에 접속한다.
 
@@ -206,11 +199,10 @@ Free 플랜은 15분 동안 요청이 없으면 잠들고, 깨는 데 약 1분 �
 - `setup.bat`: 로컬 설치와 선택적 DB 접속 URL 입력
 - `run.bat`, `run.ps1`: 같은 `.venv`를 사용하는 Windows 실행 스크립트
 - `backend/tests/`: 백엔드 기능 테스트
-- `backend/scripts/migrate_sqlite_to_supabase.py`: 기존 SQLite 사건을 Supabase로 복사
 
 ## 확인한 것 / 못한 것
-- 확인: 서버 계산(12분, 5,000원, 5일), 화면 표시, 유형 고르기와 확인 버튼.
-- 개발 환경에서 확인: Supabase 사건 저장·입력·파일 업로드·교체·다운로드·삭제, 공유 링크, 로컬 사건 이전, 앱 API에서 목록·상세·파일 다운로드.
+- 확인: 서버 금액 계산(견적 항목 합계와 문서 합계 대조), 화면 표시, 유형 고르기와 확인 버튼.
+- 개발 환경에서 확인: Supabase 사건 저장·입력·파일 업로드·교체·다운로드·삭제, 공유 링크, 앱 API에서 목록·상세·파일 다운로드.
 - 미확인: 실제 제공자 앱 키를 사용하는 로그인, 외부 LLM 호출, 사용자별 RLS 정책. OAuth 콜백은 제공자 응답 모의 테스트로 확인했습니다.
 - 키와 주소는 최상단 `.env`에만 적는다. 코드는 환경변수만 읽으므로 직접 실행할 때 `.env`가 있으면 `--env-file ../.env`로 켜야 설정이 적용된다(python-dotenv 필요).
 

@@ -407,30 +407,6 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(removed.status_code, 200)
         self.assertEqual(TestClient(app).get(files_url).json()["attachments"], [])
 
-    def test_community_migration_keeps_legacy_post_and_comments(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "legacy.sqlite3"
-            with patch.object(sqlite_store, "DB_PATH", path):
-                with closing(sqlite3.connect(path)) as database, database:
-                    database.executescript("""
-                        create table bang_posts (id integer primary key, case_id text, section text,
-                            text text, created_at text);
-                        create table bang_comments (id integer primary key, post_id integer,
-                            text text, created_at text);
-                    """)
-                    database.execute("insert into bang_posts values (1, 'legacy', 'Q&A', ?, ?)",
-                                     ("첫 줄\n본문", "2026-11-17T00:00:00+00:00"))
-                    database.execute("insert into bang_comments values (1, 1, ?, ?)",
-                                     ("기존 댓글", "2026-11-17T00:00:00+00:00"))
-                post = sqlite_store.list_bang_posts("legacy", "Q&A")[0]
-                self.assertEqual((post["title"], post["text"], post["comment_count"]), ("", "첫 줄\n본문", 1))
-                self.assertIsNone(post["author_id"])
-                self.assertFalse(sqlite_store.delete_bang_post("legacy", 1, "user1"))
-                comment = sqlite_store.list_bang_comments("legacy", 1)[0]
-                self.assertEqual((comment["text"], comment["author_id"]), ("기존 댓글", None))
-                self.assertFalse(sqlite_store.update_bang_comment("legacy", 1, 1, "user1", "변경"))
-                self.assertFalse(sqlite_store.delete_bang_comment("legacy", 1, 1, "user1"))
-
     def test_community_posts_and_comments_survive_a_new_process(self):
         client = _client()
         case = _community_case(client, "게시판 저장 확인")
@@ -747,18 +723,36 @@ class CreatedCaseTest(unittest.TestCase):
         saved = store.get_created_case(cases[0]["id"])
         self.assertEqual((saved["accident_date"], saved["case_number"]), ("2000-01-15", cases[0]["case_number"]))
 
-    def test_old_accident_date_numbers_are_renumbered_by_created_day_once(self):
-        with sqlite_store._db() as connection:
-            for index, created_at in enumerate(["2001-03-01T02:00:00+00:00", "2001-03-01T05:00:00+00:00", "2001-03-01T16:00:00+00:00"]):
-                connection.execute("insert into created_cases(id, title, accident_date, created_at, owner_id, case_number) values(?, ?, ?, ?, ?, ?)",
-                                   (f"CASE-OLD{index}", "예전 사건", "2000-12-25", created_at, "olduser", f"20001225-{index + 1:05d}"))
-            connection.execute("drop table case_number_daily")  # 예전 버전 DB처럼 만든다
-        with sqlite_store._db():
-            pass
-        numbers = {row["id"]: row["case_number"] for row in store.list_created_cases("olduser")}
-        self.assertEqual(numbers, {"CASE-OLD0": "20010301-00001", "CASE-OLD1": "20010301-00002", "CASE-OLD2": "20010302-00001"})
-        with patch.object(sqlite_store, "datetime", _FixedClock("2001-03-01T07:00:00+00:00")):
-            self.assertEqual(store.create_case("이어서", "2000-12-25", "olduser")["case_number"], "20010301-00003")
+    def test_old_case_tables_are_reset_once_and_logins_are_kept(self):
+        """예전 구조(신고 표·deleted_at 칸 등)면 처음 열 때 사건 데이터와 원본 파일만 지우고 로그인 표는 남긴다."""
+        with tempfile.TemporaryDirectory() as folder:
+            path, uploads = Path(folder) / "old.sqlite3", Path(folder) / "uploads"
+            (uploads / "CASE-OLD").mkdir(parents=True)
+            (uploads / "CASE-OLD" / "file").write_bytes(b"x")
+            with closing(sqlite3.connect(path)) as database, database:
+                database.executescript("""
+                    create table auth_users (id text primary key, provider text not null, provider_user_id text not null,
+                        email_ciphertext blob not null, nickname text, nickname_key text unique, created_at text not null);
+                    insert into auth_users values ('u1', 'email', 'p1', x'00', '사라', null, '2026-12-01');
+                    create table created_cases (id text primary key, title text, accident_date text, created_at text,
+                        owner_id text, case_number text);
+                    insert into created_cases values ('CASE-OLD', '예전', '2026-12-01', '2026-12-01', 'u1', '20261201-00001');
+                    create table bang_posts (id integer primary key, case_id text, section text, text text,
+                        created_at text, deleted_at text);
+                    create table bang_post_reports (post_id integer, reporter_id text, reason text, created_at text);
+                """)
+            with patch.object(sqlite_store, "DB_PATH", path), patch.object(sqlite_store, "UPLOAD_DIR", uploads):
+                self.assertEqual(sqlite_store.list_created_cases("u1"), [])
+                with sqlite_store._db() as connection:
+                    self.assertEqual(connection.execute("select nickname from auth_users").fetchone()[0], "사라")
+                    self.assertIsNone(connection.execute("select 1 from sqlite_master where name = 'bang_post_reports'").fetchone())
+                    self.assertNotIn("deleted_at", {row[1] for row in connection.execute("pragma table_info(bang_posts)")})
+                self.assertFalse(uploads.exists())
+                case = sqlite_store.create_case("새 사건", "2026-12-01", "u1")  # 새 구조로 정상 동작
+                self.assertEqual([row["id"] for row in sqlite_store.list_created_cases("u1")], [case["id"]])
+                with sqlite_store._db():  # 두 번째로 열 때는 지우지 않는다
+                    pass
+                self.assertEqual(len(sqlite_store.list_created_cases("u1")), 1)
 
     def test_accident_date_edit_keeps_number_and_preserves_sharing(self):
         client = _client()

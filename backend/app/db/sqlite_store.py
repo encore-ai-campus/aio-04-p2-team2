@@ -4,15 +4,39 @@ import json
 import hashlib
 import os
 import secrets
+import shutil
 import sqlite3
+import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from .case_record import case_number, created_day, validate_accident_date
+from .case_record import (CASE_TABLES, OLD_CASE_COLUMNS, OLD_CASE_TABLES, RESET_NOTICE, case_number, created_day,
+                          validate_accident_date)
 from .email_crypto import decrypt_share_token, encrypt_share_token
 
 DB_PATH = Path(os.getenv("DEMO_DB_PATH", Path(__file__).resolve().parents[2] / ".demo_state.sqlite3"))
 UPLOAD_DIR = Path(os.getenv("DEMO_UPLOAD_DIR", Path(__file__).resolve().parents[2] / ".uploads"))
+
+
+_old_checked = set()
+
+
+def _reset_old_case_tables(connection):
+    """DB 파일마다 프로세스에서 한 번: 사건 표가 예전 구조면 사건 데이터와 원본 파일을 지운다. 로그인 표는 남긴다."""
+    if DB_PATH in _old_checked:
+        return
+    tables = {row[0] for row in connection.execute("select name from sqlite_master where type = 'table'")}
+    old = bool(tables & set(OLD_CASE_TABLES)) or any(
+        table in tables and column in {row[1] for row in connection.execute(f"pragma table_info({table})")}
+        for table, column in OLD_CASE_COLUMNS)
+    if old:
+        connection.commit()
+        for table in CASE_TABLES:
+            connection.execute(f"drop table if exists {table}")
+        connection.commit()
+        shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
+        print(f"[저장소] {RESET_NOTICE}", file=sys.stderr, flush=True)
+    _old_checked.add(DB_PATH)
 
 
 @contextmanager
@@ -21,19 +45,6 @@ def _db():
     connection = sqlite3.connect(DB_PATH, timeout=10)
     connection.row_factory = sqlite3.Row
     try:
-        connection.execute("""create table if not exists created_cases (
-            id text primary key,
-            title text not null,
-            accident_date text not null,
-            created_at text not null
-        )""")
-        if "owner_id" not in {row[1] for row in connection.execute("pragma table_info(created_cases)")}:
-            connection.execute("alter table created_cases add column owner_id text")
-        if "case_number" not in {row[1] for row in connection.execute("pragma table_info(created_cases)")}:
-            connection.execute("alter table created_cases add column case_number text")
-        connection.execute("create unique index if not exists created_cases_case_number_idx on created_cases(case_number)")
-        if not connection.execute("select 1 from sqlite_master where type = 'table' and name = 'case_number_daily'").fetchone():
-            _renumber_by_created_day(connection)
         connection.execute("""create table if not exists auth_users (
             id text primary key, provider text not null, provider_user_id text not null,
             email_ciphertext blob not null, nickname text, nickname_key text unique, created_at text not null,
@@ -48,127 +59,49 @@ def _db():
         connection.execute("""create table if not exists auth_social_links (
             user_id text not null references auth_users(id), provider text not null,
             identity_id text not null unique, primary key(user_id, provider))""")
-        connection.execute("""create table if not exists share_links (
-            token_hash text primary key, case_id text not null, created_at text not null,
-            label text not null default '기존 공유 링크', token_ciphertext blob, revoked_at text)""")
-        share_columns = {row[1] for row in connection.execute("pragma table_info(share_links)")}
-        for name, definition in (("label", "text not null default '기존 공유 링크'"),
-                                 ("token_ciphertext", "blob"), ("revoked_at", "text")):
-            if name not in share_columns:
-                connection.execute(f"alter table share_links add column {name} {definition}")
-        connection.execute("""create table if not exists case_inputs (
-            case_id text primary key references created_cases(id),
-            data text not null,
-            updated_at text not null
-        )""")
-        connection.execute("""create table if not exists case_files (
-            id text primary key,
-            case_id text not null references created_cases(id),
-            name text not null,
-            evidence_code text not null,
-            mime text not null,
-            size integer not null,
-            sha256 text not null,
-            created_at text not null
-        )""")
-        if "title" not in {row[1] for row in connection.execute("pragma table_info(case_files)")}:
-            connection.execute("alter table case_files add column title text not null default ''")
-        connection.execute("""create table if not exists case_estimates (
-            file_id text primary key,
-            case_id text not null,
-            data text not null,
-            confirmed_at text,
-            updated_at text not null
-        )""")
-        connection.execute("""create table if not exists case_node_reviews (
-            case_id text not null,
-            node_id text not null,
-            fingerprint text not null,
-            confirmed_at text not null,
-            primary key(case_id, node_id)
-        )""")
-        connection.execute("""create table if not exists bang_posts (
-            id integer primary key autoincrement,
-            case_id text not null references created_cases(id) on delete cascade,
-            section text not null,
-            title text not null default '',
-            author_id text,
-            text text not null,
-            created_at text not null,
-            edited_at text
-        )""")
-        post_columns = {row[1] for row in connection.execute("pragma table_info(bang_posts)")}
-        if not {"title", "author_id", "edited_at"} <= post_columns:
-            connection.execute("begin immediate")
-            post_columns = {row[1] for row in connection.execute("pragma table_info(bang_posts)")}
-            if "title" not in post_columns:
-                connection.execute("alter table bang_posts add column title text not null default ''")
-            if "author_id" not in post_columns:
-                connection.execute("alter table bang_posts add column author_id text")
-            if "edited_at" not in post_columns:
-                connection.execute("alter table bang_posts add column edited_at text")
-            connection.commit()
-        if "deleted_at" not in post_columns:
-            connection.execute("alter table bang_posts add column deleted_at text")
-        if "visible_to_all" not in post_columns:
-            connection.execute("alter table bang_posts add column visible_to_all integer not null default 0")
-        if "removed_at" not in post_columns:
-            connection.execute("alter table bang_posts add column removed_at text")
-        connection.execute("create index if not exists bang_posts_case_section_idx on bang_posts(case_id, section, id)")
-        connection.execute("""create table if not exists bang_comments (
-            id integer primary key autoincrement,
-            post_id integer not null references bang_posts(id) on delete cascade,
-            text text not null,
-            author_id text,
-            parent_id integer references bang_comments(id) on delete set null,
-            example_parent_id integer,
-            created_at text not null,
-            edited_at text
-        )""")
-        comment_columns = {row[1] for row in connection.execute("pragma table_info(bang_comments)")}
-        if not {"author_id", "parent_id", "example_parent_id", "edited_at"} <= comment_columns:
-            connection.execute("begin immediate")
-            comment_columns = {row[1] for row in connection.execute("pragma table_info(bang_comments)")}
-            if "author_id" not in comment_columns:
-                connection.execute("alter table bang_comments add column author_id text")
-            if "parent_id" not in comment_columns:
-                connection.execute("alter table bang_comments add column parent_id integer references bang_comments(id) on delete set null")
-            if "example_parent_id" not in comment_columns:
-                connection.execute("alter table bang_comments add column example_parent_id integer")
-            if "edited_at" not in comment_columns:
-                connection.execute("alter table bang_comments add column edited_at text")
-            connection.commit()
-        connection.execute("create index if not exists bang_comments_post_idx on bang_comments(post_id, id)")
-        connection.execute("create index if not exists bang_comments_parent_idx on bang_comments(parent_id)")
-        connection.execute("""create table if not exists bang_attachments (
-            id integer primary key autoincrement,
-            post_id integer not null references bang_posts(id) on delete cascade,
-            name text not null,
-            mime text not null,
-            content blob not null
-        )""")
-        connection.execute("create index if not exists bang_attachments_post_idx on bang_attachments(post_id, id)")
-        connection.execute("""create table if not exists bang_post_shares (
-            token_hash text primary key,
-            post_id integer not null references bang_posts(id) on delete cascade,
-            source_share_hash text
-        )""")
-        connection.execute("create index if not exists bang_post_shares_post_idx on bang_post_shares(post_id)")
-        connection.execute("""create table if not exists bang_post_reports (
-            post_id integer not null references bang_posts(id) on delete cascade,
-            reporter_id text not null,
-            reason text not null,
-            created_at text not null,
-            primary key(post_id, reporter_id)
-        )""")
-        connection.execute("""create table if not exists bang_comment_reports (
-            post_id integer not null references bang_posts(id) on delete cascade,
-            comment_key text not null,
-            reporter_id text not null,
-            reason text not null,
-            created_at text not null,
-            primary key(post_id, comment_key, reporter_id)
-        )""")
+        _reset_old_case_tables(connection)
+        # 사건 데이터(예전 구조면 위에서 한 번 지우고 아래에서 새 구조로 만든다)
+        # 사건번호: 데이터를 만든 날(한국 시간)-그날의 순번 5자리. 예) 20261213-00001
+        connection.executescript("""
+            create table if not exists created_cases (
+                id text primary key, title text not null, accident_date text not null,
+                case_number text not null unique, created_at text not null, owner_id text);
+            create table if not exists case_number_daily (created_on text primary key, last_value integer not null);
+            create table if not exists case_inputs (
+                case_id text primary key references created_cases(id), data text not null, updated_at text not null);
+            create table if not exists case_files (
+                id text primary key, case_id text not null references created_cases(id), name text not null,
+                title text not null default '', evidence_code text not null, mime text not null,
+                size integer not null, sha256 text not null, created_at text not null);
+            create table if not exists case_estimates (
+                file_id text primary key, case_id text not null, data text not null,
+                confirmed_at text, updated_at text not null);
+            create table if not exists case_node_reviews (
+                case_id text not null, node_id text not null, fingerprint text not null,
+                confirmed_at text not null, primary key(case_id, node_id));
+            create table if not exists share_links (
+                token_hash text primary key, case_id text not null, created_at text not null,
+                label text not null, token_ciphertext blob not null, revoked_at text);
+            create table if not exists bang_posts (
+                id integer primary key autoincrement,
+                case_id text not null references created_cases(id) on delete cascade,
+                section text not null, title text not null default '', author_id text, text text not null,
+                visible_to_all integer not null default 0, created_at text not null, edited_at text, removed_at text);
+            create index if not exists bang_posts_case_section_idx on bang_posts(case_id, section, id);
+            create table if not exists bang_comments (
+                id integer primary key autoincrement,
+                post_id integer not null references bang_posts(id) on delete cascade,
+                text text not null, author_id text,
+                parent_id integer references bang_comments(id) on delete set null,
+                example_parent_id integer, created_at text not null, edited_at text);
+            create index if not exists bang_comments_post_idx on bang_comments(post_id, id);
+            create index if not exists bang_comments_parent_idx on bang_comments(parent_id);
+            create table if not exists bang_attachments (
+                id integer primary key autoincrement,
+                post_id integer not null references bang_posts(id) on delete cascade,
+                name text not null, mime text not null, content blob not null);
+            create index if not exists bang_attachments_post_idx on bang_attachments(post_id, id);
+        """)
         yield connection
         connection.commit()
     finally:
@@ -219,25 +152,6 @@ def create_case(title: str, accident_date: str, owner_id: str | None):
     return record
 
 
-def _renumber_by_created_day(connection):
-    """한 번만: 예전(사고일 기준) 번호를 만든 날 기준으로 다시 매기고, 날짜별 마지막 순번 표를 만든다."""
-    connection.commit()
-    connection.execute("begin immediate")  # 다른 연결이 동시에 하지 않게 잠그고 다시 확인한다
-    if connection.execute("select 1 from sqlite_master where type = 'table' and name = 'case_number_daily'").fetchone():
-        connection.commit()
-        return
-    connection.execute("create table case_number_daily (created_on text primary key, last_value integer not null)")
-    rows = connection.execute("select id, created_at from created_cases order by created_at, id").fetchall()
-    connection.execute("update created_cases set case_number = null")
-    last = {}
-    for row in rows:
-        day = created_day(row["created_at"])
-        last[day] = last.get(day, 0) + 1
-        connection.execute("update created_cases set case_number = ? where id = ?", (case_number(day, last[day]), row["id"]))
-    connection.executemany("insert into case_number_daily(created_on, last_value) values(?, ?)", list(last.items()))
-    connection.commit()  # 아래 스키마 정리가 'begin immediate'로 새 트랜잭션을 연다
-
-
 def _next_case_sequence(connection, day):
     row = connection.execute("""insert into case_number_daily(created_on, last_value) values(?, 1)
         on conflict(created_on) do update set last_value = last_value + 1
@@ -261,7 +175,7 @@ def list_bang_posts(case_id, section, *, include_section=None):
             (select count(*) from bang_comments where post_id = p.id) as comment_count
             from bang_posts p left join auth_users u on u.id = p.author_id
             left join share_links sl on sl.token_hash = substr(p.author_id, 7)
-            where p.case_id = ? and p.section in (?, ?) and p.deleted_at is null order by p.id desc""",
+            where p.case_id = ? and p.section in (?, ?) order by p.id desc""",
             (case_id, section, include_section or section)).fetchall()
     return [dict(row) for row in rows]
 
@@ -270,7 +184,7 @@ def add_bang_post(case_id, section, title, text, author_id, limit, *, attachment
     now = datetime.now(timezone.utc).isoformat()
     with _db() as connection:
         post = connection.execute("""insert into bang_posts(case_id, section, title, text, author_id, created_at)
-            select ?, ?, ?, ?, ?, ? where (select count(*) from bang_posts where case_id = ? and section = ? and deleted_at is null) < ?
+            select ?, ?, ?, ?, ?, ? where (select count(*) from bang_posts where case_id = ? and section = ?) < ?
             returning id""", (case_id, section, title, text, author_id, now, case_id, section, limit)).fetchone()
         if not post:
             return False
@@ -283,7 +197,7 @@ def add_bang_post(case_id, section, title, text, author_id, limit, *, attachment
 def list_bang_attachments(case_id, post_id):
     with _db() as connection:
         rows = connection.execute("""select a.id, a.name, a.mime, length(a.content) as size from bang_attachments a
-            join bang_posts p on p.id = a.post_id where p.case_id = ? and p.id = ? and p.deleted_at is null order by a.id""",
+            join bang_posts p on p.id = a.post_id where p.case_id = ? and p.id = ? order by a.id""",
             (case_id, post_id)).fetchall()
     return [dict(row) for row in rows]
 
@@ -291,7 +205,7 @@ def list_bang_attachments(case_id, post_id):
 def get_bang_attachment(case_id, post_id, attachment_id):
     with _db() as connection:
         row = connection.execute("""select a.name, a.mime, a.content from bang_attachments a
-            join bang_posts p on p.id = a.post_id where p.case_id = ? and p.id = ? and a.id = ? and p.deleted_at is null""",
+            join bang_posts p on p.id = a.post_id where p.case_id = ? and p.id = ? and a.id = ?""",
             (case_id, post_id, attachment_id)).fetchone()
     return dict(row) if row else None
 
@@ -303,7 +217,7 @@ def get_bang_post(case_id, post_id):
             (select count(*) from bang_comments where post_id = p.id) as comment_count
             from bang_posts p left join auth_users u on u.id = p.author_id
             left join share_links sl on sl.token_hash = substr(p.author_id, 7)
-            where p.case_id = ? and p.id = ? and p.deleted_at is null""",
+            where p.case_id = ? and p.id = ?""",
             (case_id, post_id)).fetchone()
     return dict(row) if row else None
 
@@ -311,7 +225,7 @@ def get_bang_post(case_id, post_id):
 def update_bang_post(case_id, post_id, author_id, title, text):
     with _db() as connection:
         row = connection.execute("""update bang_posts set title = ?, text = ?, edited_at = ?
-            where case_id = ? and id = ? and author_id = ? and deleted_at is null and removed_at is null returning edited_at""",
+            where case_id = ? and id = ? and author_id = ? and removed_at is null returning edited_at""",
             (title, text, datetime.now(timezone.utc).isoformat(), case_id, post_id, author_id)).fetchone()
     return row["edited_at"] if row else None
 
@@ -319,7 +233,7 @@ def update_bang_post(case_id, post_id, author_id, title, text):
 def update_bang_post_with_attachments(case_id, post_id, author_id, title, text, keep_ids, attachments):
     with _db() as connection:
         post = connection.execute("""select id from bang_posts where case_id = ? and id = ?
-            and author_id = ? and deleted_at is null and removed_at is null""", (case_id, post_id, author_id)).fetchone()
+            and author_id = ? and removed_at is null""", (case_id, post_id, author_id)).fetchone()
         if not post:
             return None
         existing = connection.execute("select id, length(content) as size from bang_attachments where post_id = ?",
@@ -345,25 +259,23 @@ def delete_bang_post(case_id, post_id, author_id):
     SQLite는 외래키 연쇄 삭제가 꺼져 있어 딸린 기록을 직접 지운다."""
     with _db() as connection:
         found = connection.execute("""select id from bang_posts where case_id = ? and id = ? and author_id = ?
-            and deleted_at is null and removed_at is null""", (case_id, post_id, author_id)).fetchone()
+            and removed_at is null""", (case_id, post_id, author_id)).fetchone()
         if not found:
             return False
         others = connection.execute("""select 1 from bang_comments where post_id = ?
             and (author_id is null or author_id != ?) limit 1""", (post_id, author_id)).fetchone()
-        for table in ("bang_post_reports", "bang_post_shares", "bang_attachments"):
-            connection.execute(f"delete from {table} where post_id = ?", (post_id,))
+        connection.execute("delete from bang_attachments where post_id = ?", (post_id,))
         if others:
             return connection.execute("update bang_posts set title = '', text = '', removed_at = ? where id = ?",
                                       (datetime.now(timezone.utc).isoformat(), post_id)).rowcount == 1
-        for table in ("bang_comment_reports", "bang_comments"):
-            connection.execute(f"delete from {table} where post_id = ?", (post_id,))
+        connection.execute("delete from bang_comments where post_id = ?", (post_id,))
         return connection.execute("delete from bang_posts where id = ?", (post_id,)).rowcount == 1
 
 
 def set_bang_post_visibility(case_id, post_id, visible):
     with _db() as connection:
         return connection.execute("""update bang_posts set visible_to_all = ?
-            where case_id = ? and id = ? and author_id like 'share:%' and deleted_at is null""",
+            where case_id = ? and id = ? and author_id like 'share:%'""",
             (int(visible), case_id, post_id)).rowcount == 1
 
 
@@ -375,7 +287,7 @@ def list_bang_comments(case_id, post_id):
             from bang_posts p left join bang_comments c on c.post_id = p.id
             left join auth_users u on u.id = c.author_id
             left join share_links sl on sl.token_hash = substr(c.author_id, 7)
-            where p.case_id = ? and p.id = ? and p.deleted_at is null order by c.id""", (case_id, post_id)).fetchall()
+            where p.case_id = ? and p.id = ? order by c.id""", (case_id, post_id)).fetchall()
     return [dict(row) for row in rows if row["id"] is not None] if rows else None
 
 
@@ -383,7 +295,7 @@ def add_bang_comment(case_id, post_id, text, author_id, *, parent_id=None, examp
     now = datetime.now(timezone.utc).isoformat()
     with _db() as connection:
         row = connection.execute("""insert into bang_comments(post_id, text, author_id, created_at, parent_id, example_parent_id)
-            select p.id, ?, ?, ?, ?, ? from bang_posts p where p.case_id = ? and p.id = ? and p.deleted_at is null
+            select p.id, ?, ?, ?, ?, ? from bang_posts p where p.case_id = ? and p.id = ?
             and (? is null or exists(select 1 from bang_comments parent
                 where parent.id = ? and parent.post_id = p.id))
             returning id, text, author_id, parent_id, example_parent_id, created_at as at, edited_at,

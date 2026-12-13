@@ -28,3 +28,15 @@ def validate_accident_date(value: str) -> str:
     if parsed > date.today():
         raise ValueError("사고일은 미래일 수 없습니다")
     return value
+
+
+# 예전 구조로 만든 사건 표를 알아보는 표시. 하나라도 있으면 서버가 켜질 때 사건 데이터를 한 번 초기화한다
+# (로그인 표 auth_users·auth_sessions·auth_social_links는 남긴다). 새 구조는 이 표·칸을 만들지 않는다.
+OLD_CASE_TABLES = ("case_number_counters", "bang_post_shares", "bang_post_reports", "bang_comment_reports")
+OLD_CASE_COLUMNS = (("bang_posts", "deleted_at"), ("case_files", "storage_path"))
+# 초기화할 때 지우는 표. 참조하는 표가 앞에 온다(SQLite는 외래키 연쇄 삭제가 꺼져 있다).
+CASE_TABLES = ("bang_comment_reports", "bang_post_reports", "bang_post_shares",
+               "bang_attachments", "bang_comments", "bang_posts",
+               "share_links", "case_node_reviews", "case_estimates", "case_files", "case_inputs",
+               "case_number_counters", "case_number_daily", "created_cases")
+RESET_NOTICE = "사건 표가 예전 구조라 사건 데이터를 초기화하고 새 구조로 만들었습니다(로그인 정보는 그대로)"
