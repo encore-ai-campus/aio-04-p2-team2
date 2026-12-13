@@ -42,6 +42,13 @@ class RuleBasedTest(unittest.TestCase):
         self.assertEqual([(e["when"], e["clock"]) for e in result["events"]], [("2026-12-05", "08:20"), ("2026-12-07", "")])
         self.assertTrue(all(e["certainty"] == "적힌 날짜" and e["doc"] == agent.STATEMENT_NAME for e in result["events"]))
 
+    def test_evening_and_night_words_mean_pm(self):
+        """'저녁 6시 40분'은 18:40, '밤 11시'는 23:00. 인용 확인도 같은 말을 알아본다."""
+        rows = agent.rule_events({"메모": "2026년 12월 5일 저녁 6시 40분쯤 사고. 밤 11시에 귀가. 아침 7시 출발."}, "2026-12-05")
+        self.assertEqual([row["time"] for row in rows], ["18:40", "23:00", "07:00"])
+        self.assertTrue(agent.time_written("저녁 6시 40분쯤", "18:40"))
+        self.assertFalse(agent.time_written("아침 6시 40분쯤", "18:40"))
+
     def test_no_sources(self):
         with self.assertRaises(ValueError):
             agent.run("2026-12-05", {})

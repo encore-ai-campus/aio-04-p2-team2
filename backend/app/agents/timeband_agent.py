@@ -21,6 +21,7 @@ MAX_SOURCES = 10
 MAX_CHARS = 6000
 MAX_EVENTS = 20
 STATEMENT_NAME = "사고 경위(입력)"
+PM_WORDS = ("오후", "저녁", "밤")  # 이 말이 붙은 1~11시는 오후로 본다(낮 12시는 그대로)
 
 SYSTEM = (
     "아래 자료들에서 날짜나 시각이 글로 적힌 사건만 찾는다. 날짜·시각이 없는 문장은 고르지 않는다. "
@@ -110,14 +111,15 @@ def time_written(quote, hhmm):
         patterns.append(f"{h}시")
     if h > 12:
         h12 = h - 12
-        patterns += [f"오후{h12}시{mi}분", f"오후{h12}시{mi:02}분", f"오후{h12}:{mi:02}"] + ([f"오후{h12}시"] if mi == 0 else [])
+        for word in PM_WORDS:
+            patterns += [f"{word}{h12}시{mi}분", f"{word}{h12}시{mi:02}분", f"{word}{h12}:{mi:02}"] + ([f"{word}{h12}시"] if mi == 0 else [])
     return any(p in q for p in patterns)
 
 
 # ---------- 규칙 기반 (키가 없거나 AI가 실패할 때) ----------
 
 _DATE = re.compile(r"(20\d{2})\s*[-./년]\s*(\d{1,2})\s*[-./월]\s*(\d{1,2})|(\d{1,2})\s*월\s*(\d{1,2})\s*일")
-_TIME = re.compile(r"(\d{1,2}):(\d{2})|(오전|오후)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
+_TIME = re.compile(r"(\d{1,2}):(\d{2})|(오전|오후|아침|새벽|낮|저녁|밤)?\s*(\d{1,2})\s*시(?:\s*(\d{1,2})\s*분)?")
 
 
 def _sentences(text):
@@ -147,7 +149,7 @@ def rule_events(sources, accident_date):
                     h, mi = int(t.group(1)), int(t.group(2))
                 else:
                     h, mi = int(t.group(4)), int(t.group(5) or 0)
-                    if t.group(3) == "오후" and h < 12:
+                    if t.group(3) in PM_WORDS and h < 12:
                         h += 12
                 if 0 <= h < 24 and 0 <= mi < 60:
                     hhmm = f"{h:02}:{mi:02}"
