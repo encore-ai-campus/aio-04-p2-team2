@@ -4,7 +4,7 @@ import SharedCaseView from './pages/SharedCaseView.jsx'
 import { SessionBar } from './features/session/SessionBar.jsx'
 import { completeSocialLogin, IdentitySettings, LoginScreen, NicknameSetup } from './features/session/LoginScreen.jsx'
 import CarLoader from './components/CarLoader.jsx'
-import { Breadcrumb, ChevronRight, FieldError, PlusIcon } from './components/ui.jsx'
+import { Breadcrumb, ChevronRight, FieldError, PlusIcon, confirmDialog } from './components/ui.jsx'
 const SERVER_ERROR = '서버(FastAPI)에 연결하지 못했습니다. 백엔드를 먼저 켜 주십시오.'
 
 // 메일의 [확인하고 로그인] 링크는 /api/auth/email/confirm 을 거쳐 토큰을 주소의 # 뒤(서버로 가지 않음)에 실어 온다.
@@ -93,6 +93,7 @@ function PrivateApp() {
     }).then(j => j && setList(j.cases)).catch(cause => setErr(cause instanceof TypeError ? SERVER_ERROR : cause.message))
   }, [user?.id, user?.nickname])
   const switchAccount = async () => {
+    if (!await confirmDialog({ title: '로그아웃할까요?', action: '로그아웃' })) return
     await fetch('/api/session', { method: 'DELETE' })
     setUser(null); setList(null); setCaseId(null); setScreen('landing')
   }

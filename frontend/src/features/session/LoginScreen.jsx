@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import CarLoader from '../../components/CarLoader.jsx'
 import { FieldError } from '../../components/ui.jsx'
-import { ChevronLeft } from '../../components/ui.jsx'
+import { ChevronLeft, confirmDialog } from '../../components/ui.jsx'
 
 const PROVIDERS = [['google', 'Google']]
 // 제공자 공식 마크. 간편로그인 버튼에서만 쓴다.
@@ -234,6 +234,10 @@ export function IdentitySettings({ user, onBack }) {
     }
   }, [])
   const startUnlink = async provider => {
+    const label = PROVIDERS.find(([id]) => id === provider)?.[1] || provider
+    if (!await confirmDialog({ title: `${label} 연결을 해제할까요?`,
+      body: `${user.email}로 확인 메일을 보냅니다. 메일의 [요청 확인하기]를 클릭하셔야 해제가 됩니다.`,
+      action: '해제 메일 보내기', danger: true })) return
     setBusy(true); setError('')
     try { await post('/api/auth/unlink/start', { provider }); setNotice(`${user.email}로 메일을 보냈습니다. 메일의 [요청 확인하기]를 누르면 해제됩니다.`) }
     catch (cause) { setError(cause.message) } finally { setBusy(false) }
