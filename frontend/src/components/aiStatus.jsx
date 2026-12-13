@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 let cached = null
 export const loadAiStatus = () => cached ??= fetch('/api/analysis/mode')
   .then(response => response.ok ? response.json() : {})
-  .then(result => ({ ready: Boolean(result.ai_ready), fake: Boolean(result.fake_ai) }))
-  .catch(() => ({ ready: false, fake: false }))
+  .then(result => ({ ready: Boolean(result.ai_ready), fake: Boolean(result.fake_ai), localDb: Boolean(result.local_db) }))
+  .catch(() => ({ ready: false, fake: false, localDb: false }))
 
 export function useAiStatus() {
   const [status, setStatus] = useState(null)

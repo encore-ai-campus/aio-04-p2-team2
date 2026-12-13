@@ -12,6 +12,7 @@ import threading
 from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, timezone
 from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
 
 import psycopg
 from psycopg.rows import dict_row
@@ -46,6 +47,18 @@ def _get_pool():
                                            "row_factory": dict_row, "connect_timeout": 10})
             atexit.register(_pool.close, timeout=2)
     return _pool
+
+
+def check_connection():
+    """Connect once at startup. Raises with the reason (password hidden) so the server does not start without Supabase."""
+    try:
+        psycopg.connect(URL, connect_timeout=10, prepare_threshold=None).close()
+    except psycopg.Error as error:
+        message = _first_line(error)
+        password = unquote(urlsplit(URL).password or "")
+        if len(password) >= 4:
+            message = message.replace(password, "***").replace(quote(password, safe=""), "***")
+        raise RuntimeError(f"Supabase DB 연결 실패로 서버를 시작하지 않습니다: {message}") from None
 
 
 def warm_up():

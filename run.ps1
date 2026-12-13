@@ -126,7 +126,7 @@ if (Test-Path -LiteralPath $envFile) {
     $serverArgs += @('--env-file', $envFile)
 }
 else {
-    Write-Host 'Root .env is missing; local SQLite will be used.'
+    Write-Host 'Root .env is missing; only DMA_LOCAL_DB=1 lets the server start on local SQLite.'
 }
 
 Write-Host "Open http://localhost:$Port (stop with Ctrl+C)"

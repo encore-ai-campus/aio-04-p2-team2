@@ -31,7 +31,7 @@ services:
         value: 3.12.15
       - key: TZ                # the server clock is UTC; Korea time (UTC+9) for accident dates and post times
         value: KST-9
-      - key: SUPABASE_URL      # Session pooler postgresql:// URL. Required: if empty the app falls back to SQLite on a disk that is wiped on every deploy
+      - key: SUPABASE_URL      # Session pooler postgresql:// URL. Required: the app refuses to start when it is empty or Supabase cannot be reached (DMA_LOCAL_DB=1 is refused on Render)
         sync: false
       - key: SUPABASE_AUTH_URL
         sync: false

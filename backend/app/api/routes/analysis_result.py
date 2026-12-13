@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from ...agents import causemap_agent, ratio_agent, scene_agent, timeband_agent
 from . import chart_candidate
+from ...db import store
 from ...db.store import case_snapshot, get_created_case, read_case_file, shared_case
 from ...services import analysis_memory as memory
 from ...services import draft_compare, estimate_check, fake_ai, ratio_table, scene_layout
@@ -356,4 +357,4 @@ def restore_previous(case_id: str):
 def analysis_mode():
     """AI를 쓸 수 있는지(키가 있거나 가짜 AI 모드)와 가짜 AI 모드인지 알려 준다. 키 값·사건 자료는 돌려주지 않는다."""
     fake = fake_ai.on()
-    return {"fake_ai": fake, "ai_ready": fake or bool(os.getenv("LLM_API_KEY"))}
+    return {"fake_ai": fake, "ai_ready": fake or bool(os.getenv("LLM_API_KEY")), "local_db": store.LOCAL}

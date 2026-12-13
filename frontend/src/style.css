@@ -524,3 +524,6 @@ select.select-field:focus-visible,.community-share-filter select:focus-visible{o
 .need-hint{margin:0;color:var(--sub);font-size:var(--fs-sm);line-height:1.5}
 .need-hint::before{content:"ⓘ ";color:var(--muted)}
 .community-post-removed{color:var(--sub);font-weight:500;font-style:normal}
+/* DMA_LOCAL_DB=1로 켠 서버: 로컬 SQLite에 저장 중임을 늘 보이게 한다 */
+.local-db-badge{display:inline-flex;align-items:center;min-height:24px;padding:0 var(--sp-2);margin-right:auto;margin-left:var(--sp-3);border:1px dashed var(--amber);border-radius:var(--r-full);background:var(--amber-tint);color:#8a5a00;font-size:var(--fs-xs);font-weight:700;white-space:nowrap}
+@media (max-width:480px){.local-db-badge{margin-left:var(--sp-2)}.session-bar:has(.local-db-badge) .session-user{display:none}}

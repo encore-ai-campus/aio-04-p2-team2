@@ -17,7 +17,7 @@ Supabase Auth에서 보낸 이메일의 확인 버튼으로 가입·로그인합
 
 `SUPABASE_AUTH_URL`은 HTTPS 주소이고, `SUPABASE_URL`은 `postgresql://`로 시작하는 DB 접속 주소입니다. 둘을 바꾸어 입력하면 로그인 또는 DB 연결이 실패합니다. `SUPABASE_ANON_KEY`에는 **secret/service_role 키를 넣지 않습니다**. DB 접속 URI에는 비밀번호가 포함되므로 `.env`는 Git에 올리지 않습니다. 기존 DB의 URI 설정은 아래 [Git에서 받은 뒤 로컬 실행](#git에서-받은-뒤-로컬-실행)도 참고하세요. ([Supabase API 키 안내](https://supabase.com/docs/guides/api/api-keys))
 
-Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 필요합니다. 공유 Supabase DB에 사건을 저장하려면 `SUPABASE_URL`도 필요하며, 비우면 로컬 SQLite를 사용합니다. `AUTH_BASE_URL`은 생략 시 `http://localhost:8000`이 기본값이지만, 다른 포트나 배포 주소에서는 명시해야 합니다. 실제 이메일 인증에는 아래의 `AUTH_EMAIL_KEY`도 설정해야 합니다.
+Supabase 이메일 인증에는 `SUPABASE_AUTH_URL`과 `SUPABASE_ANON_KEY`가 필요합니다. 사건은 공유 Supabase DB에만 저장하므로 `SUPABASE_URL`이 꼭 필요합니다. 비어 있거나 서버를 켤 때 Supabase에 연결되지 않으면 서버가 시작되지 않습니다(`.env`에 `DMA_LOCAL_DB=1`을 넣으면 주소와 관계없이 로컬 SQLite로 실행되고, 없거나 비었거나 `0`이면 Supabase로 실행). `AUTH_BASE_URL`은 생략 시 `http://localhost:8000`이 기본값이지만, 다른 포트나 배포 주소에서는 명시해야 합니다. 실제 이메일 인증에는 아래의 `AUTH_EMAIL_KEY`도 설정해야 합니다.
 
 ### 2. 이메일 가입과 계정 연결 허용
 
@@ -125,7 +125,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 ## Git에서 받은 뒤 로컬 실행
 
 1. Windows에 [Node.js](https://nodejs.org/)와 [uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치합니다. `uv`가 Python 3.12 실행 환경을 만듭니다.
-2. 프로젝트 루트의 `setup.bat`을 실행합니다. Python 3.12 가상환경·패키지 설치, `npm ci`, 프론트엔드 빌드를 처리합니다. 기존 `.env`는 덮어쓰지 않습니다. 중간에 Supabase DB 접속 URL을 물으면 공유받은 값을 붙여넣습니다(화면에 보이지 않음). 입력하면 `.env`가 자동 생성됩니다. Enter만 누르면 `.env` 없이 로컬 SQLite를 씁니다.
+2. 프로젝트 루트의 `setup.bat`을 실행합니다. Python 3.12 가상환경·패키지 설치, `npm ci`, 프론트엔드 빌드를 처리합니다. 기존 `.env`는 덮어쓰지 않습니다. 중간에 Supabase DB 접속 URL을 물으면 공유받은 값을 붙여넣습니다(화면에 보이지 않음). 입력하면 `.env`가 자동 생성됩니다. URL 없이 Enter만 누르면 설정이 멈추며, URL을 넣어야 서버를 켤 수 있습니다.
 3. 접속 URL은 루트 `.env`의 `SUPABASE_URL`에 저장되며, 직접 고쳐도 됩니다. `LLM_API_KEY`는 AI 기능을 사용할 때만 설정합니다.
 4. `run.bat -SkipBuild`를 실행하고 `http://localhost:8000`에 접속합니다. 화면 파일을 수정했다면 `run.bat`으로 다시 빌드합니다.
 
@@ -135,7 +135,7 @@ TXT·PDF·PNG·JPG 파일은 10MB, MP4·MOV 영상은 100MB까지 올릴 수 있
 2. URI의 `[YOUR-PASSWORD]`를 DB 비밀번호로 바꿔 `setup.bat`/`run.bat`이 물을 때 붙여넣거나, 루트 `.env`에 `SUPABASE_URL=postgresql://...`로 직접 넣습니다. `run.bat`은 이 값을 그대로 읽어 실행합니다.
 3. `SUPABASE_URL`에 예전 `https://프로젝트ID.supabase.co` 주소가 남아 있으면 `run.bat`이 접속 URL을 물어봅니다. 붙여넣은 URL로 연결되면 `.env`에 저장하고, 쓰지 않는 `SUPABASE_SECRET_KEY` 줄은 지웁니다. 비밀번호의 특수문자는 자동으로 URL 인코딩합니다.
 
-이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 앱은 각자의 로컬 SQLite에 저장하므로 팀 DB의 사건이 보이지 않습니다.
+이 URL에는 DB 비밀번호가 들어 있고 RLS를 우회하므로 Git에 넣지 말고 신뢰할 수 있는 구성원에게 별도로 전달합니다. 값이 비어 있으면 서버가 시작되지 않습니다. 기록이 각자 컴퓨터에 흩어지지 않도록 로컬 저장으로 넘어가지 않습니다.
 
 이미 쓰던 프로젝트는 원본 파일 칸 추가를 위해 팀에서 한 사람이 SQL Editor에서 아래를 한 번 실행합니다. 실행 전에는 파일 업로드·다운로드가 실패합니다.
 
@@ -173,7 +173,7 @@ alter table accident.auth_sessions add column if not exists last_seen_at timesta
 
 | 변수 | 값 |
 |---|---|
-| `SUPABASE_URL` | 로컬 `.env`와 같은 Session pooler `postgresql://` 주소. 비우면 SQLite로 실행되어 재배포 때 데이터가 사라집니다 |
+| `SUPABASE_URL` | 로컬 `.env`와 같은 Session pooler `postgresql://` 주소. 비어 있거나 연결되지 않으면 서버가 시작되지 않습니다 |
 | `SUPABASE_AUTH_URL`, `SUPABASE_ANON_KEY` | 로컬 `.env`와 같은 값 |
 | `AUTH_EMAIL_KEY` | **로컬 `.env`와 같은 값**. DB에 저장된 이메일이 이 키로 암호화되어 있습니다 |
 | `LLM_API_KEY` | AI 기능에 쓰는 OpenAI 키 |

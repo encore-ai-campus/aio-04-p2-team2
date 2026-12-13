@@ -2,7 +2,7 @@
 
 - PostgreSQL URL (postgresql://...): connect once, show the host and round-trip time, and check the schema.
 - Old https:// project URL: ask for the PostgreSQL URL (input hidden), then rewrite .env.
-- Empty: local SQLite.
+- Empty: stop. DMA_LOCAL_DB=1 (in .env or the environment) skips all of this and runs on local SQLite.
 Exit code 0 lets the server start; 1 stops it. The password is never printed.
 """
 
@@ -103,20 +103,23 @@ def main(argv=None):
     parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
     args = parser.parse_args(argv)
     env = dotenv_values(args.env_file, encoding="utf-8-sig") if args.env_file.exists() else {}
+    if (os.getenv("DMA_LOCAL_DB") or env.get("DMA_LOCAL_DB") or "").strip() == "1":
+        print("[저장소] 로컬 SQLite 모드 (DMA_LOCAL_DB=1) · 이 컴퓨터에만 저장되고 Supabase 사건은 보이지 않습니다")
+        return 0
     stored = (env.get(ENV_KEY) or "").strip()
     outdated = bool(stored) and not is_postgres_url(stored)
 
     url, entered = stored, False
     if outdated or (not stored and args.ask):
         url = ask(f"Supabase 연결 방식이 바뀌었습니다: {ENV_KEY}에 https:// 주소 대신 PostgreSQL 접속 URL을 넣습니다."
-                  if outdated else "공유 Supabase DB를 쓰려면 접속 URL을 입력하세요. 비워 두면 로컬 SQLite를 씁니다.")
+                  if outdated else "Supabase DB 접속 URL을 입력하세요. 비워 두면 서버를 시작하지 않습니다.")
         entered = bool(url)
     if outdated and not entered:
         print(f"[저장소] .env의 {ENV_KEY}를 PostgreSQL 접속 URL(postgresql://...)로 바꾼 뒤 다시 실행해 주세요.")
         return 1
     if not url:
-        print(f"[저장소] 로컬 SQLite (.env의 {ENV_KEY} 비어 있음)")
-        return 0
+        print(f"[저장소] .env의 {ENV_KEY}가 비어 있어 서버를 시작하지 않습니다. Supabase 접속 URL(postgresql://...)을 넣어 주세요.")
+        return 1
 
     while True:
         try:

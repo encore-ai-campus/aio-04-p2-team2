@@ -1,21 +1,44 @@
 """Persistence backend selected by environment configuration."""
 
 import os
+import sys
 import time
 
 from . import sqlite_store
 from .db_url import ENV_KEY, is_postgres_url
 
-# SUPABASE_URL holds the PostgreSQL connection URL (no API key). Empty means local SQLite.
+# SUPABASE_URL holds the PostgreSQL connection URL (no API key). The app runs on Supabase unless DMA_LOCAL_DB=1 asks for
+# local SQLite. Without the URL, or when Supabase cannot be reached at startup, the server refuses to start instead of
+# quietly saving cases somewhere else. Tests and scripts that set DEMO_DB_PATH with no URL also use SQLite.
+def _stop(message):
+    """Stop startup with one readable line instead of a traceback (run.bat, uvicorn and the Render log alike)."""
+    print(f"[저장소] {message}", file=sys.stderr, flush=True)
+    raise SystemExit(1)
+
+
 _url = (os.getenv(ENV_KEY) or "").strip()
-if is_postgres_url(_url):
-    from . import postgres_store as _selected
-    _selected.warm_up()  # connects in the background while the server starts
-elif _url:
-    raise RuntimeError(f"{ENV_KEY}에는 Supabase 대시보드 [Connect] > Session pooler의 PostgreSQL 접속 URL(postgresql://...)을 "
-                       "넣어 주세요. https:// 프로젝트 주소와 secret key 방식은 더 이상 쓰지 않습니다")
-else:
+LOCAL = (os.getenv("DMA_LOCAL_DB") or "").strip() == "1"
+if LOCAL:
+    if os.getenv("RENDER"):
+        _stop("배포 서버에서는 DMA_LOCAL_DB=1을 쓸 수 없습니다. 배포 디스크는 재배포 때 지워집니다. 값을 지우거나 0으로 바꿔 주세요")
+    print("[저장소] 로컬 SQLite 모드 (DMA_LOCAL_DB=1) · 이 컴퓨터에만 저장되고 Supabase 사건은 보이지 않습니다", file=sys.stderr, flush=True)
     _selected = sqlite_store
+elif is_postgres_url(_url):
+    from . import postgres_store as _selected
+    try:
+        _selected.check_connection()
+    except RuntimeError as error:
+        _stop(str(error))
+    _selected.warm_up()  # opens the pool in the background while the server starts
+elif _url:
+    _stop(f"{ENV_KEY}에는 Supabase 대시보드 [Connect] > Session pooler의 PostgreSQL 접속 URL(postgresql://...)을 "
+          "넣어 주세요. https:// 프로젝트 주소와 secret key 방식은 더 이상 쓰지 않습니다")
+elif os.getenv("DEMO_DB_PATH"):
+    _selected = sqlite_store
+else:
+    _stop(f"{ENV_KEY}가 비어 있어 서버를 시작하지 않습니다. 루트 .env에 Supabase 접속 URL(postgresql://...)을 넣어 주세요. "
+          "오프라인 시험만 하려면 DMA_LOCAL_DB=1로 로컬 SQLite를 켭니다")
+LOCAL = _selected is sqlite_store
 
 get_case_input = _selected.get_case_input
 list_case_files = _selected.list_case_files

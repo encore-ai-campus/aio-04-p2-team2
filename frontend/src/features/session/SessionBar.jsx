@@ -1,3 +1,4 @@
+import { useAiStatus } from '../../components/aiStatus.jsx'
 // 모든 화면 맨 위에 늘 같은 높이로 붙는 상단 바. 왼쪽은 첫 화면으로 가는 로고, 오른쪽은 로그인한 뒤에만 계정 정보와
 // [간편인증 관리]·[로그아웃]. 로그인 전·대기·로그인 후 모두 높이가 같아 화면이 위아래로 밀리지 않는다.
 const KeyIcon = () => <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
@@ -13,11 +14,13 @@ const BrandMark = () => <svg className="topbar-mark" viewBox="0 0 36 36" aria-hi
 
 export function SessionBar({ user, active, onLogout, onSettings }) {
   const name = user && (user.nickname || user.name)
+  const status = useAiStatus()
   return <header className="session-bar">
     <div className="session-bar-inner">
       <a className="topbar-brand" href="/" aria-label="DMA 첫 화면으로">
         <BrandMark /><strong>DMA</strong><span>교통사고 자료 정리 도우미</span>
       </a>
+      {status?.localDb && <span className="local-db-badge" title="DMA_LOCAL_DB=1 · 이 컴퓨터의 로컬 SQLite에만 저장되고 Supabase 사건은 보이지 않습니다">로컬 DB</span>}
       {user && <div className="topbar-account">
         <div className="session-user" title={user.email}>
           <span className="session-avatar" aria-hidden="true">{[...name][0]}</span>
