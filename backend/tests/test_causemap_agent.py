@@ -74,7 +74,7 @@ class CausemapApiTest(unittest.TestCase):
     def test_draft_confirm_and_stale(self):
         self.assertIsNone(self.client.get(self.base).json()["causemap_ai"])
         self.assertEqual(self.client.post(f"{self.base}/causemap/draft").status_code, 409)
-        self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": STATEMENT, "statement_time": "08:20"})
+        self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": STATEMENT, "accident_time": "08:20"})
         with patch.dict(os.environ, NO_KEY):
             body = self.client.post(f"{self.base}/causemap/draft").json()
         self.assertEqual(body["method"], "규칙 기반")

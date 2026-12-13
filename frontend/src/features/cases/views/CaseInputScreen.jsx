@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import CaseInfoFields from './CaseInfoFields.jsx'
 import { AiOff, useAiStatus } from '../../../components/aiStatus.jsx'
-import { FileRow, UploadIcon, fileMeta, pickDialog } from '../../../components/ui.jsx'
+import { FileRow, UploadIcon, fileMeta } from '../../../components/ui.jsx'
+import { SEND_NOTICE, fillFromAi } from '../../../components/aiFill.js'
 
 const DOCUMENT_LABELS = {
   statement: '사고경위서',
@@ -12,9 +13,7 @@ const DOCUMENT_LABELS = {
 const FIELD_LABELS = {
   accident_date: '사고일',
   place: '사고 장소',
-  statement_time: '진술 시각',
-  video_time: '영상 시계',
-  photo_date: '사진 촬영일',
+  accident_time: '사고 발생 시각',
   statement: '사고 경위'
 }
 
@@ -43,8 +42,9 @@ function groupDraftFields(documents) {
       const value = document.input?.[key]
       const normalized = comparable(value)
       if (!normalized) continue
-      if (!values.has(normalized)) values.set(normalized, { value, sources: new Set() })
+      if (!values.has(normalized)) values.set(normalized, { value, sources: new Set(), quotes: new Set() })
       values.get(normalized).sources.add(document.filename || '입력한 사고 경위')
+      if (key === 'accident_time' && document.quotes?.[key]) values.get(normalized).quotes.add(document.quotes[key])
     }
     return { key, label, choices: [...values.values()] }
   })
@@ -64,7 +64,7 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
   const comparisons = groupDraftFields(documents).flatMap(field => {
     const current = comparable(form[field.key])
     const choices = field.choices.filter(choice => comparable(choice.value) !== current)
-    if (!choices.length || (!current && choices.length < 2)) return []
+    if (!choices.length || (!current && choices.length < 2 && field.key !== 'accident_time')) return []
     return [{ ...field, current: form[field.key], choices }]
   })
   const uploadedDocuments = documents.filter(document => document.filename)
@@ -107,33 +107,19 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
         note = result.note
       }
       const fields = groupDraftFields(drafts)
-      // 사용자가 이미 적은 칸인데 AI 값이 다르면 묻고 바꾼다. 서류끼리 값이 갈리면 아래 비교 상자에서 고른다.
-      const overwrite = fields.filter(({ key, choices }) => comparable(form[key]) && choices.length === 1 && comparable(choices[0].value) !== comparable(form[key]))
       setDocuments(drafts)
-      setForm(current => {
-        const next = { ...current }
-        for (const { key, choices } of fields) {
-          if (!comparable(current[key]) && choices.length === 1) next[key] = choices[0].value
-        }
-        return next
-      })
-      if (overwrite.length) {
-        const short = value => { const text = String(value).replace(/\s+/g, ' ').trim(); return text.length > 36 ? `${text.slice(0, 36)}…` : text }
-        const picked = await pickDialog({
-          title: `입력한 값과 다른 항목 ${overwrite.length}개 · AI 값으로 바꿀 항목을 고르세요`,
-          items: overwrite.map(({ key, label, choices }) => ({ id: key, label, from: short(form[key]), to: short(choices[0].value) })),
-          action: n => `${n}개 AI 값으로 바꾸기`, cancel: '모두 그대로 두기',
-        })
-        if (controller.signal.aborted) return
-        if (picked.length) setForm(current => {
-          const next = { ...current }
-          for (const { key, choices } of overwrite) if (picked.includes(key)) next[key] = choices[0].value
-          return next
-        })
-      }
-      setNote(note || (fields.some(field => field.choices.length)
-        ? 'AI가 읽은 값을 확인한 뒤 사고 내용을 저장해 주세요.'
-        : '비교하거나 채울 수 있는 정보를 찾지 못했습니다.'))
+      // 공통 규칙(aiFill.js): 빈 칸은 채우고, 다르면 바꿀 항목을 고르고, 같으면 그대로 둔다. 서류끼리 값이 갈리면 아래 비교 상자에서 고른다.
+      const short = value => { const text = String(value).replace(/\s+/g, ' ').trim(); return text.length > 36 ? `${text.slice(0, 36)}…` : text }
+      const result = await fillFromAi(
+        fields.filter(field => field.choices.length === 1 && field.key !== 'accident_time').map(({ key, label, choices }) => ({ key, label, now: form[key], next: choices[0].value, show: short,
+          has: value => Boolean(comparable(value)), same: (a, b) => comparable(a) === comparable(b) })),
+        list => setForm(current => {
+          const changes = Object.fromEntries(list.map(field => [field.key, field.next]))
+          return { ...current, ...changes }
+        }),
+        { split: fields.filter(field => field.choices.length > 1), cancelled: () => controller.signal.aborted, done: '확인한 뒤 [사고 내용 저장]을 눌러 주세요.' })
+      if (!result) return
+      setNote(note || (result.lines.length ? result.lines : '비교하거나 채울 수 있는 정보를 찾지 못했습니다.'))
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause.message)
     } finally {
@@ -156,9 +142,13 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
           </div>
           <p className="sub draft-upload-limit" id="draft-upload-state">PDF·PNG·JPG·TXT · 6개까지, 개당 10MB{ai?.ready && !files.length ? ' · 파일을 넣으면 [AI로 채우기]가 켜집니다' : ''}</p>
           <AiOff status={ai} />
+          {ai?.ready && <p className="sub send-notice" role="note">{SEND_NOTICE}</p>}
           {uploadedDocuments.length > 0 && <ul className="draft-results" aria-label="서류별 분석 결과" aria-live="polite">
             {uploadedDocuments.map((document, index) => <li key={index}>{document.filename} · {document.error || DOCUMENT_LABELS[document.document_type] || DOCUMENT_LABELS.unknown}</li>)}
         </ul>}
+          {note && (Array.isArray(note)
+            ? <div className="fill-result" role="status">{note.map(line => <p key={line}>{line}</p>)}</div>
+            : <p className="sub" role="status">{note}</p>)}
         </section>
         <CaseInfoFields item={item} view={view} form={form} onUpdate={update} disabled={busy || extracting} />
         {comparisons.length > 0 && <aside className="wide case-draft-review" aria-label="사건 정보 비교">
@@ -173,6 +163,7 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
                     <dt>AI가 읽은 값 <span className="sub">· {[...choice.sources].join(', ')}</span></dt>
                     <dd>
                       <p>{choice.value}</p>
+                      {key === 'accident_time' && [...choice.quotes].map(quote => <p className="sub" key={quote}>원문: {quote}</p>)}
                       <button type="button" className="pick cmbtn"
                         aria-label={`${[...choice.sources].join(', ')}에서 읽은 ${label} 값 사용`}
                         disabled={busy || extracting} onClick={() => update(key, choice.value)}>이 값 사용</button>
@@ -184,7 +175,6 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
           ))}
         </aside>}
         {error && <p className="wide warn" role="alert">{error}</p>}
-        {note && <p className="wide sub" role="status">{note}</p>}
         <div className="wide form-actions" style={{ marginTop: 0 }}><button className="solid-button" disabled={busy || extracting}>{busy ? '저장 중…' : '사고 내용 저장'}</button></div>
     </form>
 }

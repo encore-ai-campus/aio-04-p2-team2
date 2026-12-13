@@ -19,7 +19,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-from .case_record import validate_accident_date
+from .case_record import case_number, created_day, validate_accident_date
 from .db_url import ENV_KEY, normalize
 from .email_crypto import decrypt_share_token, encrypt_share_token
 
@@ -30,9 +30,11 @@ _community_schema_lock = threading.Lock()
 _community_schema_ready = False
 _share_schema_lock = threading.Lock()
 _share_schema_ready = False
+_case_number_schema_lock = threading.Lock()
+_case_number_schema_ready = False
 _COMMUNITY_SCHEMA = Path(__file__).resolve().parents[3] / "supabase" / "accident_community.sql"
 
-_CASE = "id, title, accident_date, created_at, owner_id"
+_CASE = "id, title, accident_date, created_at, owner_id, case_number"
 _FILE = "id, case_id, name, title, evidence_code, mime, size, sha256, created_at"
 
 
@@ -163,6 +165,43 @@ def _ensure_share_schema():
             connection.execute("alter table accident.share_links add column if not exists token_ciphertext bytea")
             connection.execute("alter table accident.share_links add column if not exists revoked_at timestamptz")
         _share_schema_ready = True
+
+
+def _ensure_case_number_schema():
+    global _case_number_schema_ready
+    with _case_number_schema_lock:
+        if _case_number_schema_ready:
+            return
+        with _conn() as connection:
+            connection.execute("alter table accident.created_cases add column if not exists case_number text")
+            connection.execute("create unique index if not exists created_cases_case_number_idx on accident.created_cases(case_number)")
+            # 한 번만: 날짜별 순번 표가 없으면 만들고, 예전(사고일 기준) 번호를 만든 날(한국 시간) 기준으로 다시 매긴다.
+            # 서버 여러 대가 동시에 켜져도 한 번만 돌도록 잠금을 건다.
+            with connection.transaction():
+                connection.execute("select pg_advisory_xact_lock(hashtext('dma_case_number_daily'))")
+                if not connection.execute("select to_regclass('accident.case_number_daily') as name").fetchone()["name"]:
+                    connection.execute("""create table accident.case_number_daily (
+                        created_on date primary key, last_value integer not null)""")
+                    connection.execute("update accident.created_cases set case_number = null")
+                    numbered = """select id, (created_at at time zone 'Asia/Seoul')::date as day,
+                        row_number() over (partition by (created_at at time zone 'Asia/Seoul')::date order by created_at, id) as n
+                        from accident.created_cases"""
+                    connection.execute(f"""update accident.created_cases c
+                        set case_number = to_char(numbered.day, 'YYYYMMDD') || '-' || lpad(numbered.n::text, 5, '0')
+                        from ({numbered}) numbered where c.id = numbered.id""")
+                    connection.execute(f"""insert into accident.case_number_daily(created_on, last_value)
+                        select day, max(n) from ({numbered}) numbered group by day""")
+        _case_number_schema_ready = True
+
+
+def _next_case_sequence(connection, day):
+    row = connection.execute("""insert into accident.case_number_daily as daily(created_on, last_value)
+        values (%s::date, 1) on conflict(created_on) do update
+        set last_value = daily.last_value + 1
+        where daily.last_value < 99999 returning last_value""", (day,)).fetchone()
+    if not row:
+        raise ValueError("오늘 발급할 수 있는 사건번호를 모두 썼습니다")
+    return row["last_value"]
 
 
 def list_bang_posts(case_id, section, *, include_section=None):
@@ -350,11 +389,13 @@ def delete_bang_comment(case_id, post_id, comment_id, author_id):
 
 def list_created_cases(owner_id):
     """Only the logged-in owner's cases."""
+    _ensure_case_number_schema()
     return _all(f"select {_CASE} from accident.created_cases where owner_id = %s "
                 "order by created_at desc, id desc", (owner_id,))
 
 
 def get_created_case(case_id):
+    _ensure_case_number_schema()
     return _first(f"select {_CASE} from accident.created_cases where id = %s", (case_id,))
 
 
@@ -363,10 +404,16 @@ def create_case(title, accident_date, owner_id):
     if not 1 <= len(title) <= 100:
         raise ValueError("사건명은 1~100자로 입력해 주세요")
     validate_accident_date(accident_date)
+    _ensure_case_number_schema()
     record = {"id": "CASE-" + secrets.token_hex(5).upper(), "title": title, "accident_date": accident_date,
               "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "owner_id": owner_id}
-    _write("insert into accident.created_cases(id, title, accident_date, created_at, owner_id) "
-           "values (%(id)s, %(title)s, %(accident_date)s, %(created_at)s, %(owner_id)s)", record)
+    with _conn() as connection:
+        with connection.transaction():
+            day = created_day(record["created_at"])
+            record["case_number"] = case_number(day, _next_case_sequence(connection, day))
+            connection.execute("""insert into accident.created_cases
+                (id, title, accident_date, created_at, owner_id, case_number)
+                values (%(id)s, %(title)s, %(accident_date)s, %(created_at)s, %(owner_id)s, %(case_number)s)""", record)
     return record
 
 
@@ -376,10 +423,24 @@ def get_case_input(case_id):
 
 
 def save_case_input(case_id, data, *, title=None, accident_date=None):
+    if accident_date is not None:
+        _ensure_case_number_schema()
+        with _conn() as connection:
+            with connection.transaction():
+                row = connection.execute("select id from accident.created_cases where id = %s for update", (case_id,)).fetchone()
+                if not row:
+                    raise ValueError("사건이 없습니다")
+                # 사건번호는 만든 날 기준이라 사고일을 고쳐도 그대로 둔다
+                connection.execute("""update accident.created_cases set title = coalesce(%s, title),
+                    accident_date = %s::date where id = %s""", (title, accident_date, case_id))
+                connection.execute("""insert into accident.case_inputs(case_id, data, updated_at)
+                    values (%s, %s, now()) on conflict (case_id) do update
+                    set data = excluded.data, updated_at = excluded.updated_at""", (case_id, Jsonb(data)))
+        return data
     query = ("insert into accident.case_inputs(case_id, data, updated_at) values (%s, %s, now()) "
              "on conflict (case_id) do update set data = excluded.data, updated_at = excluded.updated_at")
     params = (case_id, Jsonb(data))
-    if title is not None or accident_date is not None:
+    if title is not None:
         query = ("with updated as (update accident.created_cases set title = coalesce(%s, title), "
                  "accident_date = coalesce(%s::date, accident_date) where id = %s) ") + query
         params = (title, accident_date, case_id, *params)
@@ -504,6 +565,7 @@ def list_share_links(case_id):
 
 def shared_case(token):
     _ensure_share_schema()
+    _ensure_case_number_schema()
     return _first(f"""select {', '.join('c.' + field.strip() for field in _CASE.split(','))}, s.label as share_label
         from accident.share_links s join accident.created_cases c on c.id = s.case_id
         where s.token_hash = %s and s.revoked_at is null""", (hashlib.sha256(token.encode()).hexdigest(),))

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileRow, DUPLICATE, sendChange, refresh } from './ExtraMaterial.jsx'
 import CarLoader from '../../components/CarLoader.jsx'
 import { FieldError, FoldIcon, HelpIcon, confirmDialog } from '../../components/ui.jsx'
+import { SEND_NOTICE, fillFromAi } from '../../components/aiFill.js'
 import { AiOff, useAiStatus } from '../../components/aiStatus.jsx'
 
 // 동그란 ? 버튼. 설명은 다시 누르거나, 바깥을 누르거나, Esc를 누르면 닫는다.
@@ -48,6 +49,15 @@ function Original({ file, url }) {
   </div>
 }
 
+// 금액 칸: 보고만 있을 때는 1,234,000처럼 쉼표를 넣어 보여 주고, 눌러서 고칠 때는 숫자만 보여 준다(저장 값은 숫자 그대로)
+function MoneyInput({ value, onChange, ...rest }) {
+  const [editing, setEditing] = useState(false)
+  const raw = value === null || value === undefined ? '' : String(value)
+  const shown = editing || raw === '' || Number.isNaN(Number(raw)) ? raw : Number(raw).toLocaleString()
+  return <input {...rest} type="text" inputMode="numeric" value={shown} onFocus={() => setEditing(true)} onBlur={() => setEditing(false)}
+    onChange={e => onChange(e.target.value.replace(/[^\d]/g, ''))} />
+}
+
 function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   const [date, setDate] = useState(review?.estimate_date || '')
   const [total, setTotal] = useState(review?.document_total ?? '')
@@ -56,11 +66,12 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
   const [aiFilled, setAiFilled] = useState(false)
+  const [fillNote, setFillNote] = useState(null)  // AI로 채운 결과 안내(사고 내용 '서류로 채우기'와 같은 규칙)
   useEffect(() => {
     setDate(review?.estimate_date || '')
     setTotal(review?.document_total ?? '')
     setItems(review?.items || [])
-    setAiFilled(false)
+    setAiFilled(false); setFillNote(null)
   }, [review?.updated_at, file.sha256])
   // 입력칸 값(글자)과 저장된 값(숫자)을 같은 모양으로 맞춰 비교한다
   const shape = (d, t, rows) => JSON.stringify([d, String(t), rows.map(row => [row.name, String(row.amount)])])
@@ -68,8 +79,7 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
   useEffect(() => { onDirty(file.id, dirty); return () => onDirty(file.id, false) }, [dirty])
   const readable = /\.(pdf|png|jpe?g)$/i.test(file.name)
   const readByAi = async () => {
-    if (!await confirmDialog({ title: '견적서 원본을 AI로 읽을까요?', body: '원본(이름·차량번호·전화번호 포함)이 OpenAI로 전송되고, 읽은 값으로 입력칸이 바뀝니다.', action: 'AI로 읽기' })) return
-    setReading(true); setError('')
+    setReading(true); setError(''); setFillNote(null)
     try {
       const response = await fetch(`/api/cases/${caseId}/estimates/${file.id}/ai-read`, { method: 'POST' })
       const draft = await response.json().catch(() => ({}))
@@ -83,7 +93,70 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
         }
         return
       }
-      setDate(draft.estimate_date); setTotal(draft.document_total ?? ''); setItems(draft.items); setAiFilled(true)
+      // 공통 규칙(aiFill.js): 빈 칸은 채우고, 다르면 바꿀 항목을 고르고, 같으면 그대로 둔다
+      const won = value => `${Number(value).toLocaleString()}원`
+      // 수리 항목은 항목명으로 짝지어 줄마다 비교한다(같은 이름이 여러 줄이면 나온 순서대로 짝짓는다).
+      // 금액이 다른 줄과 AI만 읽은 줄은 체크박스 창에서 고르고, AI가 읽지 못한 기존 줄은 그대로 둔다.
+      const rowFields = [], used = new Set()
+      // 이름은 띄어쓰기·괄호·기호를 빼고 비교한다('앞 범퍼 교체' = '(앞)범퍼교체'). 화면과 저장 값은 그대로 둔다.
+      const nameKey = row => String(row.name ?? '').normalize('NFC').replace(/[\s()[\]{}<>·•・,.\-_/~]/gu, '')
+      if (items.length) {
+        draft.items.forEach((row, n) => {
+          const index = items.findIndex((old, i) => !used.has(i) && nameKey(old) === nameKey(row))
+          if (index >= 0) {
+            used.add(index)
+            rowFields.push({ key: `row-${index}`, label: `${String(items[index].name).trim()} 금액`, group: '수리 항목', now: items[index].amount, next: row.amount,
+              same: (a, b) => String(a) === String(b), show: won, index })
+          } else {
+            rowFields.push({ key: `add-${n}`, label: `${String(row.name).trim()}(추가)`, now: '없음', next: row.amount, same: () => false,
+              show: value => (value === '없음' ? '없음' : won(value)), row })
+          }
+        })
+      }
+      const missingRows = items.filter((_, i) => !used.has(i))
+      const missing = missingRows.length
+      // 파일에 없는 입력 항목(직접 추가한 줄 등)도 창에 보여 준다. 기본은 체크 해제 = 그대로 두기, 체크하면 지운다.
+      if (draft.items.length) items.forEach((row, i) => {
+        if (!used.has(i)) rowFields.push({ key: `del-${i}`, label: `${String(row.name).trim() || '이름 없음'}(파일에 없음)`, now: row.amount, next: '삭제',
+          same: () => false, show: value => (value === '삭제' ? '삭제' : won(value)), remove: i, checked: false })
+      })
+      // [모두 바꾸기] 때 지워질 입력 항목 이름(3개 넘으면 '외 n개')
+      const gone = missingRows.map(row => String(row.name).trim() || '이름 없음')
+      const goneText = gone.length > 3 ? `${gone.slice(0, 3).join(', ')} 외 ${gone.length - 3}개` : gone.join(', ')
+      const setters = { date: setDate, total: setTotal, items: setItems }
+      const result = await fillFromAi([
+        { key: 'date', label: '견적일', now: date, next: draft.estimate_date || '' },
+        { key: 'total', label: '문서 합계', now: total, next: draft.document_total ?? '', same: (a, b) => String(a) === String(b), show: won },
+        // 입력한 항목이 하나도 없을 때만 목록을 통째로 채운다
+        ...(items.length ? rowFields : [{ key: 'items', label: '수리 항목', now: items, next: draft.items,
+          show: rows => `${rows.length}개 · 합계 ${won(rows.reduce((acc, row) => acc + (Number(row.amount) || 0), 0))}` }]),
+      ], list => {
+        list.filter(field => setters[field.key]).forEach(field => setters[field.key](field.next))
+        // 수리 항목 줄은 한 번에 고친다(금액 바꾸기 → 지우기 → 추가 순서라 줄 번호가 어긋나지 않는다)
+        const rows = list.filter(field => !setters[field.key])
+        if (rows.length) setItems(current => [
+          ...current.map((row, i) => { const hit = rows.find(field => field.index === i); return hit ? { ...row, amount: hit.next } : row })
+            .filter((_, i) => !rows.some(field => field.remove === i)),
+          ...rows.filter(field => field.row).map(field => ({ name: field.row.name, amount: field.row.amount })),
+        ])
+      }, {
+        // [모두 바꾸기]: 견적일·합계와 함께 수리 항목은 목록 전체를 파일에서 읽은 목록으로 바꾼다
+        everything: items.length ? {
+          note: `[모두 바꾸기]: 수리 항목을 파일 목록 ${draft.items.length}개로 교체${missing ? ` · ${goneText} 삭제` : ''}`,
+          apply: () => {
+            if (draft.estimate_date) setDate(draft.estimate_date)
+            if (draft.document_total !== null && draft.document_total !== undefined && draft.document_total !== '') setTotal(draft.document_total)
+            setItems(draft.items.map(row => ({ name: row.name, amount: row.amount })))
+          },
+          summary: [
+            date && draft.estimate_date && date !== draft.estimate_date && '견적일',
+            total !== '' && draft.document_total != null && String(total) !== String(draft.document_total) && '문서 합계',
+            `수리 항목 전체(${items.length}개 → ${draft.items.length}개${missing ? ` · ${goneText} 삭제` : ''})`,
+          ].filter(Boolean).join(', '),
+        } : {},
+      })
+      setFillNote(result.lines)
+      if (result.changed) setAiFilled(true)
     } catch (cause) { setError(cause.message) } finally { setReading(false) }
   }
   const sum = items.reduce((acc, row) => acc + (Number(row.amount) || 0), 0)
@@ -127,12 +200,14 @@ function ReviewForm({ file, review, caseId, onChanged, onDirty }) {
     {(!confirmed || aiFilled) && <div role="status" style={{ lineHeight: 1.6, wordBreak: 'keep-all' }}><p className="warn" style={blank}>{lead} 원본과 비교하고 ‘확인’을 눌러야 반영됩니다.</p>
       <p className="sub" style={{ margin: '4px 0 0' }}>견적일에 접수일·사고일이 들어갔는지도 살펴 주세요.</p></div>}
     {readable && <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}><button className="cmbtn" type="button" style={blank} onClick={readByAi} disabled={reading || busy || !ai?.ready}>{reading ? 'AI로 읽는 중…' : 'AI로 채우기'}</button>{ai?.ready ? <span className="sub">사진은 글자가 똑바로 서 있어야 정확합니다.</span> : <AiOff status={ai} />}</div>}
+    {readable && ai?.ready && <p className="sub send-notice" role="note" style={blank}>{SEND_NOTICE}</p>}
+    {fillNote?.length > 0 && <div className="fill-result" role="status">{fillNote.map(line => <p key={line}>{line}</p>)}</div>}
     <div className="estimate-meta" style={blank}><label>견적일<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
-      <label>문서 합계(원)<input type="number" min="0" value={total} onChange={e => setTotal(e.target.value)} placeholder="원본에 없으면 비워두기" /><span className="sub">{total === '' ? '' : `${Number(total).toLocaleString()}원`}</span></label></div>
+      <label>문서 합계(원)<MoneyInput value={total} onChange={setTotal} placeholder="원본에 없으면 비워두기" /></label></div>
     <div style={{ display: 'grid', gap: 8 }}><strong>수리 항목·금액</strong>
       {items.map((row, index) => <div className="estimate-row" style={blank} key={index}>
         <input aria-label={`견적 항목 ${index + 1}`} aria-invalid={rowErrors?.rows?.[index]?.name || undefined} aria-describedby={rowErrors?.rows?.[index]?.name ? errorId : undefined} value={row.name} onChange={e => change(index, 'name', e.target.value)} placeholder="항목명" />
-        <input aria-label={`견적 금액 ${index + 1}`} aria-invalid={rowErrors?.rows?.[index]?.amount || undefined} aria-describedby={rowErrors?.rows?.[index]?.amount ? errorId : undefined} type="number" min="0" value={row.amount} onChange={e => change(index, 'amount', e.target.value)} placeholder="금액(원)" />
+        <MoneyInput aria-label={`견적 금액 ${index + 1}`} aria-invalid={rowErrors?.rows?.[index]?.amount || undefined} aria-describedby={rowErrors?.rows?.[index]?.amount ? errorId : undefined} value={row.amount} onChange={value => change(index, 'amount', value)} placeholder="금액(원)" />
         <button className="btn-danger btn-sm" type="button" aria-label={`견적 항목 ${index + 1} 삭제`} onClick={() => { setRowErrors(null); setItems(current => current.filter((_, i) => i !== index)) }}>삭제</button></div>)}
     </div>
     {items.length > 0 && <p className={gap ? 'warn' : 'sub'} style={blank}>항목 합계 {sum.toLocaleString()}원{gap !== null && ` · 문서 합계 ${Number(total).toLocaleString()}원 · ${gap ? `${Math.abs(gap).toLocaleString()}원 차이` : '차이 없음'}`}</p>}

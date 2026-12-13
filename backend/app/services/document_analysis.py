@@ -13,7 +13,7 @@ from .created_case import validate_input
 
 
 DOCUMENT_TYPES = {"statement", "insurance_receipt", "police_confirmation"}
-EXTRACTABLE_FIELDS = ("accident_date", "place", "statement_time", "video_time", "photo_date")
+EXTRACTABLE_FIELDS = ("accident_date", "accident_time", "place")
 _DATE_IN_QUOTE = re.compile(r"(?<!\d)(\d{4})(?:[-./]|년)(\d{1,2})(?:[-./]|월)(\d{1,2})(?!\d)")
 
 
@@ -68,12 +68,17 @@ def validated_fields(fields: dict, names, source: str) -> dict:
             continue
         try:
             if name == "accident_date":
-                clean = validate_accident_date(value)
+                clean = validate_accident_date(value) if name == "accident_date" else validate_input({name: value})[name]
                 target = tuple(map(int, clean.split("-")))
                 if not any(tuple(map(int, match)) == target for match in _DATE_IN_QUOTE.findall(quote)):
                     continue
             else:
                 clean = validate_input({name: value})[name]
+                if name == "accident_time":
+                    hours, minutes = map(int, clean.split(":"))
+                    if not any((int(h), int(m)) == (hours, minutes)
+                               for h, m in re.findall(r"(?<!\d)(\d{1,2}):(\d{2})(?!\d)", quote)):
+                        continue
         except ValueError:
             continue
         result[name] = datetime.strptime(clean, "%H:%M").strftime("%H:%M") if name.endswith("_time") else clean
@@ -89,4 +94,6 @@ def document_draft(content: bytes) -> dict:
     if not isinstance(kind, str) or kind not in DOCUMENT_TYPES:
         return {"document_type": "unknown", "input": {}}
     names = (*EXTRACTABLE_FIELDS, "statement") if kind == "statement" else EXTRACTABLE_FIELDS
-    return {"document_type": kind, "input": validated_fields(data.get("fields"), names, text)}
+    proposed = validated_fields(data.get("fields"), names, text)
+    quotes = {name: data["fields"][name]["quote"] for name in proposed if name == "accident_time"}
+    return {"document_type": kind, "input": proposed, "quotes": quotes}

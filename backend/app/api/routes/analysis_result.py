@@ -50,7 +50,8 @@ def analysis_result(case_id: str):
             "calc_check": _calc_check(case_id, record, snapshot),
             "ratio": _ratio(case_id, record, snapshot),
             "scene": _scene_view(case_id, record, snapshot),
-            "last_run": memory.get_last_run(case_id)}  # 마지막 진행 보고. 탭을 옮겨 화면을 다시 열어도 보여 준다
+            "last_run": memory.get_last_run(case_id),  # 마지막 진행 보고. 탭을 옮겨 화면을 다시 열어도 보여 준다
+            "judged": _judged(case_id)}  # [다시 만들기] 전에 "판정이 풀릴 수 있다"고 물을지 정한다
 
 
 def _make_timeband(case_id, record, snapshot):
@@ -108,7 +109,8 @@ def _causemap_view(case_id, record, snapshot):
 def _make_causemap(case_id, record, snapshot):
     """A3을 돌려 결과를 저장한다. 사고 경위가 없으면 ValueError."""
     data = snapshot["input"]
-    result = causemap_agent.run(data.get("statement", ""), record["accident_date"], data.get("statement_time", ""), snapshot["files"])
+    result = causemap_agent.run(data.get("statement", ""), record["accident_date"],
+                                data.get("accident_time", ""), snapshot["files"])
     result["fingerprint"] = timeband_agent.sources_fingerprint(record["accident_date"], data.get("statement", ""), snapshot["files"])
     draft_compare.replace(case_id, CAUSEMAP, result)
 
@@ -309,6 +311,16 @@ STEPS = [("타임밴드", TIMEBAND, _make_timeband, _timeband_view), ("사고 �
 METHOD_TEXT = {"AI": "AI 결과", "규칙 기반": "규칙 기반"}
 
 
+def _judged(case_id):
+    """[사건 자료와 맞음/다름]으로 판정한 줄 수(다섯 칸 합)."""
+    return sum(len(memory.confirmed_ids(case_id, key) | memory.rejected_ids(case_id, key)) for _, key, _, _ in STEPS)
+
+
+def _unjudged(case_id, key):
+    """방금 새 결과로 바뀌면서 글이 달라져 판정이 풀린 줄 수."""
+    return len(memory.changed_rows(case_id, key))
+
+
 @router.post("/api/cases/{case_id}/analysis/draft-all")
 def draft_all(case_id: str):
     """하부 버튼 순서대로 A1(타임밴드) → A3(사고 경위 맵) → 사고 그림 → 도표 후보 → A4(과실비율 추정)를 차례로 돌린다.
@@ -333,7 +345,7 @@ def draft_all(case_id: str):
         # 건수·확인 수는 쓰지 않는다(12-10 결정). 도표 후보의 결과 요약과 이전 결과 비교만 적는다.
         message = " · ".join(text for text in (result.get("message", ""), compare and compare["text"]) if text)
         steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
-                      "compare": compare, "message": message})
+                      "compare": compare, "message": message, "unjudged": _unjudged(case_id, key)})
     memory.save_last_run(case_id, steps)
     return {"steps": steps, "fake_ai": fake_ai.on()}
 
@@ -346,7 +358,7 @@ def restore_previous(case_id: str):
     for name, key, _, _ in STEPS:
         if draft_compare.restore(case_id, key):
             steps.append({"name": name, "key": key, "status": "되돌림", "compare": draft_compare.compare_saved(case_id, key),
-                          "message": "이전 결과로 돌아갔습니다."})
+                          "message": "이전 결과로 돌아갔습니다.", "unjudged": _unjudged(case_id, key)})
         else:
             steps.append({"name": name, "key": key, "status": "그대로", "message": "이전 결과가 없습니다."})
     memory.save_last_run(case_id, steps)

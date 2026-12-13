@@ -85,7 +85,8 @@ export function confirmDialog({ title, body = '', action = '확인', cancel = '�
 }
 
 // 고를 수 있는 확인 창: 항목마다 체크박스(처음엔 모두 선택). 고른 항목의 id 목록을 돌려주고, 취소하면 빈 목록.
-export function pickDialog({ title, items, action = n => `선택한 ${n}개 적용`, cancel = '취소' }) {
+// everything: { label, note? } 을 주면 '모두 바꾸기' 버튼을 더한다. 누르면 모든 id를 돌려주고 결과 배열에 everything=true를 붙인다.
+export function pickDialog({ title, items, action = n => `선택한 ${n}개 적용`, cancel = '취소', everything = null }) {
   return new Promise(resolve => {
     const dialog = document.createElement('dialog')
     dialog.className = 'confirm-dialog pick-dialog'
@@ -93,7 +94,7 @@ export function pickDialog({ title, items, action = n => `선택한 ${n}개 적�
     const list = document.createElement('div'); list.className = 'pick-list'
     const boxes = items.map(item => {
       const row = document.createElement('label'); row.className = 'pick-row'
-      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = true; box.value = item.id
+      const box = document.createElement('input'); box.type = 'checkbox'; box.checked = item.checked !== false; box.value = item.id
       const text = document.createElement('span'); text.className = 'pick-text'
       const name = document.createElement('strong'); name.textContent = item.label
       const from = document.createElement('span'); from.className = 'pick-from'; from.textContent = item.from
@@ -116,8 +117,14 @@ export function pickDialog({ title, items, action = n => `선택한 ${n}개 적�
     }
     boxes.forEach(box => box.addEventListener('change', refresh))
     allBox.addEventListener('change', () => { boxes.forEach(box => { box.checked = allBox.checked }); refresh() })
-    row.append(no, yes)
-    dialog.append(heading, ...(items.length > 1 ? [all] : []), list, row)
+    const extra = []
+    if (everything) {
+      const whole = document.createElement('button'); whole.type = 'button'; whole.className = 'cmbtn pick-everything'; whole.textContent = everything.label
+      whole.onclick = () => { answer = Object.assign(items.map(item => item.id), { everything: true }); dialog.close() }
+      row.append(no, whole, yes)
+      if (everything.note) { const note = document.createElement('p'); note.className = 'sub pick-note'; note.textContent = everything.note; extra.push(note) }
+    } else row.append(no, yes)
+    dialog.append(heading, ...(items.length > 1 ? [all] : []), list, ...extra, row)
     let answer = []
     no.onclick = () => dialog.close()
     yes.onclick = () => { answer = boxes.filter(box => box.checked).map(box => box.value); dialog.close() }

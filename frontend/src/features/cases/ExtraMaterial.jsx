@@ -142,9 +142,10 @@ export default function ExtraMaterial({ files, unrecommendedFiles = [], caseId, 
   return <section className="card"><h2>추가 자료</h2><p className="sub">추천 목록에 없는 자료도 제목을 붙여 보관할 수 있습니다.</p>
     <div className="material-list">{rows(files, true)}
       {!readOnly && <FileRow name="새 추가 자료" files={[]} caseId={caseId} fileBase={fileBase} onChanged={onChanged}
-        head={<div className="title-edit"><input aria-label="새 자료 제목" value={title} maxLength={100} placeholder="새 자료 제목 (예: 사고 현장 약도)" onChange={event => setTitle(event.target.value)} /></div>}
-        headers={() => ({ 'X-Evidence-Code': 'E99', 'X-Document-Title': encodeURIComponent(title.trim()) })}
-        blocked={title.trim() ? '' : '자료 제목을 먼저 입력해 주세요.'} onSaved={() => setTitle('')} />}
+        head={<div className="title-edit"><input aria-label="새 자료 제목" value={title} maxLength={100} placeholder="새 자료 제목 (비우면 파일 이름으로 저장)" onChange={event => setTitle(event.target.value)} /></div>}
+        // 제목을 비워 두면 파일 이름(확장자 뺀 것)을 제목으로 쓴다. 여러 개를 올리면 파일마다 따로 묶인다.
+        headers={file => ({ 'X-Evidence-Code': 'E99', 'X-Document-Title': encodeURIComponent((title.trim() || file.name.replace(/\.[^.]+$/, '').trim() || file.name).slice(0, 100)) })}
+        onSaved={() => setTitle('')} />}
     </div>
     {readOnly && !files.length && <p>추가 자료가 없습니다.</p>}
     {unrecommendedFiles.length > 0 && <><h3>현재 추천 목록에서 제외된 기존 자료</h3><div className="material-list">{rows(unrecommendedFiles, false)}</div></>}

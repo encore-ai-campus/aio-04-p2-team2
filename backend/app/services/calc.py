@@ -1,13 +1,3 @@
-"""날짜·금액 계산은 이 파일(프로그램)이 한다. AI의 계산을 쓰지 않는다."""
-from datetime import date, datetime
-
+"""금액 계산은 프로그램이 수행하며 AI의 계산을 사용하지 않는다."""
 def sum_amounts(items):
     return sum(i["amount"] for i in items)
-
-def time_gap_minutes(a_hhmmss: str, b_hhmmss: str) -> int:
-    fmt = "%H:%M:%S"
-    d = datetime.strptime(b_hhmmss, fmt) - datetime.strptime(a_hhmmss, fmt)
-    return round(abs(d.total_seconds()) / 60)
-
-def days_before(photo_iso: str, accident_iso: str) -> int:
-    return (date.fromisoformat(accident_iso) - date.fromisoformat(photo_iso)).days

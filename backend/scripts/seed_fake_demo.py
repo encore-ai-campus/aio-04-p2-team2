@@ -61,7 +61,7 @@ def main(argv):
                 made = client.post("/api/cases", json={"title": case["title"], "accident_date": case["accident_date"]})
                 made.raise_for_status()
                 case_id = made.json()["id"]
-                # 팀 샘플(교통-01)처럼 입력값 전체가 있으면 그대로 넣는다(견적 항목·사진 날짜 등). 없으면 사고 경위만.
+                # 팀 샘플(교통-01)처럼 입력값 전체가 있으면 그대로 넣는다(견적 항목 등). 없으면 사고 경위만.
                 client.put(f"/api/cases/{case_id}/input", json=case.get("input") or {"statement": case["statement"]}).raise_for_status()
                 if case["chart_no"]:
                     client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": case["chart_no"]}).raise_for_status()

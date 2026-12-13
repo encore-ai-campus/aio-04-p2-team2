@@ -53,28 +53,34 @@ class SameResultTest(unittest.TestCase):
         view = self.assertSame(self._case())
         self.assertEqual(view["timeline"], [])
 
-    def test_full_input_photo_before_accident(self):
+    def test_full_input_with_estimate(self):
         view = self.assertSame(self._case("2026-11-17", {
-            "statement_time": "08:20", "video_time": "08:23", "photo_date": "2026-11-16", "estimate_date": "2026-11-19",
+            "accident_time": "08:20", "estimate_date": "2026-11-19",
             "statement": STATEMENT, "doc_total": 790000,
             "items": [{"name": "범퍼", "amount": 320000}, {"name": "도장", "amount": 280000}, {"name": "공임", "amount": 140000}]}))
         self.assertEqual(view["calc"]["diff"], 50000)
 
-    def test_photo_after_accident(self):
-        # 홍록기 님 예: 사고 12/5, 사진 12/7 → 사고가 먼저 나온다.
-        view = self.assertSame(self._case("2026-12-05", {"statement_time": "09:00", "photo_date": "2026-12-07"}))
-        self.assertEqual([row["title"] for row in view["timeline"]], ["사고 시각(입력)", "입력한 사진 촬영일"])
+    def test_accident_time_on_timeline(self):
+        view = self.assertSame(self._case("2026-12-05", {"accident_time": "09:00"}))
+        self.assertEqual([row["title"] for row in view["timeline"]], ["사고 발생 시각"])
 
-    def test_photo_same_day_and_video_only(self):
-        self.assertSame(self._case("2026-12-05", {"statement_time": "09:00", "video_time": "09:04", "photo_date": "2026-12-05"}))
-        self.assertSame(self._case("2026-12-05", {"video_time": "09:04", "statement": STATEMENT}))
+    def test_without_accident_time(self):
+        view = self.assertSame(self._case("2026-12-05", {"statement": STATEMENT}))
+        self.assertEqual(view["timeline"], [])
+        self.assertEqual(view["timeline_gaps"], [])
+
+    def test_accident_time_near_midnight(self):
+        view = self.assertSame(self._case("2026-12-05", {
+            "accident_time": "23:55", "statement": STATEMENT}))
+        self.assertEqual(view["timeline"][0]["clock"], "23:55")
+        self.assertEqual(view["timeline_gaps"], [])
 
     def test_items_without_document_total(self):
         view = self.assertSame(self._case("2026-12-05", {"items": [{"name": "범퍼", "amount": 100000}]}))
         self.assertIsNone(view["calc"]["diff"])
 
     def test_confirmed_estimate_and_confirmed_node(self):
-        case_id = self._case("2026-11-17", {"statement": STATEMENT, "statement_time": "08:20"})
+        case_id = self._case("2026-11-17", {"statement": STATEMENT, "accident_time": "08:20"})
         self.client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"})
         body = "견적일 2026-11-19\n앞 범퍼 교체 320,000원\n도장 280,000원\n합계 600,000원".encode()
         file_id = self.client.post(f"/api/cases/{case_id}/files", content=body,

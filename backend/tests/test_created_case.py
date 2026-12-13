@@ -30,6 +30,20 @@ os.environ["AUTH_EMAIL_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32))
 
 from app.main import app  # noqa: E402
 from app.db import sqlite_store, store  # noqa: E402
+from app.db.case_record import created_day  # noqa: E402
+
+
+class _FixedClock:
+    """sqlite_store.datetime 대신 끼워 '지금'을 정한다(사건번호 날짜 시험용)."""
+    def __init__(self, iso):
+        self.value = datetime.fromisoformat(iso)
+
+    def now(self, tz=None):
+        return self.value.astimezone(tz) if tz else self.value
+
+
+def _today_prefix():
+    return created_day(datetime.now(timezone.utc)).replace("-", "")
 from app.services import llm  # noqa: E402
 from app.services.estimate_analysis import extract_draft  # noqa: E402
 from tests.login_helper import login  # noqa: E402
@@ -682,10 +696,11 @@ class CreatedCaseTest(unittest.TestCase):
         client = _client()
         case = client.post("/api/cases", json={"title": "원래 사건명", "accident_date": "2026-11-17"}).json()
         endpoint = f"/api/cases/{case['id']}"
-        number = f"20261117-{case['id'].removeprefix('CASE-')}"
+        number = case["case_number"]
+        self.assertRegex(number, rf"^{_today_prefix()}-\d{{5}}$")  # 사고일이 아니라 만든 날(한국 시간)
         self.assertEqual(case["case_number"], number)
         another = client.post("/api/cases", json={"title": "같은 날 사고", "accident_date": "2026-11-17"}).json()
-        self.assertNotEqual(case["case_number"], another["case_number"])
+        self.assertEqual(int(another["case_number"].split("-")[1]), int(number.split("-")[1]) + 1)
         listed = next(row for row in client.get("/api/cases").json()["cases"] if row["id"] == case["id"])
         self.assertEqual(listed["case_number"], number)
         self.assertEqual(client.get(endpoint).json()["case_number"], number)
@@ -711,7 +726,41 @@ class CreatedCaseTest(unittest.TestCase):
             self.assertNotIn(legacy_field, shared["input"])
             self.assertEqual(stored[legacy_field], payload[legacy_field])
 
-    def test_accident_date_edit_updates_number_and_preserves_sharing(self):
+    def test_case_numbers_start_at_one_for_each_created_day_and_remain_unique_when_created_together(self):
+        with sqlite_store._db():
+            pass
+        # 2000-02-03 10:00 UTC = 한국 2000-02-03 19:00
+        with patch.object(sqlite_store, "datetime", _FixedClock("2000-02-03T10:00:00+00:00")):
+            with ThreadPoolExecutor(max_workers=5) as executor:
+                cases = list(executor.map(
+                    lambda index: store.create_case(f"순번 확인 {index}", "1999-12-31", f"user{index}"),
+                    range(10),
+                ))
+        self.assertEqual(sorted(case["case_number"] for case in cases),
+                         [f"20000203-{number:05d}" for number in range(1, 11)])
+        # 2000-02-03 15:30 UTC = 한국 2000-02-04 00:30 → 한국 날짜로 다음 날이라 00001부터 다시 센다
+        with patch.object(sqlite_store, "datetime", _FixedClock("2000-02-03T15:30:00+00:00")):
+            next_day = store.create_case("다음 날", "1999-12-31", "user1")
+        self.assertEqual(next_day["case_number"], "20000204-00001")
+        # 사고일을 고쳐도 사건번호는 그대로다
+        store.save_case_input(cases[0]["id"], {"statement": "사고일 정정"}, accident_date="2000-01-15")
+        saved = store.get_created_case(cases[0]["id"])
+        self.assertEqual((saved["accident_date"], saved["case_number"]), ("2000-01-15", cases[0]["case_number"]))
+
+    def test_old_accident_date_numbers_are_renumbered_by_created_day_once(self):
+        with sqlite_store._db() as connection:
+            for index, created_at in enumerate(["2001-03-01T02:00:00+00:00", "2001-03-01T05:00:00+00:00", "2001-03-01T16:00:00+00:00"]):
+                connection.execute("insert into created_cases(id, title, accident_date, created_at, owner_id, case_number) values(?, ?, ?, ?, ?, ?)",
+                                   (f"CASE-OLD{index}", "예전 사건", "2000-12-25", created_at, "olduser", f"20001225-{index + 1:05d}"))
+            connection.execute("drop table case_number_daily")  # 예전 버전 DB처럼 만든다
+        with sqlite_store._db():
+            pass
+        numbers = {row["id"]: row["case_number"] for row in store.list_created_cases("olduser")}
+        self.assertEqual(numbers, {"CASE-OLD0": "20010301-00001", "CASE-OLD1": "20010301-00002", "CASE-OLD2": "20010302-00001"})
+        with patch.object(sqlite_store, "datetime", _FixedClock("2001-03-01T07:00:00+00:00")):
+            self.assertEqual(store.create_case("이어서", "2000-12-25", "olduser")["case_number"], "20010301-00003")
+
+    def test_accident_date_edit_keeps_number_and_preserves_sharing(self):
         client = _client()
         case = client.post("/api/cases", json={"title": "사고일 수정", "accident_date": "2026-11-17"}).json()
         endpoint = f"/api/cases/{case['id']}"
@@ -728,8 +777,9 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(client.put(f"{endpoint}/input", json={
             "accident_date": corrected, "statement": statement,
         }).status_code, 200)
-        number = "20261118-" + case["case_number"].split("-", 1)[1]
         updated = client.get(f"{endpoint}/workspace").json()
+        number = updated["case"]["case_number"]
+        self.assertEqual(number, case["case_number"])  # 사건번호는 만든 날 기준이라 사고일을 고쳐도 그대로
         self.assertEqual(updated["case"]["accident_date"], corrected)
         self.assertEqual(updated["case"]["case_number"], number)
         self.assertEqual(updated["input"]["statement"], statement)
@@ -741,12 +791,12 @@ class CreatedCaseTest(unittest.TestCase):
         client = _client()
         case = client.post("/api/cases", json={"title": "경위서 초안", "accident_date": "2026-11-17"})
         endpoint = f"/api/cases/{case.json()['id']}"
-        statement = "08:20에 새솔동 교차로에서 충돌했습니다."
+        statement = "08:20에 새솔동 교차로에서 충돌했습니다. 사진은 2026-11-17 촬영했습니다."
         extracted = {
             "place": {"value": "새솔동 교차로", "quote": "새솔동 교차로에서"},
-            "statement_time": {"value": "8:20", "quote": "08:20에"},
+            "accident_time": {"value": "8:20", "quote": "08:20에"},
             "video_time": {"value": "99:99", "quote": "08:20에"},
-            "photo_date": {"value": "2026-11-17", "quote": "사진을 촬영했습니다"},
+            "photo_date": {"value": "2026-11-17", "quote": "사진은 2026-11-17 촬영했습니다"},
         }
         with patch.object(llm, "extract_case_fields", return_value=extracted) as extract:
             response = client.post(f"{endpoint}/ai/statement-draft", content=statement.encode(),
@@ -754,8 +804,9 @@ class CreatedCaseTest(unittest.TestCase):
         extract.assert_called_once_with(statement)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["input"], {
-            "statement": statement, "place": "새솔동 교차로", "statement_time": "08:20",
+            "statement": statement, "place": "새솔동 교차로", "accident_time": "08:20",
         })
+        self.assertNotIn("photo_date", response.json()["input"])
         self.assertEqual(client.get(f"{endpoint}/workspace").json()["input"].get("statement", ""), "")
 
         with patch.object(llm, "extract_case_fields", side_effect=llm.LlmNotConfigured):
@@ -780,6 +831,22 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(draft["document_total"], 320000)
         self.assertEqual(draft["items"], [{"name": "Bumper", "amount": 320000}])
 
+    def test_statement_draft_reads_accident_time_without_video_clock(self):
+        client = _client()
+        case_id = client.post("/api/cases", json={"title": "서류 날짜", "accident_date": "2026-12-05"}).json()["id"]
+        statement = "진술: 2026년 12월 5일 23:55 사고. 영상: 2026년 12월 6일 00:05."
+        fields = {
+            "accident_time": {"value": "23:55", "quote": "23:55"},
+            "video_date": {"value": "2026-12-06", "quote": "2026년 12월 6일 00:05"},
+            "video_time": {"value": "00:05", "quote": "00:05"},
+        }
+        with patch.object(llm, "extract_case_fields", return_value=fields):
+            response = client.post(f"/api/cases/{case_id}/ai/statement-draft", content=statement.encode())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["input"]["accident_time"], "23:55")
+        self.assertNotIn("video_time", response.json()["input"])
+        self.assertEqual(response.json()["quotes"]["accident_time"], "23:55")
+
     def test_input_upload_and_derived_tabs(self):
         client = _client()
         created = client.post("/api/cases", json={"title": "교차로 접촉 샘플", "accident_date": "2026-11-17"})
@@ -791,8 +858,8 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertIsNone(empty["calc"])
 
         data = {
-            "place": "가상시 새솔동 교차로", "statement_time": "08:20", "video_time": "08:23",
-            "photo_date": "2026-11-16", "estimate_date": "2026-11-19",
+            "place": "가상시 새솔동 교차로", "accident_time": "08:20",
+            "estimate_date": "2026-11-19",
             "statement": "직진 중 좌회전 차량과 접촉했습니다.", "doc_total": 790000,
             "items": [{"name": "범퍼", "amount": 320000}, {"name": "도장", "amount": 280000}, {"name": "공임", "amount": 140000}],
             "type_id": "교통-01",
@@ -812,8 +879,8 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertEqual(view["input"]["statement"], data["statement"])
         self.assertEqual(view["calc"]["recount"], 740000)
         self.assertEqual(view["calc"]["diff"], 50000)
-        self.assertEqual(len(view["timeline"]), 4)
-        self.assertEqual([gap["text"] for gap in view["timeline_gaps"]], ["1일", "3분"])
+        self.assertEqual(len(view["timeline"]), 2)
+        self.assertEqual(view["timeline_gaps"], [])
         self.assertTrue(view["causemap"]["nodes"])
         self.assertEqual(view["type_check"]["type"]["id"], "교통-01")
         self.assertEqual(next(row["status"] for row in view["type_check"]["rows"] if row["no"] == "E24"), "있음")
@@ -822,7 +889,10 @@ class CreatedCaseTest(unittest.TestCase):
     def test_reject_invalid_file_and_input(self):
         client = _client()
         case_id = client.post("/api/cases", json={"title": "검증", "accident_date": "2026-11-17"}).json()["id"]
-        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement_time": "99:99"}).status_code, 400)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"accident_time": "99:99"}).status_code, 400)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"photo_date": "2026-11-17"}).status_code, 400)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement_date": "2026-02-30"}).status_code, 400)
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"video_date": "2026/11/17"}).status_code, 400)
         self.assertEqual(client.put(f"/api/cases/{case_id}/selected-chart", json={"chart_no": "other"}).status_code, 409)
         self.assertEqual(client.put(f"/api/cases/{case_id}/input", json={"statement": "사고 경위 미상"}).status_code, 200)
         with patch.object(llm, "propose_charts", side_effect=llm.LlmNotConfigured("시험")):
@@ -835,6 +905,18 @@ class CreatedCaseTest(unittest.TestCase):
                                      headers={"X-File-Name": "bad.pdf", "X-Evidence-Code": "E24"}).status_code, 400)
         self.assertEqual(client.post(f"/api/cases/{case_id}/files", content=b"not a video",
                                      headers={"X-File-Name": "bad.mp4", "X-Evidence-Code": "E01"}).status_code, 400)
+
+    def test_optional_accident_time_near_midnight(self):
+        client = _client()
+        case_id = client.post("/api/cases", json={"title": "자정 전후", "accident_date": "2026-12-05"}).json()["id"]
+        data = {"accident_time": "23:55", "statement": "앞차와 접촉했습니다."}
+        self.assertEqual(client.put(f"/api/cases/{case_id}/input", json=data).status_code, 200)
+        view = client.get(f"/api/cases/{case_id}/workspace").json()
+        self.assertEqual({key: view["input"][key] for key in data}, data)
+        self.assertEqual([(row["when"], row["clock"]) for row in view["timeline"]],
+                         [("2026-12-05", "23:55")])
+        self.assertEqual(view["timeline_gaps"], [])
+        self.assertFalse(any(check["title"] == "사고 시각" for check in view["checks"]))
 
     def test_manual_statement_is_not_original_document(self):
         client = _client()

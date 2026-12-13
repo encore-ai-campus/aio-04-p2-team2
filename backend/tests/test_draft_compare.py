@@ -18,7 +18,7 @@ from tests.login_helper import login  # noqa: E402
 
 SAMPLE = next(c for c in fake_ai.load()["cases"] if c["id"] == "교통-01")
 FAKE = {"DMA_FAKE_AI": "1", "LLM_API_KEY": ""}
-ESTIMATE = Path(__file__).resolve().parents[2] / "samples" / "견적서_예시.txt"
+ESTIMATE = Path(__file__).resolve().parent / "fixtures" / "견적서_예시.txt"
 
 
 class DraftCompareTest(unittest.TestCase):
@@ -47,6 +47,25 @@ class DraftCompareTest(unittest.TestCase):
         self.assertEqual(view["causemap_ai"]["compare"]["text"], "이전 결과와 같습니다.")
         self.assertIn("이전 결과와 같습니다.", steps["causemap"]["message"])
         self.assertEqual(view["causemap_ai"]["confirmed"], 1)  # 글자 그대로 남은 줄은 확인 유지
+
+    def test_judged_count_and_unjudged_rows(self):
+        """[다시 만들기] 전 확인창용 판정 수와, 글이 바뀌어 판정이 풀린 줄 수."""
+        from app.api.routes import analysis_result
+        steps, view = self.redo()
+        self.assertEqual(view["judged"], 0)
+        nodes = view["causemap_ai"]["nodes"]
+        self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{nodes[0]['id']}/confirm")
+        self.client.put(f"/api/cases/{self.case_id}/analysis/causemap/{nodes[1]['id']}/reject")
+        self.assertEqual(self.client.get(f"/api/cases/{self.case_id}/analysis").json()["judged"], 2)
+        steps, _ = self.redo()  # 같은 자료면 글이 그대로라 판정이 풀리지 않는다
+        self.assertEqual(steps["causemap"]["unjudged"], 0)
+        draft = analysis_memory.get_draft(self.case_id, "causemap")
+        rows = [dict(row) for row in draft["nodes"]]
+        key = next(k for k in ("text", "label", "summary") if k in rows[0])
+        rows[0][key] = rows[0][key] + " (고침)"
+        draft_compare.replace(self.case_id, "causemap", dict(draft, nodes=rows))
+        self.assertEqual(analysis_result._unjudged(self.case_id, "causemap"), 1)
+        self.assertEqual(self.client.get(f"/api/cases/{self.case_id}/analysis").json()["judged"], 1)
 
     def test_changed_statement_shows_difference(self):
         _, view = self.redo()

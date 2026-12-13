@@ -152,6 +152,8 @@ class PostgresStoreTest(unittest.TestCase):
     def test_case_flow_round_trip(self):
         store = self.store
         case = store.create_case("PG 저장소 확인", "2026-11-17", "user1")
+        from app.db.case_record import created_day
+        self.assertRegex(case["case_number"], rf"^{created_day(case['created_at']).replace('-', '')}-\d{{5}}$")
         self.assertEqual(store.get_created_case(case["id"])["owner_id"], "user1")
         self.assertIn(case["id"], [row["id"] for row in store.list_created_cases("user1")])
         self.assertNotIn(case["id"], [row["id"] for row in store.list_created_cases("user2")])
@@ -163,6 +165,7 @@ class PostgresStoreTest(unittest.TestCase):
         listed = next(row for row in store.list_created_cases("user1") if row["id"] == case["id"])
         self.assertEqual(listed["title"], "수정한 사건")
         self.assertEqual(listed["accident_date"], "2026-11-18")
+        self.assertEqual(listed["case_number"], case["case_number"])  # 사고일을 고쳐도 번호는 그대로
         with self.assertRaises(ValueError):
             store.save_case_input("CASE-NOPE", {"statement": "x"})  # savepoint keeps the transaction usable
 

@@ -11,9 +11,7 @@ export default function CaseInfoFields({ item, view, form, onUpdate, disabled = 
     ['사건 번호', caseNumber],
     ['사고일', item.accident_date, 'accident_date', { type: 'date', required: true }],
     ['사고 장소', input.place, 'place', { maxLength: 200, placeholder: '예: ○○ 교차로' }],
-    ['진술 시각', input.statement_time, 'statement_time', { type: 'time' }],
-    ['영상 시계', input.video_time, 'video_time', { type: 'time' }],
-    ['사진 촬영일', input.photo_date, 'photo_date', { type: 'date' }],
+    ['사고 발생 시각(선택)', input.accident_time, 'accident_time', { type: 'time' }],
     ['선택한 사고유형', analysis.selected_chart?.name || '선택 전'],
     ...(estimateDate ? [['수리 견적일', estimateDate]] : []),
     ...(input.doc_total != null ? [['기존 입력 견적서 합계', won(input.doc_total)]] : [])

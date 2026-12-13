@@ -41,7 +41,8 @@ def _statement_draft(content: bytes, extension: str) -> dict:
         return {"input": draft, "note": "AI 자동 입력을 사용할 수 없습니다. 본문을 확인하고 나머지 항목을 직접 입력해 주세요."}
 
     draft.update(validated_fields(fields, EXTRACTABLE_FIELDS, statement))
-    return {"input": draft, "note": ""}
+    quotes = {name: fields[name]["quote"] for name in draft if name == "accident_time"}
+    return {"input": draft, "quotes": quotes, "note": ""}
 
 
 async def _read_draft_body(case_id: str, request: Request) -> bytes:

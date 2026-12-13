@@ -19,6 +19,9 @@ __pycache__/
 node_modules/
 dist/
 
+# Sample and demo files: local only (email templates live in supabase/email, test fixtures in backend/tests/fixtures)
+samples/
+
 # Local case data and uploaded originals
 backend/.demo_state.sqlite3
 backend/.demo_state.sqlite3-*

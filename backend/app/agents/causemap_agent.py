@@ -63,10 +63,10 @@ def _node(branch, label, quote, codes, files, time, statement):
             "_pos": norm(statement).find(norm(quote))}
 
 
-def _rule_rows(statement, accident_date, statement_time, files):
+def _rule_rows(statement, accident_date, accident_time, files):
     """기존 낱말 규칙(causemap_analysis.build_nodes)을 같은 모양으로 바꾼다."""
     rows = []
-    for node in build_nodes(statement, accident_date, statement_time, files):
+    for node in build_nodes(statement, accident_date, accident_time, files):
         if node["said_by"] != "사용자 입력":
             continue  # 견적 확인값 노드는 기존 근인맵에 그대로 있다
         rows.append({"branch": node["branch"], "label": node["label"][:40], "quote": node["sources"][0]["quote"],
@@ -74,7 +74,7 @@ def _rule_rows(statement, accident_date, statement_time, files):
     return rows
 
 
-def run(statement, accident_date, statement_time, files):
+def run(statement, accident_date, accident_time, files):
     """결과를 만든다. 돌려주는 값: {method, note, nodes, dropped}."""
     if not statement or not statement.strip():
         raise ValueError("사고 경위를 먼저 입력해 주세요.")
@@ -84,7 +84,7 @@ def run(statement, accident_date, statement_time, files):
         raw, method = answer.get("nodes", []), "AI"
         note = "AI가 시간 단계로 나눴습니다. 원인·책임 판단이 아닙니다."
     except (analysis_llm.LlmNotConfigured, analysis_llm.LlmError) as error:
-        raw, method = _rule_rows(statement, accident_date, statement_time, files), "규칙 기반"
+        raw, method = _rule_rows(statement, accident_date, accident_time, files), "규칙 기반"
         reason = "AI 키가 없어" if isinstance(error, analysis_llm.LlmNotConfigured) else "AI 호출이 실패해"
         note = f"{reason} 낱말 규칙으로 나눴습니다."
     valid, dropped = [], 0
@@ -97,7 +97,7 @@ def run(statement, accident_date, statement_time, files):
     # 규칙 기반의 label은 사용자 문장 그대로라 금지어 검사를 하지 않는다. AI가 쓴 label만 검사한다.
     clean, bad_word = keep_clean(verified, ["label"]) if method == "AI" else (verified, [])
     dropped += len(bad_quote) + len(bad_word)
-    time = f"{accident_date} {statement_time}" if statement_time else "시각 미상"
+    time = f"{accident_date} {accident_time}" if accident_time else "시각 미상"
     nodes, seen = [], set()
     for row in clean:
         node = _node(row["branch"], row["label"].strip(), row["quote"], row["evidence"], files, time, statement)

@@ -14,8 +14,8 @@ import { caseNumberForAccidentDate } from '../features/cases/views/format.js'
 import { CASE_TABS } from '../features/cases/views/tabs.js'
 import { confirmDialog } from '../components/ui.jsx'
 
-const EMPTY = { place: '', statement_time: '', video_time: '', photo_date: '', statement: '', estimate_date: '', doc_total: '', items: [], type_id: '', fact_overrides: {}, selected_chart_no: '' }
-const EDITABLE_FIELDS = ['title', 'accident_date', 'statement', 'place', 'statement_time', 'video_time', 'photo_date']
+const EMPTY = { place: '', accident_time: '', statement: '', estimate_date: '', doc_total: '', items: [], type_id: '', fact_overrides: {}, selected_chart_no: '' }
+const EDITABLE_FIELDS = ['title', 'accident_date', 'statement', 'place', 'accident_time']
 
 const inputForm = view => ({
   ...Object.fromEntries(Object.entries(EMPTY).map(([key, fallback]) => [key, view.input[key] ?? fallback])),

@@ -8,7 +8,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from .case_record import validate_accident_date
+from .case_record import case_number, created_day, validate_accident_date
 from .email_crypto import decrypt_share_token, encrypt_share_token
 
 DB_PATH = Path(os.getenv("DEMO_DB_PATH", Path(__file__).resolve().parents[2] / ".demo_state.sqlite3"))
@@ -29,6 +29,11 @@ def _db():
         )""")
         if "owner_id" not in {row[1] for row in connection.execute("pragma table_info(created_cases)")}:
             connection.execute("alter table created_cases add column owner_id text")
+        if "case_number" not in {row[1] for row in connection.execute("pragma table_info(created_cases)")}:
+            connection.execute("alter table created_cases add column case_number text")
+        connection.execute("create unique index if not exists created_cases_case_number_idx on created_cases(case_number)")
+        if not connection.execute("select 1 from sqlite_master where type = 'table' and name = 'case_number_daily'").fetchone():
+            _renumber_by_created_day(connection)
         connection.execute("""create table if not exists auth_users (
             id text primary key, provider text not null, provider_user_id text not null,
             email_ciphertext blob not null, nickname text, nickname_key text unique, created_at text not null,
@@ -174,7 +179,7 @@ def list_created_cases(owner_id: str):
     """Only the logged-in owner's cases."""
     with _db() as connection:
         rows = connection.execute(
-            "select id, title, accident_date, created_at, owner_id from created_cases "
+            "select id, title, accident_date, created_at, owner_id, case_number from created_cases "
             "where owner_id = ? order by created_at desc, id desc",
             (owner_id,),
         ).fetchall()
@@ -184,7 +189,7 @@ def list_created_cases(owner_id: str):
 def get_created_case(case_id: str):
     with _db() as connection:
         row = connection.execute(
-            "select id, title, accident_date, created_at, owner_id from created_cases where id = ?",
+            "select id, title, accident_date, created_at, owner_id, case_number from created_cases where id = ?",
             (case_id,),
         ).fetchone()
     return dict(row) if row else None
@@ -204,11 +209,42 @@ def create_case(title: str, accident_date: str, owner_id: str | None):
         "owner_id": owner_id,
     }
     with _db() as connection:
+        connection.execute("begin immediate")
+        day = created_day(record["created_at"])
+        record["case_number"] = case_number(day, _next_case_sequence(connection, day))
         connection.execute(
-            "insert into created_cases(id, title, accident_date, created_at, owner_id) values(?, ?, ?, ?, ?)",
-            tuple(record[key] for key in ("id", "title", "accident_date", "created_at", "owner_id")),
+            "insert into created_cases(id, title, accident_date, created_at, owner_id, case_number) values(?, ?, ?, ?, ?, ?)",
+            tuple(record[key] for key in ("id", "title", "accident_date", "created_at", "owner_id", "case_number")),
         )
     return record
+
+
+def _renumber_by_created_day(connection):
+    """한 번만: 예전(사고일 기준) 번호를 만든 날 기준으로 다시 매기고, 날짜별 마지막 순번 표를 만든다."""
+    connection.commit()
+    connection.execute("begin immediate")  # 다른 연결이 동시에 하지 않게 잠그고 다시 확인한다
+    if connection.execute("select 1 from sqlite_master where type = 'table' and name = 'case_number_daily'").fetchone():
+        connection.commit()
+        return
+    connection.execute("create table case_number_daily (created_on text primary key, last_value integer not null)")
+    rows = connection.execute("select id, created_at from created_cases order by created_at, id").fetchall()
+    connection.execute("update created_cases set case_number = null")
+    last = {}
+    for row in rows:
+        day = created_day(row["created_at"])
+        last[day] = last.get(day, 0) + 1
+        connection.execute("update created_cases set case_number = ? where id = ?", (case_number(day, last[day]), row["id"]))
+    connection.executemany("insert into case_number_daily(created_on, last_value) values(?, ?)", list(last.items()))
+    connection.commit()  # 아래 스키마 정리가 'begin immediate'로 새 트랜잭션을 연다
+
+
+def _next_case_sequence(connection, day):
+    row = connection.execute("""insert into case_number_daily(created_on, last_value) values(?, 1)
+        on conflict(created_on) do update set last_value = last_value + 1
+        returning last_value""", (day,)).fetchone()
+    if row["last_value"] > 99999:
+        raise ValueError("오늘 발급할 수 있는 사건번호를 모두 썼습니다")
+    return row["last_value"]
 
 
 def get_case_input(case_id: str):
@@ -383,7 +419,7 @@ def save_case_input(case_id: str, data: dict, *, title: str | None = None, accid
         raise ValueError("사건이 없습니다")
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with _db() as connection:
-        if title is not None or accident_date is not None:
+        if title is not None or accident_date is not None:  # 사건번호는 만든 날 기준이라 사고일을 고쳐도 그대로 둔다
             connection.execute("update created_cases set title = coalesce(?, title), "
                                "accident_date = coalesce(?, accident_date) where id = ?", (title, accident_date, case_id))
         connection.execute("""insert into case_inputs(case_id, data, updated_at) values(?, ?, ?)
@@ -536,7 +572,7 @@ def initial_bang_board(case_id):
 def shared_case(token: str):
     digest = hashlib.sha256(token.encode()).hexdigest()
     with _db() as connection:
-        row = connection.execute("""select c.id, c.title, c.accident_date, c.created_at, c.owner_id,
+        row = connection.execute("""select c.id, c.title, c.accident_date, c.created_at, c.owner_id, c.case_number,
             s.label as share_label
             from share_links s join created_cases c on c.id = s.case_id
             where s.token_hash = ? and s.revoked_at is null""", (digest,)).fetchone()

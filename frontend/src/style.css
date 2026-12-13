@@ -379,7 +379,7 @@ button.cmbtn:focus-visible,.btn-quiet:focus-visible,.btn-danger:focus-visible,.i
 .list-card{margin-top:16px;border:1px solid var(--hair);border-radius:var(--r-lg);overflow:hidden;background:#fff}
 .list-row{display:flex;align-items:center;gap:16px;width:100%;margin:0;padding:16px 20px;border:0;border-top:1px solid var(--hair-soft);background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:background-color .15s ease}
 .list-row:first-child{border-top:0}
-.list-row:hover{background:var(--bg)}
+.list-row:hover{background:var(--navy-tint)}.list-row:hover>svg{color:var(--navy)}
 .list-row-main{flex:1;min-width:0}.list-row-title{display:block;font-size:var(--fs-base);font-weight:600;overflow-wrap:anywhere}.list-row-meta{display:block;margin-top:4px;font-size:var(--fs-sm);color:var(--sub);font-variant-numeric:tabular-nums}
 .list-row>svg{flex:none;color:var(--sub)}
 
@@ -527,3 +527,13 @@ select.select-field:focus-visible,.community-share-filter select:focus-visible{o
 /* DMA_LOCAL_DB=1로 켠 서버: 로컬 SQLite에 저장 중임을 늘 보이게 한다 */
 .local-db-badge{display:inline-flex;align-items:center;min-height:24px;padding:0 var(--sp-2);margin-right:auto;margin-left:var(--sp-3);border:1px dashed var(--amber);border-radius:var(--r-full);background:var(--amber-tint);color:#8a5a00;font-size:var(--fs-xs);font-weight:700;white-space:nowrap}
 @media (max-width:480px){.local-db-badge{margin-left:var(--sp-2)}.session-bar:has(.local-db-badge) .session-user{display:none}}
+/* 서류로 채우기 결과: 채운·바꾼·같은 항목 안내 */
+.fill-result{display:grid;gap:var(--sp-1);padding:var(--sp-3) var(--sp-4);border:1px solid var(--line);border-radius:var(--r-md);background:var(--sunken);font-size:var(--fs-sm);color:var(--ink-2)}
+.fill-result p{margin:0}
+
+.draft-upload .fill-result{margin-top:var(--sp-3)}
+/* 외부 AI(OpenAI) 전송 고정 안내: 눈에 띄게 */
+.send-notice,.send-notice.sub{display:flex;align-items:flex-start;gap:var(--sp-2);margin:var(--sp-2) 0 0;padding:var(--sp-2) var(--sp-3);border:1px solid #E7B96A;border-radius:var(--r-md);background:var(--amber-tint);color:var(--amber);font-size:var(--fs-sm);font-weight:600;line-height:1.5;word-break:keep-all}
+.send-notice::before{content:"!";flex:none;display:inline-grid;place-items:center;width:18px;height:18px;margin-top:1px;border-radius:50%;background:var(--amber);color:#fff;font-size:12px;font-weight:800}
+.pick-dialog .pick-note{margin:var(--sp-2) 0 0}
+@media (max-width:480px){.pick-dialog .form-actions{flex-wrap:wrap}.pick-dialog .form-actions button{flex:1 1 auto}}

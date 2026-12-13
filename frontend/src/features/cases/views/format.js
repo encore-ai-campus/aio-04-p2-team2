@@ -1,9 +1,8 @@
 export const won = value => value == null ? '미입력' : Number(value).toLocaleString('ko-KR') + '원'
 
-export function caseNumberForAccidentDate(item, accidentDate = item.accident_date) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(accidentDate || '')) return item.case_number
-  const suffix = item.id?.replace(/^CASE-/, '') || item.case_number?.split('-').slice(1).join('-')
-  return suffix ? `${accidentDate.replaceAll('-', '')}-${suffix}` : item.case_number
+// 사건번호는 데이터를 만든 날 기준(예: 20261213-00001)이라 사고일을 고쳐도 바뀌지 않는다.
+export function caseNumberForAccidentDate(item) {
+  return item.case_number
 }
 
 export const shiftDate = (iso, days) => {

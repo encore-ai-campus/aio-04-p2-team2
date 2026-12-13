@@ -1,14 +1,33 @@
+import { useSyncExternalStore } from 'react'
 import { AI_OFF_TEXT, useAiStatus } from '../../../components/aiStatus.jsx'
 // [다시 만들기] 뒤 이전 초안과 새 초안 비교 한 줄 (분석 담당 파일). 비교는 서버 프로그램(draft_compare.py)이 한다.
 // 같으면 "이전 초안과 같습니다.", 다르면 개수와 달라진 줄을 이전 것과 나란히 보여 준다.
 // 칸 안의 버튼: 맨 위 "AI 결과 만들기" 칸의 버튼과 같은 일을 한다(DraftAll이 이 신호를 받아 다섯 결과를 만든다).
 export const RUN_EVENT = 'dma-draft-all'
+export const NEED_STATEMENT = '[사건 정보]에서 사고 경위를 저장하면 만들 수 있습니다.'
+// 사고 경위가 저장됐는지: DraftAll이 알려 주고, 칸 안의 버튼들이 같은 조건으로 켜지고 꺼진다
+let statementSaved = true
+const listeners = new Set()
+export function setStatementSaved(value) {
+  if (statementSaved === value) return
+  statementSaved = value
+  listeners.forEach(listener => listener())
+}
+const useStatementSaved = () => useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener) }, () => statementSaved)
 export function RunButton({ label }) {
   const ai = useAiStatus()
-  return <button className="pick cmbtn" disabled={!ai?.ready} title={ai && !ai.ready ? AI_OFF_TEXT : undefined} onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
+  const hasStatement = useStatementSaved()
+  const hint = ai && !ai.ready ? AI_OFF_TEXT : !hasStatement ? NEED_STATEMENT : undefined
+  return <button className="pick cmbtn" disabled={!ai?.ready || !hasStatement} title={hint} onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
 }
-export const AGAIN = <>자료가 바뀌었습니다. <RunButton label="다시 만들기" /> 를 눌러 주세요.</>
-export const NOT_YET = <><RunButton label="AI 결과 만들기" /> 를 누르면 결과가 만들어집니다.</>
+// 칸 안의 안내 줄. 사고 경위가 없으면 버튼 대신 무엇을 하면 되는지 보여 준다.
+function RunLine({ again }) {
+  const hasStatement = useStatementSaved()
+  if (!hasStatement) return <span className="need-hint">{NEED_STATEMENT}</span>
+  return again ? <>자료가 바뀌었습니다. <RunButton label="다시 만들기" /> 를 눌러 주세요.</> : <><RunButton label="AI 결과 만들기" /> 를 누르면 결과가 만들어집니다.</>
+}
+export const AGAIN = <RunLine again />
+export const NOT_YET = <RunLine />
 
 export default function CompareNote({ compare }) {
   if (!compare) return null

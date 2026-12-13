@@ -19,7 +19,7 @@ EVIDENCE_CODES = {
 }
 
 
-def build_nodes(statement, accident_date, statement_time, files, estimate=None, reviews=None):
+def build_nodes(statement, accident_date, accident_time, files, estimate=None, reviews=None):
     reviews = reviews or {}
     sentences = [part.strip() for part in re.split(r"(?<=[.!?。])\s*|[\n;]+", statement) if part.strip()]
     counters = {branch: 0 for branch in KEYWORDS}
@@ -41,7 +41,7 @@ def build_nodes(statement, accident_date, statement_time, files, estimate=None, 
             fingerprint = hashlib.sha256((quote + "|" + "|".join(sorted(f["sha256"] for f in linked))).encode()).hexdigest()
             node_id = f"N-{key}-{counters[branch]}"
             nodes.append({"id": node_id, "branch": branch, "label": quote,
-                          "time": f"{accident_date} {statement_time}" if statement_time else "시각 미상",
+                          "time": f"{accident_date} {accident_time}" if accident_time else "시각 미상",
                           "said_by": "사용자 입력", "sources": [{"doc": "사고 경위", "quote": quote, "ok": True}],
                           "evidence": evidence,
                           "state": "사용자 확인" if reviews.get(node_id) == fingerprint else "미확정",
