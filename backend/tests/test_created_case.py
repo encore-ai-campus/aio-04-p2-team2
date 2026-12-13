@@ -231,6 +231,47 @@ class CreatedCaseTest(unittest.TestCase):
         self.assertIn(TestClient(app).post(f"/api/shared/{case_token}/bang/posts/{post['id']}/share").status_code, (404, 405))
         self.assertEqual(TestClient(app).get("/api/community-posts/anything").status_code, 404)
 
+    def test_sharer_sees_only_published_or_own_and_owner_content(self):
+        """공유자 B는 공유자 A가 공개하지 않은 글·댓글을 볼 수 없다: 댓글 수, 주인 글의 A 댓글과 거기 달린 주인 답글 포함.
+        사건 주인이 A의 글을 공개하면 그 글과 댓글은 모두에게 보인다."""
+        owner = _client()
+        case = _community_case(owner, "공유자 공개 범위")
+        base = f"/api/cases/{case['id']}"
+        token_a = owner.post(f"{base}/share-links", json={"label": "A"}).json()["token"]
+        token_b = owner.post(f"{base}/share-links", json={"label": "B"}).json()["token"]
+        sharer_a, sharer_b = TestClient(app), TestClient(app)
+        own_post = owner.post(f"{base}/bang/Q%26A", json={"title": "주인 글", "text": "본문"}).json()["posts"][0]
+        a_comment = sharer_a.post(f"/api/shared/{token_a}/bang/{own_post['id']}/comments", json={"text": "A 댓글"}).json()
+        owner.post(f"{base}/bang/{own_post['id']}/comments", json={"text": "주인이 A에게 답글", "parent_id": a_comment["id"]})
+        owner.post(f"{base}/bang/{own_post['id']}/comments", json={"text": "주인 댓글"})
+        a_post = sharer_a.post(f"/api/shared/{token_a}/bang/Q%26A", json={"title": "A 글", "text": "A 본문"}).json()["posts"][0]
+        sharer_a.post(f"/api/shared/{token_a}/bang/{a_post['id']}/comments", json={"text": "A 글의 A 댓글"})
+
+        def b_view():
+            posts = {post["title"]: post for post in sharer_b.get(f"/api/shared/{token_b}/bang/Q%26A").json()["posts"]}
+            comments = [row["text"] for row in sharer_b.get(f"/api/shared/{token_b}/bang/{own_post['id']}/comments").json()["comments"]]
+            return posts, comments
+
+        posts, comments = b_view()
+        self.assertEqual(list(posts), ["주인 글"])
+        self.assertEqual(posts["주인 글"]["comment_count"], 1)
+        self.assertEqual(comments, ["주인 댓글"])
+        self.assertEqual(sharer_b.get(f"/api/shared/{token_b}/bang/{a_post['id']}/comments").status_code, 404)
+        initial = sharer_b.get(f"/api/shared/{token_b}/bang?initial=1").json()["initial_posts"]
+        self.assertEqual([(post["title"], post["comment_count"]) for post in initial], [("주인 글", 1)])
+        # B는 보이지 않는 A 댓글에 답글을 달 수 없다
+        self.assertEqual(sharer_b.post(f"/api/shared/{token_b}/bang/{own_post['id']}/comments",
+                                       json={"text": "답글", "parent_id": a_comment["id"]}).status_code, 404)
+        # A 본인은 자기 댓글과 그 답글을 본다
+        a_sees = [row["text"] for row in sharer_a.get(f"/api/shared/{token_a}/bang/{own_post['id']}/comments").json()["comments"]]
+        self.assertEqual(a_sees, ["A 댓글", "주인이 A에게 답글", "주인 댓글"])
+        # 주인이 A 글을 공개하면 B에게도 글과 댓글이 보인다
+        self.assertEqual(owner.put(f"{base}/bang/{a_post['id']}/visibility", json={"visible_to_all": True}).status_code, 200)
+        posts, _ = b_view()
+        self.assertEqual((posts["A 글"]["comment_count"]), 1)
+        self.assertEqual([row["text"] for row in sharer_b.get(f"/api/shared/{token_b}/bang/{a_post['id']}/comments").json()["comments"]],
+                         ["A 글의 A 댓글"])
+
     def test_community_reply_to_example_comment_keeps_its_parent(self):
         client = _client()
         case = client.post("/api/cases", json={"title": "예시 댓글 답글", "accident_date": "2026-11-17"}).json()

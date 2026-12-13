@@ -181,6 +181,19 @@ def _post_view(post: dict, viewer_id: str | None, owner_id: str | None = None):
     return post
 
 
+def _shown_comments(comments, allowed_authors):
+    """공유자에게 보일 댓글. 공개하지 않은 글에서는 사건 주인과 본인의 댓글만 보이고,
+    보이지 않는 댓글에 달린 답글(주인의 답글 포함)도 숨긴다. allowed_authors가 None이면 모두."""
+    if allowed_authors is None:
+        return comments
+    shown, kept = [], set()
+    for comment in comments:  # id 순서라 부모 댓글이 먼저 온다
+        if comment["author_id"] in allowed_authors and (comment.get("parent_id") is None or comment["parent_id"] in kept):
+            shown.append(comment)
+            kept.add(comment["id"])
+    return shown
+
+
 def _posts(case_id: str, section: str | None, viewer_id: str | None = None,
            *, chart_no: str, share_filter: str | None = None, rows=None, owner_id=None):
     if rows is None:
@@ -197,6 +210,9 @@ def _posts(case_id: str, section: str | None, viewer_id: str | None = None,
             continue
         if section is not None:
             post.pop("section")
+        if viewer_id != owner_id and not post.get("visible_to_all") and post.get("comment_count"):
+            # 공유자에게는 보이는 댓글만 센다(다른 공유자의 댓글 수가 드러나지 않게)
+            post["comment_count"] = len(_shown_comments(list_bang_comments(case_id, post["id"]) or [], {owner_id, viewer_id}))
         posts.append(_post_view(post, viewer_id, owner_id))
     return {"section": section, "posts": posts}
 
@@ -216,9 +232,7 @@ def _comments(case_id: str, post_id: int, viewer_id: str | None = None, *,
     comments = list_bang_comments(case_id, post_id)
     if comments is None:
         raise HTTPException(404, "게시글이 없습니다")
-    if allowed_authors is not None:
-        comments = [comment for comment in comments if comment["author_id"] in allowed_authors]
-    return {"comments": [_comment_view(comment, viewer_id) for comment in comments]}
+    return {"comments": [_comment_view(comment, viewer_id) for comment in _shown_comments(comments, allowed_authors)]}
 
 
 def _example_post_id(case_id: str, example_key: str, *, create: bool = False):
@@ -599,8 +613,7 @@ def shared_bang_comment(token: str, post_id: BangId, body: BangComment):
     _share_visible(case_id, author_id, post)
     if body.parent_id and not post.get("visible_to_all"):
         owner_id = get_created_case(case_id)["owner_id"]
-        visible_ids = {row["id"] for row in list_bang_comments(case_id, post_id) or []
-                       if row["author_id"] in (owner_id, author_id)}
+        visible_ids = {row["id"] for row in _shown_comments(list_bang_comments(case_id, post_id) or [], {owner_id, author_id})}
         if body.parent_id not in visible_ids:
             raise HTTPException(404, "답글을 달 수 있는 댓글이 없습니다")
     comment = add_bang_comment(case_id, post_id, _text(body, "답글" if body.parent_id else "댓글"),
