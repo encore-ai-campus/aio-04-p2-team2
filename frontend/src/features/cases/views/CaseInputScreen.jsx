@@ -108,8 +108,13 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
       }
       const fields = groupDraftFields(drafts)
       setDocuments(drafts)
-      // 공통 규칙(aiFill.js): 빈 칸은 채우고, 다르면 바꿀 항목을 고르고, 같으면 그대로 둔다. 서류끼리 값이 갈리면 아래 비교 상자에서 고른다.
-      const short = value => { const text = String(value).replace(/\s+/g, ' ').trim(); return text.length > 36 ? `${text.slice(0, 36)}…` : text }
+      // 빈 칸의 단일 값은 채우고, 기존 값과 다른 값이나 서류별로 갈린 값은 한 창에서 고른다.
+      const short = value => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > 36 ? `${text.slice(0, 36)}…` : text }
+      const split = fields.filter(field => field.choices.length > 1 || (field.key === 'accident_time'
+        && field.choices.some(choice => comparable(choice.value) !== comparable(form[field.key]))))
+        .map(({ key, label, choices }) => ({ key, label, now: form[key], show: short,
+          choices: choices.map(choice => ({ value: choice.value,
+            label: `${short(choice.value)} · ${[...choice.sources].join(', ')}` })) }))
       const result = await fillFromAi(
         fields.filter(field => field.choices.length === 1 && field.key !== 'accident_time').map(({ key, label, choices }) => ({ key, label, now: form[key], next: choices[0].value, show: short,
           has: value => Boolean(comparable(value)), same: (a, b) => comparable(a) === comparable(b) })),
@@ -117,7 +122,7 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
           const changes = Object.fromEntries(list.map(field => [field.key, field.next]))
           return { ...current, ...changes }
         }),
-        { split: fields.filter(field => field.choices.length > 1), cancelled: () => controller.signal.aborted, done: '확인한 뒤 [사고 내용 저장]을 눌러 주세요.' })
+        { split, cancelled: () => controller.signal.aborted, done: '확인한 뒤 [사고 내용 저장]을 눌러 주세요.' })
       if (!result) return
       setNote(note || (result.lines.length ? result.lines : '비교하거나 채울 수 있는 정보를 찾지 못했습니다.'))
     } catch (cause) {

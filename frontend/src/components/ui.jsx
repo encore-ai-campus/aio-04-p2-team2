@@ -92,17 +92,26 @@ export function pickDialog({ title, items, action = n => `선택한 ${n}개 적�
     dialog.className = 'confirm-dialog pick-dialog'
     const heading = document.createElement('h2'); heading.textContent = title
     const list = document.createElement('div'); list.className = 'pick-list'
-    const boxes = items.map(item => {
+    const controls = items.map(item => {
       const row = document.createElement('label'); row.className = 'pick-row'
       const box = document.createElement('input'); box.type = 'checkbox'; box.checked = item.checked !== false; box.value = item.id
       const text = document.createElement('span'); text.className = 'pick-text'
       const name = document.createElement('strong'); name.textContent = item.label
       const from = document.createElement('span'); from.className = 'pick-from'; from.textContent = item.from
-      const to = document.createElement('span'); to.className = 'pick-to'; to.textContent = item.to
       const arrow = document.createElement('span'); arrow.className = 'pick-arrow'; arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = '→'
-      const values = document.createElement('span'); values.className = 'pick-values'; values.append(from, arrow, to)
+      const values = document.createElement('span'); values.className = 'pick-values'; values.append(from, arrow)
+      let select = null
+      if (item.options?.length) {
+        select = document.createElement('select'); select.className = 'pick-choice'; select.setAttribute('aria-label', `${item.label}에 적용할 AI 값`)
+        const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = 'AI 값 선택'; select.append(placeholder)
+        item.options.forEach(option => { const entry = document.createElement('option'); entry.value = option.value; entry.textContent = option.label; select.append(entry) })
+        select.addEventListener('change', () => { box.checked = Boolean(select.value); refresh() })
+        values.append(select)
+      } else {
+        const to = document.createElement('span'); to.className = 'pick-to'; to.textContent = item.to; values.append(to)
+      }
       text.append(name, values); row.append(box, text); list.append(row)
-      return box
+      return { box, select }
     })
     const all = document.createElement('label'); all.className = 'pick-all'
     const allBox = document.createElement('input'); allBox.type = 'checkbox'; allBox.checked = true
@@ -111,12 +120,13 @@ export function pickDialog({ title, items, action = n => `선택한 ${n}개 적�
     const no = document.createElement('button'); no.type = 'button'; no.className = 'btn-quiet'; no.textContent = cancel
     const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'solid-button'
     const refresh = () => {
-      const n = boxes.filter(box => box.checked).length
-      yes.textContent = n ? action(n) : '항목을 골라 주세요'; yes.disabled = !n
-      allBox.checked = n === boxes.length; allBox.indeterminate = n > 0 && n < boxes.length
+      const n = controls.filter(({ box }) => box.checked).length
+      const missingChoice = controls.some(({ box, select }) => box.checked && select && !select.value)
+      yes.textContent = n ? action(n) : '항목을 골라 주세요'; yes.disabled = !n || missingChoice
+      allBox.checked = n === controls.length; allBox.indeterminate = n > 0 && n < controls.length
     }
-    boxes.forEach(box => box.addEventListener('change', refresh))
-    allBox.addEventListener('change', () => { boxes.forEach(box => { box.checked = allBox.checked }); refresh() })
+    controls.forEach(({ box }) => box.addEventListener('change', refresh))
+    allBox.addEventListener('change', () => { controls.forEach(({ box }) => { box.checked = allBox.checked }); refresh() })
     const extra = []
     if (everything) {
       const whole = document.createElement('button'); whole.type = 'button'; whole.className = 'cmbtn pick-everything'; whole.textContent = everything.label
@@ -124,10 +134,14 @@ export function pickDialog({ title, items, action = n => `선택한 ${n}개 적�
       row.append(no, whole, yes)
       if (everything.note) { const note = document.createElement('p'); note.className = 'sub pick-note'; note.textContent = everything.note; extra.push(note) }
     } else row.append(no, yes)
-    dialog.append(heading, ...(items.length > 1 ? [all] : []), list, ...extra, row)
+    dialog.append(heading, ...(items.length > 1 && !controls.some(({ select }) => select) ? [all] : []), list, ...extra, row)
     let answer = []
     no.onclick = () => dialog.close()
-    yes.onclick = () => { answer = boxes.filter(box => box.checked).map(box => box.value); dialog.close() }
+    yes.onclick = () => {
+      answer = controls.filter(({ box }) => box.checked).map(({ box }) => box.value)
+      answer.values = Object.fromEntries(controls.filter(({ box, select }) => box.checked && select).map(({ box, select }) => [box.value, select.value]))
+      dialog.close()
+    }
     dialog.addEventListener('close', () => { dialog.remove(); resolve(answer) })
     refresh()
     document.body.append(dialog)

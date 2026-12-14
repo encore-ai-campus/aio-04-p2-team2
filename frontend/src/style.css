@@ -513,6 +513,8 @@ select.select-field:focus-visible,.community-share-filter select:focus-visible{o
 .pick-from{color:var(--sub)}.pick-row:has(input:checked) .pick-from{text-decoration:line-through}
 .pick-arrow{color:var(--muted)}
 .pick-to{color:var(--ink);font-weight:600}
+.pick-choice{flex:1 1 100%;min-width:0;min-height:40px;padding:7px 10px;border:1px solid var(--line);border-radius:var(--r-sm);background:#fff;color:var(--ink);font:inherit;cursor:pointer}
+.pick-choice:focus-visible{outline:2px solid var(--navy);outline-offset:2px}
 .pick-dialog .solid-button:disabled{opacity:.5}
 
 /* AI를 쓸 수 없을 때 버튼 옆·아래 안내 */
