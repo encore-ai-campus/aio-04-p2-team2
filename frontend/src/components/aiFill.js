@@ -15,7 +15,7 @@ import { pickDialog } from './ui.jsx'
 const filledValue = value => (Array.isArray(value) ? value.length > 0 : String(value ?? '').trim() !== '')
 const sameValue = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '')
 
-export async function fillFromAi(fields, apply, { split = [], notes = [], cancelled = () => false, done = '', everything = {} } = {}) {
+export async function fillFromAi(fields, apply, { split = [], notes = [], cancelled = () => false, done = '', everything = {}, showEverything = true } = {}) {
   const read = fields.map(field => ({ has: filledValue, same: sameValue, show: String, ...field })).filter(field => field.has(field.next))
   const filled = read.filter(field => !field.has(field.now))
   const same = read.filter(field => field.has(field.now) && field.same(field.now, field.next))
@@ -33,14 +33,14 @@ export async function fillFromAi(fields, apply, { split = [], notes = [], cancel
           options: field.choices, checked: false })),
       ],
       action: n => `선택 ${n}개 바꾸기`, cancel: '그대로 두기',
-      everything: split.length ? null : { label: '모두 바꾸기', note: everything.note },
+      everything: showEverything ? { label: '모두 바꾸기', note: everything.note } : null,
     })
     if (cancelled()) return null
     all = Boolean(picked.everything)
     replaced = overwrite.filter(field => picked.includes(field.key))
     selectedSplit = split.filter(field => picked.includes(field.key) && picked.values?.[field.key])
       .map(field => ({ ...field, next: picked.values[field.key] }))
-    if (all && everything.apply) everything.apply()
+    if (all && everything.apply && !split.length) everything.apply()
     else if (replaced.length || selectedSplit.length) apply([...replaced, ...selectedSplit])
   }
   // 같은 항목 줄은 group이 있으면 '수리 항목 5개'처럼 묶어 센다(줄마다 이름을 다 늘어놓지 않게)
@@ -54,7 +54,7 @@ export async function fillFromAi(fields, apply, { split = [], notes = [], cancel
   const changed = filled.length + replaced.length + selectedSplit.length > 0
   const lines = []
   if (filled.length) lines.push(`채운 항목 ${filled.length}개: ${names(filled)}`)
-  if (all) lines.push(`파일 내용으로 모두 바꿈: ${everything.summary || names(replaced)}`)
+  if (all) lines.push(`파일 내용으로 모두 바꿈: ${everything.summary || names([...replaced, ...selectedSplit])}`)
   else {
     const changedRows = [...replaced, ...selectedSplit].filter(field => field.remove === undefined), removed = replaced.filter(field => field.remove !== undefined)
     if (changedRows.length) lines.push(`AI 값으로 바꾼 항목 ${changedRows.length}개: ${names(changedRows)}`)

@@ -122,7 +122,7 @@ export default function CaseInputScreen({ item, view, form, setForm, onSubmit, b
           const changes = Object.fromEntries(list.map(field => [field.key, field.next]))
           return { ...current, ...changes }
         }),
-        { split, cancelled: () => controller.signal.aborted, done: '확인한 뒤 [사고 내용 저장]을 눌러 주세요.' })
+        { split, showEverything: false, cancelled: () => controller.signal.aborted, done: '확인한 뒤 [사고 내용 저장]을 눌러 주세요.' })
       if (!result) return
       setNote(note || (result.lines.length ? result.lines : '비교하거나 채울 수 있는 정보를 찾지 못했습니다.'))
     } catch (cause) {

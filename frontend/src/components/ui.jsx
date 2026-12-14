@@ -115,26 +115,36 @@ export function pickDialog({ title, items, action = n => `선택한 ${n}개 적�
     })
     const all = document.createElement('label'); all.className = 'pick-all'
     const allBox = document.createElement('input'); allBox.type = 'checkbox'; allBox.checked = true
-    all.append(allBox, document.createTextNode('전체 선택'))
+    all.append(allBox, document.createTextNode('모두 선택'))
     const row = document.createElement('div'); row.className = 'form-actions'
     const no = document.createElement('button'); no.type = 'button'; no.className = 'btn-quiet'; no.textContent = cancel
     const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'solid-button'
+    let whole = null
     const refresh = () => {
       const n = controls.filter(({ box }) => box.checked).length
       const missingChoice = controls.some(({ box, select }) => box.checked && select && !select.value)
       yes.textContent = n ? action(n) : '항목을 골라 주세요'; yes.disabled = !n || missingChoice
+      if (whole) whole.disabled = controls.some(({ select }) => select && !select.value)
       allBox.checked = n === controls.length; allBox.indeterminate = n > 0 && n < controls.length
     }
     controls.forEach(({ box }) => box.addEventListener('change', refresh))
     allBox.addEventListener('change', () => { controls.forEach(({ box }) => { box.checked = allBox.checked }); refresh() })
     const extra = []
     if (everything) {
-      const whole = document.createElement('button'); whole.type = 'button'; whole.className = 'cmbtn pick-everything'; whole.textContent = everything.label
-      whole.onclick = () => { answer = Object.assign(items.map(item => item.id), { everything: true }); dialog.close() }
+      whole = document.createElement('button'); whole.type = 'button'; whole.className = 'cmbtn pick-everything'; whole.textContent = everything.label
+      whole.onclick = () => {
+        answer = Object.assign(items.map(item => item.id), { everything: true,
+          values: Object.fromEntries(controls.filter(({ select }) => select).map(({ box, select }) => [box.value, select.value])) })
+        dialog.close()
+      }
       row.append(no, whole, yes)
-      if (everything.note) { const note = document.createElement('p'); note.className = 'sub pick-note'; note.textContent = everything.note; extra.push(note) }
-    } else row.append(no, yes)
-    dialog.append(heading, ...(items.length > 1 && !controls.some(({ select }) => select) ? [all] : []), list, ...extra, row)
+      const guidance = everything.note || (controls.some(({ select }) => select) ? '값이 여러 개인 항목은 AI 값을 고르면 모두 바꾸기를 사용할 수 있습니다.' : '')
+      if (guidance) { const note = document.createElement('p'); note.className = 'sub pick-note'; note.textContent = guidance; extra.push(note) }
+    } else {
+      row.append(no, yes)
+      if (controls.some(({ select }) => select)) { const note = document.createElement('p'); note.className = 'sub pick-note'; note.textContent = '값이 여러 개인 항목은 적용할 AI 값을 먼저 골라 주세요.'; extra.push(note) }
+    }
+    dialog.append(heading, ...(items.length > 1 ? [all] : []), list, ...extra, row)
     let answer = []
     no.onclick = () => dialog.close()
     yes.onclick = () => {
