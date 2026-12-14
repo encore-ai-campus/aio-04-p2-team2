@@ -13,7 +13,7 @@ function Rows({ rows, busy, onJudge, selectedKey }) {
     {rows.map(row => <tr key={row.id} className={row.id === selectedKey ? 'sel' : ''}>
       <td style={strike(row)}>{row.when}</td><td style={strike(row)}>{row.clock || (row.input ? '미입력' : '미기재')}</td><td style={strike(row)}>{row.title}</td>
       <td style={strike(row)}><span className="fixed">{row.doc}</span>{row.quote && <><br /><span className="sub">“{row.quote}”</span></>}</td>
-      <td>{row.input ? <span className="badge">입력값</span> : <Judge row={row} busy={busy} onJudge={onJudge} />}</td>
+      <td>{row.input ? (row.doc === '견적서 확인값' ? <span className="badge conf">사용자 확인</span> : <span className="badge">입력값</span>) : <Judge row={row} busy={busy} onJudge={onJudge} />}</td>
     </tr>)}
   </tbody></table>
 }
