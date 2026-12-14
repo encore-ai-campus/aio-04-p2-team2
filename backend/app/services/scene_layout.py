@@ -74,6 +74,7 @@ def compose(chart_no, our_side, draft):
     if not template:
         return {"status": "도표 없음", "message": "기준표 구도가 있는 사고 유형(도표)을 고르면 원반에 사고 그림을 그립니다."}
     party = {"A": "갑" if our_side == "A" else "을", "B": "을" if our_side == "A" else "갑"} if our_side in ("A", "B") else {}
+    party_label = {"A": "내 차" if our_side == "A" else "상대 차", "B": "상대 차" if our_side == "A" else "내 차"} if our_side in ("A", "B") else {}
     found = {v["party"]: v for v in (draft or {}).get("vehicles", [])}
     notes = []
 
@@ -85,16 +86,17 @@ def compose(chart_no, our_side, draft):
             turns.append((role, (HEADING_DEG[vehicle["heading"]] - template[role]["heading"]) % 360, vehicle))
     rotation, north_known = (turns[0][1], True) if turns else (0, False)
     if not party:
-        notes.append("[과실비율 추정]에서 갑의 자리(A·B)를 고르지 않아 방위를 정하지 못했습니다. 그림은 도표 구도대로 A가 위로 갑니다.")
+        notes.append("[과실비율 추정]에서 내 차의 자리(A·B)를 고르지 않아 방위를 정하지 못했습니다. 그림은 도표 구도대로 A가 위로 갑니다.")
     elif not turns:
         notes.append("사고 경위에 방위(북쪽, 남향 등)가 없어 방위를 정하지 못했습니다. 그림은 도표 구도대로 A가 위로 갑니다.")
     if len(turns) == 2 and _gap(turns[0][1], turns[1][1]) > 45:
-        notes.append(f"갑·을의 방위({turns[0][2]['heading']}, {turns[1][2]['heading']})가 도표 구도와 서로 맞지 않습니다. A 차 기준으로 그렸습니다. 확인 필요.")
+        notes.append(f"내 차·상대 차의 방위({turns[0][2]['heading']}, {turns[1][2]['heading']})가 도표 구도와 서로 맞지 않습니다. A 차 기준으로 그렸습니다. 확인 필요.")
 
     vehicles = []
     for role in ("A", "B"):
         spec = template[role]
         who = party.get(role, "")
+        who_label = party_label.get(role, "")
         vehicle = found.get(who)
         if "path" in spec:
             path = [_rot(p, rotation) for p in spec["path"]]
@@ -103,12 +105,12 @@ def compose(chart_no, our_side, draft):
             at = path[0]
         else:
             path, at, face = [], _rot(spec["stop"], rotation), (spec["heading"] + rotation) % 360
-        row = {"role": role, "party": who, "label": f"{who}({role})" if who else role, "path": path, "at": at,
+        row = {"role": role, "party": who, "label": f"{who_label}({role})" if who_label else role, "path": path, "at": at,
                "face": round(face), "move": spec["move"], "state": "미확정",
                "basis": {"doc": vehicle["doc"], "quote": vehicle["quote"], "heading": vehicle["heading"], "move": vehicle["move"]}
                if vehicle else None}
         if vehicle and vehicle["move"] not in ("미상", spec["move"]):
-            notes.append(f"{row['label']}: 사고 경위의 움직임({vehicle['move']})이 도표의 {role} 역할({spec['move']})과 다릅니다. 갑의 자리나 사고 유형을 확인해 주세요.")
+            notes.append(f"{row['label']}: 사고 경위의 움직임({vehicle['move']})이 도표의 {role} 역할({spec['move']})과 다릅니다. 내 차의 자리나 사고 유형을 확인해 주세요.")
         vehicles.append(row)
 
     return {"status": "그림", "chart_no": chart_no, "rotation": rotation, "north_known": north_known,

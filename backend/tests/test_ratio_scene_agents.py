@@ -82,7 +82,7 @@ class SceneTest(unittest.TestCase):
         scene = scene_layout.compose("차3-6", "A", draft)
         self.assertEqual((scene["rotation"], scene["north_known"]), (90, True))
         a = scene["vehicles"][0]
-        self.assertEqual((a["label"], a["face"]), ("갑(A)", 90))
+        self.assertEqual((a["label"], a["face"]), ("내 차(A)", 90))
         self.assertEqual(scene["vehicles"][1]["face"], 180)  # 을은 왼쪽 옆 도로에서 진입(도표 구도에서 동쪽 -> 돌린 뒤 남쪽)
 
     def test_heading_of_b_also_rotates(self):
@@ -130,7 +130,7 @@ class ApiTest(unittest.TestCase):
             scene = client.post(f"{base}/scene/draft").json()
         self.assertEqual((scene["status"], scene["rotation"], scene["draft"]["method"]), ("그림", 0, "규칙 기반"))
         client.put(f"{base}/ratio/side", json={"side": "B"})  # 갑의 자리를 바꾸면 그림도 바로 바뀐다
-        self.assertEqual(client.get(base).json()["scene"]["vehicles"][1]["label"], "갑(B)")
+        self.assertEqual(client.get(base).json()["scene"]["vehicles"][1]["label"], "내 차(B)")
 
 
 if __name__ == "__main__":

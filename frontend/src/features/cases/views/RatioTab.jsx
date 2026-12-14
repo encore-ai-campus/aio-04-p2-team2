@@ -5,7 +5,7 @@ import CarLoader from '../../../components/CarLoader.jsx'
 // [과실비율 추정] 화면 (분석 담당 파일).
 // 기본 비율은 기준표 표(ratio_table.py)에서 프로그램이 옮긴다. AI 추정 숫자(A4)는 그 옆에 나란히 두어 대조한다(2026-12-10 대표님 결정).
 // 추정 비율 줄은 기본 비율 ± 사람이 확인한 수정요소로 프로그램이 계산한다. 공유 화면은 dataBase=/api/shared/{token}로 읽기만 한다.
-const ratioText = r => r ? (r.gap != null ? `갑 ${r.gap} : 을 ${r.eul}` : `A ${r.a} : B ${r.b}`) : '-'
+const ratioText = r => r ? (r.gap != null ? `내 차 ${r.gap} : 상대 차 ${r.eul}` : `A ${r.a} : B ${r.b}`) : '-'
 const Badge = ({ t, kind = '' }) => <span className={'badge' + (kind ? ' ' + kind : '')}>{t}</span>
 
 export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, readOnly = false }) {
@@ -49,11 +49,11 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
         <tr><th>B</th><td>{data.b_role}</td></tr>
       </tbody></table>
 
-      <h3>갑은 어느 쪽인가요?</h3>
-      <p className="sub">{readOnly ? (data.our_side ? `사건 담당자가 갑 = ${data.our_side}로 골랐습니다.` : '사건 담당자가 아직 고르지 않았습니다.') : '사건 자료를 보고 직접 고르면 갑·을 비율과 그림 표시가 바뀝니다.'}</p>
+      <h3>내 차는 어느 쪽인가요?</h3>
+      <p className="sub">{readOnly ? (data.our_side ? `사건 담당자가 내 차 = ${data.our_side}로 골랐습니다.` : '사건 담당자가 아직 고르지 않았습니다.') : '사건 자료를 보고 직접 고르면 내 차·상대 차 비율과 그림 표시가 바뀝니다.'}</p>
       {!readOnly && <p>
-        <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'A'} onClick={() => send('/side', 'PUT', { side: 'A' })}>갑 = A ({data.a_role})</button>{' '}
-        <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'B'} onClick={() => send('/side', 'PUT', { side: 'B' })}>갑 = B ({data.b_role})</button>
+        <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'A'} onClick={() => send('/side', 'PUT', { side: 'A' })}>내 차 = A ({data.a_role})</button>{' '}
+        <button className="pick cmbtn" disabled={busy} aria-pressed={data.our_side === 'B'} onClick={() => send('/side', 'PUT', { side: 'B' })}>내 차 = B ({data.b_role})</button>
       </p>}
 
       <h3>기준표 숫자와 AI 숫자</h3>
@@ -64,12 +64,12 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       <table><thead><tr><th>구분</th><th className="n">비율</th><th>상태</th></tr></thead><tbody>
         <tr><td>기준표 기본 비율 ({data.current_no})</td><td className="n fixed">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>
         <tr><td>AI 추정 비율</td><td className="n">{ai?.ai ? ratioText(ai.ai) : (ai ? '없음' : '아직 만들지 않음')}</td><td>{ai?.ai ? <Badge t="AI · 미확정" /> : <Badge t="미작성" />}</td></tr>
-        {program && <tr><td>AI 계산 검사: 기본 비율 ± AI 수정요소</td><td className="n">{ratioText(program)}</td>
+        {program && <tr><td>AI 계산 검사: 기본 비율 ± AI 수정요소(과실을 더하거나 빼는 추가 사유)</td><td className="n">{ratioText(program)}</td>
           <td><Badge t={ai.check.same ? 'AI 숫자와 같음' : 'AI 숫자와 다름'} kind={ai.check.same ? 'conf' : 'diff'} /></td></tr>}
       </tbody></table>
       {ai?.check && !ai.check.same && <p className="warn" role="status">{ai.check.text}</p>}
 
-      <h3>수정요소 후보</h3>
+      <h3>수정요소(과실을 더하거나 빼는 추가 사유) 후보</h3>
       {ai?.adjustments?.length ? <table><thead><tr><th>차</th><th>수정요소</th><th className="n">가감</th><th>근거 사건 자료 인용</th><th>상태</th></tr></thead><tbody>
         {ai.adjustments.map(row => <tr key={row.id}><td style={strike(row)}>{row.side}</td><td style={strike(row)}>{row.factor}</td><td className="n" style={strike(row)}>{row.delta > 0 ? '+' : ''}{row.delta}</td>
           <td className="sub" style={strike(row)}>{row.source}: “{row.quote}”</td>
@@ -79,7 +79,7 @@ export default function RatioTab({ caseId, dataBase = `/api/cases/${caseId}`, re
       <table><tbody>
         <tr><td>기준표 기본 비율</td><td className="n">{ratioText(base)}</td><td><Badge t="기준표" kind="conf" /></td></tr>
         <tr><td>확인된 수정요소</td><td className="n">{ai?.confirmed ? `${ai.confirmed}건` : '없음'}</td><td><Badge t={ai?.confirmed ? '사용자 확인' : '미작성'} kind={ai?.confirmed ? 'conf' : ''} /></td></tr>
-        <tr><td className="fixed">추정 비율 (기본 비율 ± 확인된 수정요소)</td><td className="n fixed">{ratioText(ai ? ai.estimate : base)}</td><td><Badge t="프로그램 계산" kind="conf" /></td></tr>
+        <tr><td className="fixed">추정 비율 (기본 비율 ± 확인된 수정요소)</td><td className="n fixed">{ratioText(ai ? ai.estimate : base)}</td><td><Badge t="자동 계산" kind="conf" /></td></tr>
       </tbody></table>
     </>}
   </section>

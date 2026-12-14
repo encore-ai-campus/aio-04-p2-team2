@@ -103,7 +103,7 @@ def run(base, statement):
     if ai:
         same = ai["a"] == program_a
         check = {"program_a": program_a, "program_b": 100 - program_a, "same": same,
-                 "text": "AI 계산 검사 결과, AI 숫자가 맞습니다(기본 비율 ± 남은 수정요소)." if same else
+                 "text": "AI 계산 검사 결과, AI 숫자가 맞습니다(기본 비율 ± 남은 수정요소(과실을 더하거나 빼는 추가 사유))." if same else
                          "AI 숫자가 계산 검사 값과 다릅니다. 검사 값을 기준으로 확인해 주세요."}
-    note = "AI 참고 추정이며 확정 비율이 아닙니다. 수정요소마다 확인해 주세요."
+    note = "AI 참고 추정이며 확정 비율이 아닙니다. 수정요소(과실을 더하거나 빼는 추가 사유)마다 확인해 주세요."
     return {"method": "AI", "note": note, "ai": ai, "adjustments": rows, "dropped": dropped, "check": check}

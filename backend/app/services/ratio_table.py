@@ -57,7 +57,7 @@ def base_ratio(chart_no, our_side=""):
         found = {"current_no": chart_no, "title": title, "page": book["page"], "a_role": book["a_role"], "b_role": book["b_role"]}
     result = {"status": "기본 비율", "chart_no": chart_no, **found, "book": BOOK, "a": a, "b": b,
               "our_side": our_side if our_side in ("A", "B") else "", "adjustments": [],
-              "adjust_note": "수정요소는 아직 반영하지 않았습니다."}
+              "adjust_note": "수정요소(과실을 더하거나 빼는 추가 사유)는 아직 반영하지 않았습니다."}
     if result["our_side"]:
         result["gap"], result["eul"] = (a, b) if our_side == "A" else (b, a)
     return result
