@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NEED_STATEMENT, RUN_EVENT, setStatementSaved } from './CompareNote.jsx'
 import { confirmDialog } from '../../../components/ui.jsx'
 import { AiOff, useAiStatus } from '../../../components/aiStatus.jsx'
+import CarLoader from '../../../components/CarLoader.jsx'
 
 // [분석 결과] 맨 위의 [AI 초안 만들기] 버튼 (분석 담당 파일).
 // [타임밴드] → [사고 경위 맵]·사고 그림 → [과실비율 추정]의 도표 후보·AI 추정 초안을 차례로 만든다. 만든 초안은 모두 미확정이고, 각 하부 버튼 화면에서 사람이 확인한다.
@@ -25,24 +26,28 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
 
   const card = useRef(null)
   const runRef = useRef(null)
+  const sending = useRef(false)
+  const [operation, setOperation] = useState(null)
   // path: draft-all([다시 만들기]) 또는 restore-previous([이전으로], 바로 앞 결과로 되돌림. AI를 부르지 않는다)
   const send = async path => {
-    // [사건 자료와 맞음/다름]으로 판정한 줄이 있으면 먼저 묻는다(다른 칸에서 방금 판정했을 수 있어 누를 때 센다)
-    const judged = await fetch(`/api/cases/${caseId}/analysis`).then(r => r.json()).then(r => r.judged || 0).catch(() => 0)
-    if (judged && !await confirmDialog({
-      title: path === 'draft-all' ? 'AI 결과를 다시 만들까요?' : '이전 결과로 되돌릴까요?',
-      body: `[사건 자료와 맞음/다름]으로 판정한 줄 ${judged}개가 있습니다. 글이 바뀌는 줄은 판정이 풀립니다. ${path === 'draft-all' ? '[이전으로]로 되돌릴 수 있습니다.' : '[다시 만들기]로 다시 만들 수 있습니다.'}`,
-      action: path === 'draft-all' ? '다시 만들기' : '되돌리기' })) return
-    setBusy(true); setError('')
+    if (sending.current) return
+    sending.current = true
+    setBusy(true); setOperation(path); setError('')
     try {
+      // [사건 자료와 맞음/다름]으로 판정한 줄이 있으면 먼저 묻는다(다른 칸에서 방금 판정했을 수 있어 누를 때 센다)
+      const judged = await fetch(`/api/cases/${caseId}/analysis`).then(r => r.json()).then(r => r.judged || 0).catch(() => 0)
+      if (judged && !await confirmDialog({
+        title: path === 'draft-all' ? 'AI 결과를 다시 만들까요?' : '이전 결과로 되돌릴까요?',
+        body: `[사건 자료와 맞음/다름]으로 판정한 줄 ${judged}개가 있습니다. 글이 바뀌는 줄은 판정이 풀립니다. ${path === 'draft-all' ? '[이전으로]로 되돌릴 수 있습니다.' : '[다시 만들기]로 다시 만들 수 있습니다.'}`,
+        action: path === 'draft-all' ? '다시 만들기' : '되돌리기' })) return
       const response = await fetch(`/api/cases/${caseId}/analysis/${path}`, { method: 'POST' })
       const result = await response.json()
       if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다.')
       setSteps(result.steps)
       setMade(true)
       setHasPrev(result.steps.some(step => step.compare))
-      onDone()
-    } catch (e) { setError(e.message) } finally { setBusy(false) }
+      await onDone?.()
+    } catch (e) { setError(e.message) } finally { sending.current = false; setBusy(false); setOperation(null) }
   }
 
   const aiReady = useRef(false)
@@ -56,6 +61,7 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
   }, [])
 
   return <section ref={card} className="card" aria-label="AI 결과 만들기">
+    {busy && <CarLoader label={operation === 'restore-previous' ? '이전 분석 결과로 되돌리는 중' : 'AI 분석 결과를 만드는 중'} />}
     <div className="card-head"><h2>AI 결과 만들기</h2><span className="card-actions">
       {(steps || made) && hasPrev && <><button className="btn-quiet" disabled={busy} title={hasPrev ? '다섯 칸을 바로 앞 결과로 되돌립니다' : '이전 결과가 없습니다'} onClick={() => send('restore-previous')}>이전으로</button>{' '}</>}
       <button className={steps || made ? 'cmbtn' : 'solid-button'} disabled={busy || !ai?.ready || !hasStatement} onClick={() => send('draft-all')}>{busy ? '처리 중…' : steps || made ? '다시 만들기' : 'AI 결과 만들기'}</button>

@@ -17,7 +17,7 @@ export default function AnalysisResultTab({ item, view, active, onChange, select
   const selectedKey = timeline.find(row => row.no === selectedTimeline)?.key
   const originalMap = causemap.nodes.length ? <CauseMap cm={causemap} sel={selectedNode} setSel={onSelectNode} ok={demoConfirmations} setOk={setDemoConfirmations} onConfirm={onConfirmNode} fileBase={fileBase} goTimeline={onTimeline} readOnly={readOnly} /> : <section className="card"><h2>사고 경위 맵</h2><p>사고 경위를 입력하면 결과 노드가 표시됩니다.</p></section>
   return <>
-    {!readOnly && <DraftAll caseId={item.id} hasStatement={Boolean(view.input?.statement)} onDone={() => { setDraftRound(n => n + 1); onRefresh?.() }} />}
+    {!readOnly && <DraftAll caseId={item.id} hasStatement={Boolean(view.input?.statement)} onDone={() => { setDraftRound(n => n + 1); return onRefresh?.() }} />}
     <AnalysisTabs active={active} onChange={onChange} />
     {/* 타임밴드: 입력값과 자료에서 찾은 시점을 한 표에. 공유 화면은 입력값과 확인한 시점만 보여 준다. */}
     {active === '타임밴드' && (readOnly
