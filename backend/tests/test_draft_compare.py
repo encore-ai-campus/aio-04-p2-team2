@@ -132,17 +132,28 @@ class DraftCompareTest(unittest.TestCase):
         self.client.put(f"/api/cases/{self.case_id}/input", json=changed)
         _, view = self.redo()
         self.assertEqual(view["causemap_ai"]["total"], 4)
-        steps = {s["key"]: s for s in self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()["steps"]}
+        self.assertFalse(view["showing_previous"])
+        restored = self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()
+        self.assertTrue(restored["showing_previous"])
+        steps = {s["key"]: s for s in restored["steps"]}
         self.assertEqual(steps["causemap"]["status"], "되돌림")
+        self.assertEqual(steps["causemap"]["message"], "이전 결과를 표시합니다.")
         view = self.client.get(f"/api/cases/{self.case_id}/analysis").json()
+        self.assertTrue(view["showing_previous"])
         self.assertEqual(view["causemap_ai"]["total"], 3)  # 이전 결과(3줄)로 돌아감
         self.assertEqual(len(view["causemap_ai"]["compare"]["removed"]), 1)  # 방금 결과에만 있던 줄
-        self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous")
-        self.assertEqual(self.client.get(f"/api/cases/{self.case_id}/analysis").json()["causemap_ai"]["total"], 4)  # 한 번 더 누르면 돌아옴
+        current = self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()
+        self.assertFalse(current["showing_previous"])
+        self.assertEqual(next(s for s in current["steps"] if s["key"] == "causemap")["message"], "새 결과를 다시 표시합니다.")
+        view = self.client.get(f"/api/cases/{self.case_id}/analysis").json()
+        self.assertFalse(view["showing_previous"])
+        self.assertEqual(view["causemap_ai"]["total"], 4)  # 한 번 더 누르면 돌아옴
 
     def test_back_without_previous(self):
         self.redo()
-        steps = self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()["steps"]
+        response = self.client.post(f"/api/cases/{self.case_id}/analysis/restore-previous").json()
+        self.assertFalse(response["showing_previous"])
+        steps = response["steps"]
         self.assertTrue(all(s["status"] == "그대로" for s in steps if s["key"] != "ratio_ai"))
 
     def test_changed_row_loses_confirmation(self):

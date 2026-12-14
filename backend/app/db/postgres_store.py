@@ -564,6 +564,10 @@ def save_node_review(case_id, node_id, fingerprint):
            (case_id, node_id, fingerprint))
 
 
+def remove_node_review(case_id, node_id):
+    _write("delete from accident.case_node_reviews where case_id = %s and node_id = %s", (case_id, node_id))
+
+
 _SNAPSHOT = f"""select
     (select data from accident.case_inputs where case_id = %(id)s) as input,
     coalesce((select json_agg(f order by f.created_at desc, f.id desc)

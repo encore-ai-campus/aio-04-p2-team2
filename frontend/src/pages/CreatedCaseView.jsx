@@ -99,14 +99,6 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
       setSelectedNode(null); setMessage('사건 정보를 저장했습니다.')
     } catch (cause) { setError(cause.message) } finally { setSaving(false) }
   }
-  const confirmNode = async nodeId => {
-    setError('')
-    try {
-      const response = await fetch(`/api/cases/${item.id}/causemap/nodes/${nodeId}/confirm`, { method: 'PUT' })
-      if (!response.ok) throw new Error((await response.json()).detail || '노드를 확인 저장하지 못했습니다.')
-      await load()
-    } catch (cause) { setError(cause.message) }
-  }
 
   if (!view) return error ? <main><p role="alert" className="warn">{error}</p></main> : <CarLoader label="사건을 불러오는 중" />
   const savedCase = view.case
@@ -127,7 +119,7 @@ export default function CreatedCaseView({ item, onHome, onList, onCaseSaved }) {
         typeSelection={!editing && <CaseTypeSelection caseId={item.id} analysis={view.chart_analysis} savedInput={view.input} draft={form}
           savingInput={saving} onChanged={load} onSelected={() => changeTab('자료 추천')} />} />}
       {tab === '자료 추천' && <ChartAnalysis analysis={view.chart_analysis} estimateReviews={view.estimate_reviews} caseId={item.id} onChanged={() => load(true)} onEditType={() => changeTab('사건 정보')} onDirtyChange={value => { unsaved.current = value }} />}
-      {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onConfirmNode={confirmNode} onRefresh={() => load().catch(() => {})} />}
+      {tab === '분석 결과' && <AnalysisResultTab item={savedCase} view={view} active={analysisSection} onChange={setAnalysisSection} selectedTimeline={selectedTimeline} selectedNode={selectedNode} onSelectNode={setSelectedNode} onTimeline={goTimeline} onRefresh={() => load().catch(() => {})} />}
       {tab === COMMUNITY_TAB && <Bang key={item.id} caseId={item.id} shareRevision={shareRevision} />}
     </main>
     <TimelineFooter view={view} selected={selectedTimeline} onTimeline={goTimeline} onInput={() => changeTab('사건 정보')} />

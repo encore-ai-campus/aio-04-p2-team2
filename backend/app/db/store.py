@@ -56,6 +56,7 @@ get_case_analysis = _selected.get_case_analysis
 save_case_analysis = _selected.save_case_analysis
 clear_case_analysis = _selected.clear_case_analysis
 save_node_review = _selected.save_node_review
+remove_node_review = _selected.remove_node_review
 create_share_link = _selected.create_share_link
 list_share_links = _selected.list_share_links
 shared_case = _selected.shared_case

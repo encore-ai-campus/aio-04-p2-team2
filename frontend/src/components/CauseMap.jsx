@@ -41,12 +41,12 @@ const shownState = (n, ok) => (n.state === '미확정' && ok[n.id] ? '확정' : 
 const stClass = s => ({ '확정': 'conf', '사용자 확인': 'conf', '미제출': 'none', '확인 불가': 'none', '사건 자료와 다름': 'diff' }[s] || '')
 const St = ({ t }) => <span className={'badge ' + stClass(t)}>{t}</span>
 
-// actions: AI 결과 화면이 넘겨주는 [사건 자료와 맞음]·[사건 자료와 다름] 버튼. 없으면 기존 [내용 확인] 버튼.
+// actions: AI 결과 화면이 넘겨주는 [사건 자료와 맞음]·[사건 자료와 다름] 버튼.
 function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, actions, fileBase, readOnly = false }) {
   const s = shownState(n, ok)
   return (
-    <div className="card" style={{ borderStyle: s === '확정' ? 'solid' : 'dashed' }}>
-      <div className="row"><strong>{n.name || `${n.id} · ${n.branch}`}</strong><St t={s} /></div>
+    <div className="card" style={{ borderStyle: readOnly || s === '확정' ? 'solid' : 'dashed' }}>
+      <div className="row"><strong>{n.name || `${n.id} · ${n.branch}`}</strong>{!readOnly && <St t={s} />}</div>
       <p>{n.label}</p>
       <p className="sub">시각: {n.time} · 누가 말했나: {n.said_by}</p>
       {n.sources.length === 0
@@ -56,9 +56,12 @@ function NodeDetail({ n, ok, setOk, goTimeline, onConfirm, actions, fileBase, re
         {n.evidence.map((e, index) => <tr key={`${e.no}-${index}`}><td><strong>{e.no}</strong></td><td>{e.file_id && fileBase ? <a href={`${fileBase}/${e.file_id}`}>{e.name} 다운로드</a> : e.name}</td>
           <td><span className={'badge ' + ({ '있음': 'conf', '없음': 'none' }[e.status] || '')}>{e.status}</span></td></tr>)}</tbody></table>}
       <p className="sub">앞 노드와의 순서(프로그램 검사): {n.order}</p>
-      {n.tl_no && <p><button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => goTimeline(n.tl_no)}>타임밴드 {n.tl_no}번 보기</button></p>}
+      {!actions && (n.tl_no || (!readOnly && ['미확정', '사용자 확인', '확정'].includes(s))) && <div className="map-detail-actions">
+        {n.tl_no && <button type="button" className="map-timeline-action" title="타임밴드 탭으로 이동해 해당 시점을 강조합니다" onClick={() => goTimeline(n.tl_no)}>타임밴드에서 이 시점 보기 <span aria-hidden="true">→</span></button>}
+        {!actions && !readOnly && s === '미확정' && <button type="button" className="map-confirm-action" onClick={() => onConfirm ? onConfirm(n.id) : setOk({ ...ok, [n.id]: true })}>내용 일치로 확인</button>}
+        {!actions && !readOnly && (s === '사용자 확인' || s === '확정') && <button type="button" className="map-unconfirm-action" onClick={() => onConfirm ? onConfirm(n.id, 'unconfirm') : setOk({ ...ok, [n.id]: false })}>내용 확인 취소</button>}
+      </div>}
       {actions && !readOnly && <div>{actions(n)}</div>}
-      {!actions && !readOnly && n.state === '미확정' && !ok[n.id] && <button className="pick" style={{ width: 'auto', textAlign: 'center' }} onClick={() => onConfirm ? onConfirm(n.id) : setOk({ ...ok, [n.id]: true })}>내용 확인</button>}
     </div>
   )
 }
@@ -121,11 +124,11 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
 
   const byBranch = cm.branches.map(b => ({ b, nodes: cm.nodes.filter(n => n.branch === b) }))
   const selNode = cm.nodes.find(n => n.id === sel)
-  const lineCls = n => (['확정', '사용자 확인'].includes(shownState(n, ok)) ? '' : ' dash')
+  const lineCls = n => (readOnly || ['확정', '사용자 확인'].includes(shownState(n, ok)) ? '' : ' dash')
 
   return (
     <section className="card">
-      <div className="row"><h2>사고 경위 맵</h2><span><St t="미확정" /></span></div>
+      <div className="row"><h2>사고 경위 맵</h2><span>{readOnly ? <span className="badge">조회용</span> : <St t="미확정" />}</span></div>
       <p className="fixed" role="note">{cm.notice}</p>
       <p className="sub">{cm.note} 가지의 위치·크기·색은 중요도나 비중을 뜻하지 않습니다.</p>
       <div className="segmented-row">
@@ -155,13 +158,13 @@ export default function CauseMap({ cm, sel, setSel, ok, setOk, goTimeline, onCon
                 <button className="cmchip" style={{ left: L.chip[0] - 60, top: L.chip[1] - 16 }} aria-expanded={!fold[b]}
                   onClick={() => setFold({ ...fold, [b]: !fold[b] })}><FoldIcon open={!fold[b]} />{b} {nodes.length}</button>
                 {!fold[b] && nodes.map((n, k) => { const s = shownState(n, ok); return (
-                  <button key={n.id} className={'cmnode ' + stClass(s) + (sel === n.id ? ' sel' : '')} aria-pressed={sel === n.id}
+                  <button key={n.id} className={'cmnode ' + (readOnly ? '' : stClass(s)) + (sel === n.id ? ' sel' : '')} aria-pressed={sel === n.id}
                     style={{ left: L.pos[k][0] - BW / 2, top: L.pos[k][1] - BH / 2, width: BW, height: BH }} onClick={() => setSel(n.id)}>
-                    <span className="cmid">{n.name || n.id} <St t={s} /></span><span className="cmlabel">{n.label}</span></button>) })}</div> })}
+                    <span className="cmid">{n.name || n.id} {!readOnly && <St t={s} />}</span><span className="cmlabel">{n.label}</span></button>) })}</div> })}
             </div>
           </div>
         </div>
-        <p className="sub">실선은 확인함, 점선은 미확정입니다. 노드를 누르면 출처가 열립니다.</p>
+        <p className="sub">{readOnly ? '노드를 누르면 입력 원문과 연결 자료를 볼 수 있습니다.' : '실선은 확인함, 점선은 미확정입니다. 노드를 누르면 출처가 열립니다.'}</p>
         {selNode ? <NodeDetail n={selNode} ok={ok} setOk={setOk} goTimeline={goTimeline} onConfirm={onConfirm} actions={actions} fileBase={fileBase} readOnly={readOnly} /> : null}
       </>}
 

@@ -480,6 +480,11 @@ def save_node_review(case_id: str, node_id: str, fingerprint: str):
             (case_id, node_id, fingerprint, datetime.now(timezone.utc).isoformat(timespec="seconds")))
 
 
+def remove_node_review(case_id: str, node_id: str):
+    with _db() as connection:
+        connection.execute("delete from case_node_reviews where case_id = ? and node_id = ?", (case_id, node_id))
+
+
 def create_share_link(case_id: str, label: str = "공유자"):
     if not get_created_case(case_id):
         raise ValueError("사건이 없습니다")

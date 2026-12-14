@@ -40,12 +40,15 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
     <p className="sub">사고 경위에 맞는 기준표 도표를 고릅니다. 결과: 도표 있음 · 준용(비슷한 도표) · 해당 없음.</p>
     {!readOnly && !draft && <p className="sub">{NOT_YET}</p>}
     {error && <p role="alert" className="warn">{error}</p>}
-    <p className="sub">[자료 추천]에서 고른 도표: {data.selected || '없음'} · 확인한 도표: <span className="fixed">{data.pick || '없음'}</span>
-      {data.pick && !readOnly && <> <button className="pick cmbtn" disabled={busy} onClick={() => send('/pick', 'DELETE')}>확인 해제</button></>}
-      {data.selected && data.pick !== data.selected && !readOnly && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <> <button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>자료 추천 도표({data.selected})로 확인</button></>}</p>
+    <div className="chart-pick-summary"><div className="sub">자료 추천에서 고른 도표: {data.selected || '없음'}<br />계산 도표로 직접 선택: <span className="fixed">{data.pick || '없음'}</span></div>
+      {!readOnly && <div className="chart-pick-controls">
+        {data.pick && <button type="button" className="chart-pick-clear" disabled={busy} title="취소하면 자료 추천에서 고른 도표를 사용합니다" onClick={() => send('/pick', 'DELETE')}>도표 선택 취소</button>}
+        {data.selected && data.pick !== data.selected && (!draft || !draft.candidates.some(c => c.chart === data.selected)) && <button type="button" className="chart-pick-action" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(data.selected)}`, 'PUT')}>자료 추천 도표로 선택</button>}
+      </div>}
+    </div>
     {draft && <>
       <CompareNote compare={draft.compare} />
-      {draft.stale && <p className="warn" role="status">{AGAIN}</p>}
+      {draft.stale && <p className="analysis-refresh" role="status">{AGAIN}</p>}
       <p className="sub">{draft.note} (살펴본 도표 {draft.narrowed}건 · {draft.kind})</p>
       {draft.differs_from_selected && <p className="warn" role="status">AI 후보가 [자료 추천]에서 고른 도표({data.selected})와 다릅니다. 확인 필요.</p>}
       {draft.result === '없음' && <p className="fixed" role="note">이유: {draft.reason_kind} · 근거: “{draft.quote}” — 비율 숫자를 만들지 않습니다.</p>}
@@ -57,8 +60,8 @@ export default function ChartCandidates({ caseId, dataBase = `/api/cases/${caseI
           <td className="sub">{c.quote ? `사고 경위(입력): “${c.quote}”` : c.by}</td>
           <td>{c.choose || <span className="sub">—</span>}</td>
           <td>{c.in_case ? <span className={'badge' + (c.in_case === '없음' ? ' diff' : '')}>{c.in_case}</span> : <span className="sub">—</span>}</td>
-          <td>{data.pick === c.chart ? <span className="badge conf">확인함</span> : <span className="badge">미확정</span>}
-            {!readOnly && data.pick !== c.chart && <><br /><button className="pick cmbtn" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(c.chart)}`, 'PUT')}>이 도표로 확인</button></>}</td>
+          <td>{data.pick === c.chart ? <span className="badge conf">계산 도표로 선택됨</span> : <span className="badge">미확정</span>}
+            {!readOnly && data.pick !== c.chart && <><br /><button type="button" className="chart-pick-action" disabled={busy} onClick={() => send(`/pick/${encodeURIComponent(c.chart)}`, 'PUT')}>계산 도표로 선택</button></>}</td>
         </tr>)}
       </tbody></table>}
       {draft.candidates.length > 1 && <p className="sub">후보끼리 다른 조건만 적었습니다. 사건 자료로 확인되면 도표가 하나로 정해집니다.</p>}

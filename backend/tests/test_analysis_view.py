@@ -90,6 +90,10 @@ class SameResultTest(unittest.TestCase):
         view = self.assertSame(case_id)
         self.assertEqual(view["calc"]["source_file_id"], file_id)
         self.assertEqual(view["causemap"]["nodes"][0]["state"], "사용자 확인")
+        response = self.client.delete(f"/api/cases/{case_id}/causemap/nodes/{node_id}/confirm")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["state"], "미확정")
+        self.assertEqual(self.assertSame(case_id)["causemap"]["nodes"][0]["state"], "미확정")
 
 
 if __name__ == "__main__":

@@ -14,12 +14,14 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
   const fake = Boolean(ai?.fake)
   const [made, setMade] = useState(false)  // 서버에 이미 만든 결과가 있으면 화면을 새로 열어도 [다시 만들기]
   const [hasPrev, setHasPrev] = useState(false)  // 이전 결과가 있어야 [이전으로]를 누를 수 있다
+  const [showingPrevious, setShowingPrevious] = useState(false)
   useEffect(() => { setStatementSaved(hasStatement) }, [hasStatement])
   useEffect(() => {
     fetch(`/api/cases/${caseId}/analysis`).then(r => r.json())
       .then(r => {
         setMade(!!(r.timeband_ai || r.causemap_ai || r.scene?.draft || r.ratio?.ai_draft))
         setHasPrev(!!(r.timeband_ai?.compare || r.causemap_ai?.compare || r.scene?.draft?.compare || r.ratio?.ai_draft?.compare))
+        setShowingPrevious(Boolean(r.showing_previous))
         if (r.last_run) setSteps(r.last_run)  // 탭을 옮겼다 돌아와도 마지막 진행 보고를 보여 준다
       }).catch(() => {})
   }, [caseId])
@@ -35,9 +37,9 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
     setError('')
     try {
       if (!await confirmDialog({
-        title: path === 'draft-all' ? (made ? 'AI 결과를 다시 만들까요?' : 'AI 결과를 만들까요?') : '이전 결과로 되돌릴까요?',
-        body: `결과가 바뀌면 기존에 [사건 자료와 맞음/다름]으로 판정한 줄의 판정이 풀릴 수 있습니다. 확인할 판정이 없다면 풀릴 판정도 없습니다. ${path === 'draft-all' ? '[이전으로]로 되돌릴 수 있습니다.' : '[다시 만들기]로 다시 만들 수 있습니다.'}`,
-        action: path === 'draft-all' ? (made ? '다시 만들기' : '만들기') : '되돌리기' })) return
+        title: path === 'draft-all' ? (made ? 'AI 결과를 다시 만들까요?' : 'AI 결과를 만들까요?') : showingPrevious ? '새 결과를 다시 볼까요?' : '이전 결과를 볼까요?',
+        body: `결과가 바뀌면 기존에 [자료와 일치/불일치]로 판정한 줄의 판정이 풀릴 수 있습니다. 확인할 판정이 없다면 풀릴 판정도 없습니다. ${path === 'draft-all' ? '[이전 결과 보기]로 돌아갈 수 있습니다.' : showingPrevious ? '방금 전의 새 결과를 다시 표시합니다.' : '직전 결과를 표시합니다. 한 번 더 누르면 새 결과로 돌아갑니다.'}`,
+        action: path === 'draft-all' ? (made ? '다시 만들기' : '만들기') : showingPrevious ? '새 결과 보기' : '이전 결과 보기' })) return
       setBusy(true); setOperation(path)
       const response = await fetch(`/api/cases/${caseId}/analysis/${path}`, { method: 'POST' })
       const result = await response.json()
@@ -45,6 +47,7 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
       setSteps(result.steps)
       setMade(true)
       setHasPrev(result.steps.some(step => step.compare))
+      setShowingPrevious(Boolean(result.showing_previous))
       await onDone?.()
     } catch (e) { setError(e.message) } finally { sending.current = false; setBusy(false); setOperation(null) }
   }
@@ -60,12 +63,12 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
   }, [])
 
   return <section ref={card} className="card" aria-label="AI 결과 만들기">
-    {busy && <CarLoader label={operation === 'restore-previous' ? '이전 분석 결과로 되돌리는 중' : 'AI 분석 결과를 만드는 중'} />}
+    {busy && <CarLoader label={operation === 'restore-previous' ? (showingPrevious ? '새 분석 결과로 전환하는 중' : '이전 분석 결과로 전환하는 중') : 'AI 분석 결과를 만드는 중'} />}
     <div className="card-head"><h2>AI 결과 만들기</h2><span className="card-actions">
-      {(steps || made) && hasPrev && <><button className="btn-quiet" disabled={busy} title={hasPrev ? '다섯 칸을 바로 앞 결과로 되돌립니다' : '이전 결과가 없습니다'} onClick={() => send('restore-previous')}>이전으로</button>{' '}</>}
-      <button className={steps || made ? 'cmbtn' : 'solid-button'} disabled={busy || !ai?.ready || !hasStatement} onClick={() => send('draft-all')}>{busy ? '처리 중…' : steps || made ? '다시 만들기' : 'AI 결과 만들기'}</button>
+      {(steps || made) && hasPrev && <button type="button" className={`analysis-history-button${showingPrevious ? ' forward' : ''}`} disabled={busy} title={showingPrevious ? '방금 전의 새 결과를 다시 표시합니다' : '직전 결과를 표시합니다. 한 번 더 누르면 새 결과로 돌아갑니다'} onClick={() => send('restore-previous')}>{showingPrevious ? '새 결과 다시 보기' : '이전 결과 보기'}</button>}
+      <button className={steps || made ? 'analysis-run-button rerun analysis-main-run' : 'solid-button'} disabled={busy || !ai?.ready || !hasStatement} onClick={() => send('draft-all')}>{busy ? '처리 중…' : steps || made ? 'AI 결과 다시 만들기' : 'AI 결과 만들기'}</button>
     </span></div>
-    <p className="sub">타임밴드 → 사고 경위 맵 → 도표 후보 → 과실비율 순서로 만듭니다. 미확정 결과이니 화면마다 확인해 주세요. 자료가 바뀌면 [다시 만들기].</p>
+    <p className="sub">타임밴드 → 사고 경위 맵 → 도표 후보 → 과실비율 순서로 만듭니다. 미확정 결과이니 화면마다 확인해 주세요. 자료가 바뀌면 [AI 결과 다시 만들기]를 누르세요.</p>
     <AiOff status={ai} />
     {ai?.ready && !hasStatement && <p className="need-hint" role="note">{NEED_STATEMENT}</p>}
     {ai?.ready && <p className="sub send-notice" role="note">[AI 결과 만들기]를 누르면 저장된 사건 정보와 자료(개인정보 포함)가 분석을 위해 OpenAI로 전송됩니다.</p>}

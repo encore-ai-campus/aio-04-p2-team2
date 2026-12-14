@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import CompareNote, { AGAIN, NOT_YET, Judge, strike, RunButton } from './CompareNote.jsx'
 
 // [타임밴드] 한 표 (분석 담당 파일).
@@ -13,12 +13,13 @@ function Rows({ rows, busy, onJudge, selectedKey }) {
     {rows.map(row => <tr key={row.id} className={row.id === selectedKey ? 'sel' : ''}>
       <td style={strike(row)}>{row.when}</td><td style={strike(row)}>{row.clock || (row.input ? '미입력' : '미기재')}</td><td style={strike(row)}>{row.title}</td>
       <td style={strike(row)}><span className="fixed">{row.doc}</span>{row.quote && <><br /><span className="sub">“{row.quote}”</span></>}</td>
-      <td>{row.input ? (row.doc === '견적서 확인값' ? <span className="badge conf">사용자 확인</span> : <span className="badge">입력값</span>) : <Judge row={row} busy={busy} onJudge={onJudge} />}</td>
+      <td>{row.input ? (row.doc === '견적서 확인값' ? <span className="badge conf">견적 확인 완료</span> : <span className="badge">입력값</span>) : <Judge row={row} busy={busy} onJudge={onJudge} />}</td>
     </tr>)}
   </tbody></table>
 }
 
 export default function TimebandAi({ caseId, inputRows = [], selectedKey, onChanged }) {
+  const sectionRef = useRef(null)
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,6 +32,9 @@ export default function TimebandAi({ caseId, inputRows = [], selectedKey, onChan
     return result
   }
   useEffect(() => { call(`/api/cases/${caseId}/analysis`).then(r => setData(r.timeband_ai)).catch(e => setError(e.message)) }, [caseId])
+  useEffect(() => {
+    if (selectedKey) sectionRef.current?.querySelector('tr.sel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [selectedKey, data])
 
   const judge = async (id, action = 'confirm') => {
     setBusy(true)
@@ -44,16 +48,16 @@ export default function TimebandAi({ caseId, inputRows = [], selectedKey, onChan
   const found = data ? data.events : []
   const dated = [...inputs, ...found.filter(row => row.certainty !== '추정 시점')].sort((a, b) => order(a).localeCompare(order(b)))
   const guessed = found.filter(row => row.certainty === '추정 시점')
-  return <section className="card" aria-label="타임밴드">
+  return <section ref={sectionRef} className="card" aria-label="타임밴드">
     <div className="row"><h2>타임밴드</h2>{data && <span className="badge">{data.method === 'AI' ? 'AI 결과' : '규칙 기반'} · {data.total ? `확인 ${data.confirmed}/${data.total}` : '찾은 문장 0건'}</span>}</div>
-    <p className="sub">입력한 날짜·시각과, 사고 경위·TXT·PDF 자료에서 찾은 시점입니다. [사건 자료와 맞음]으로 확인한 시점만 아래 타임라인에 올라갑니다.</p>
+    <p className="sub">입력한 날짜·시각과, 사고 경위·TXT·PDF 자료에서 찾은 시점입니다. [자료와 일치]로 확인한 시점만 아래 타임라인에 올라갑니다.</p>
     {error && <p role="alert" className="warn">{error}</p>}
     {!data && !error && <p className="sub">{NOT_YET}</p>}
     {data && <>
       {data.note && <p className="sub">{data.note}</p>}
-      {!data.total && <p className="sub">날짜가 적힌 견적서·진술서 파일을 올린 뒤 <RunButton label="다시 만들기" /> 를 누르면 찾습니다.</p>}
+      {!data.total && <p className="sub">날짜가 적힌 견적서·진술서 파일을 올린 뒤 <RunButton label="AI 결과 다시 만들기" />를 누르면 찾습니다.</p>}
       <CompareNote compare={data.compare} />
-      {data.stale && <p className="warn" role="status">{AGAIN}</p>}
+      {data.stale && <p className="analysis-refresh" role="status">{AGAIN}</p>}
     </>}
     <Rows rows={dated} busy={busy} onJudge={judge} selectedKey={selectedKey} />
     {guessed.length > 0 && <><h3>추정 시점</h3><p className="sub">자료에 날짜가 적혀 있지 않아 순서를 정할 수 없는 항목입니다.</p><Rows rows={guessed} busy={busy} onJudge={judge} selectedKey={selectedKey} /></>}

@@ -19,6 +19,7 @@ from ..db import store
 
 CACHE_SECONDS = 5
 LAST_RUN = "last_run"
+RESULT_POSITION = "result_position"
 
 _lock = Lock()
 _cache = {}  # (case_id, kind) -> (읽은 시각, 기록)
@@ -63,6 +64,15 @@ def save_last_run(case_id, steps):
 
 def get_last_run(case_id):
     return get_draft(case_id, LAST_RUN)
+
+
+def showing_previous(case_id):
+    """Whether the visible analysis is the older of the two swappable results."""
+    return bool(get_draft(case_id, RESULT_POSITION))
+
+
+def set_showing_previous(case_id, value):
+    save_draft(case_id, RESULT_POSITION, bool(value))
 
 
 def save_previous(case_id, kind, draft):

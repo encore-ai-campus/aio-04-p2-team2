@@ -18,13 +18,14 @@ export function RunButton({ label }) {
   const ai = useAiStatus()
   const hasStatement = useStatementSaved()
   const hint = ai && !ai.ready ? AI_OFF_TEXT : !hasStatement ? NEED_STATEMENT : undefined
-  return <button className="pick cmbtn" disabled={!ai?.ready || !hasStatement} title={hint} onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
+  return <button type="button" className={`analysis-run-button${label.includes('다시') ? ' rerun' : ''}`} disabled={!ai?.ready || !hasStatement} title={hint} onClick={() => window.dispatchEvent(new Event(RUN_EVENT))}>{label}</button>
 }
 // 칸 안의 안내 줄. 사고 경위가 없으면 버튼 대신 무엇을 하면 되는지 보여 준다.
 function RunLine({ again }) {
   const hasStatement = useStatementSaved()
   if (!hasStatement) return <span className="need-hint">{NEED_STATEMENT}</span>
-  return again ? <>자료가 바뀌었습니다. <RunButton label="다시 만들기" /> 를 눌러 주세요.</> : <><RunButton label="AI 결과 만들기" /> 를 누르면 결과가 만들어집니다.</>
+  return again ? <><strong>자료가 변경되었습니다.</strong><span>최신 자료를 반영하려면 결과를 다시 만드세요.</span><RunButton label="AI 결과 다시 만들기" /></>
+    : <>아직 결과가 없습니다. <RunButton label="AI 결과 만들기" /></>
 }
 export const AGAIN = <RunLine again />
 export const NOT_YET = <RunLine />
@@ -50,12 +51,13 @@ export const strike = row => (row.state === REJECTED ? { textDecoration: 'line-t
 // noBadge: 상태 표시를 이미 다른 자리에 보이는 화면(사고 경위 맵 상자)에서는 상태 표시를 빼고 버튼만 둔다.
 export function Judge({ row, busy, onJudge, readOnly = false, noBadge = false }) {
   const kind = row.state === '사용자 확인' ? ' conf' : row.state === REJECTED ? ' diff' : ''
+  const status = row.state === '사용자 확인' ? '일치 확인' : row.state === REJECTED ? '불일치' : '검토 전'
   return <>
-    {!noBadge && <span className={'badge' + kind}>{row.state}</span>}
-    {row.changed && <p className="warn" role="status">이전에 {row.changed.was === REJECTED ? '[사건 자료와 다름]으로 표시한' : '확인한'} 줄 · 글이 바뀜<br /><span className="sub">이전 글: {row.changed.before}</span></p>}
-    {!readOnly && onJudge && <>{!noBadge && <br />}
-      {row.state !== '사용자 확인' && <button className="pick cmbtn" disabled={busy} onClick={() => onJudge(row.id, 'confirm')}>사건 자료와 맞음</button>}{' '}
-      {row.state !== REJECTED && <button className="pick cmbtn" disabled={busy} onClick={() => onJudge(row.id, 'reject')}>사건 자료와 다름</button>}
-    </>}
+    {!noBadge && <span className={'badge' + kind}>{status}</span>}
+    {row.changed && <p className="warn" role="status">이전에 {row.changed.was === REJECTED ? '[자료와 불일치]로 표시한' : '일치로 확인한'} 줄 · 글이 바뀜<br /><span className="sub">이전 글: {row.changed.before}</span></p>}
+    {!readOnly && onJudge && <div className="judge-actions" role="group" aria-label="사건 자료와 대조한 결과">
+      {row.state !== '사용자 확인' && <button type="button" className="judge-action match" disabled={busy} aria-label="사건 자료와 일치로 표시" onClick={() => onJudge(row.id, 'confirm')}>{row.state === REJECTED ? '일치로 변경' : '자료와 일치'}</button>}
+      {row.state !== REJECTED && <button type="button" className="judge-action mismatch" disabled={busy} aria-label="사건 자료와 불일치로 표시" onClick={() => onJudge(row.id, 'reject')}>{row.state === '사용자 확인' ? '불일치로 변경' : '자료와 불일치'}</button>}
+    </div>}
   </>
 }

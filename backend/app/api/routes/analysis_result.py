@@ -51,7 +51,18 @@ def analysis_result(case_id: str):
             "ratio": _ratio(case_id, record, snapshot),
             "scene": _scene_view(case_id, record, snapshot),
             "last_run": memory.get_last_run(case_id),  # 마지막 진행 보고. 탭을 옮겨 화면을 다시 열어도 보여 준다
+            "showing_previous": memory.showing_previous(case_id),
             "judged": _judged(case_id)}  # [다시 만들기] 전에 "판정이 풀릴 수 있다"고 물을지 정한다
+
+
+@router.get("/api/shared/{token}/analysis/map")
+def shared_map_analysis(token: str):
+    record = shared_case(token)
+    if not record:
+        raise HTTPException(404, "공유 링크가 없거나 취소되었습니다")
+    snapshot = case_snapshot(record["id"])
+    return {"causemap_ai": _causemap_view(record["id"], record, snapshot),
+            "scene": _scene_view(record["id"], record, snapshot)}
 
 
 def _make_timeband(case_id, record, snapshot):
@@ -327,9 +338,11 @@ def draft_all(case_id: str):
     한쪽이 실패해도 다른 쪽은 계속한다. 결과는 순서가 아니라 이름(key)으로 짝짓는다. [계산표]는 AI가 없어 돌리지 않는다."""
     record, snapshot = _case(case_id)
     steps = []
+    made_any = False
     for name, key, make, view in STEPS:
         try:
             make(case_id, record, snapshot)
+            made_any = True
         except ValueError as error:
             steps.append({"name": name, "key": key, "status": "건너뜀", "message": str(error)})
             continue
@@ -346,8 +359,10 @@ def draft_all(case_id: str):
         message = " · ".join(text for text in (result.get("message", ""), compare and compare["text"]) if text)
         steps.append({"name": name, "key": key, "status": "완료", "method": result["method"], "total": result["total"],
                       "compare": compare, "message": message, "unjudged": _unjudged(case_id, key)})
+    if made_any:
+        memory.set_showing_previous(case_id, False)
     memory.save_last_run(case_id, steps)
-    return {"steps": steps, "fake_ai": fake_ai.on()}
+    return {"steps": steps, "showing_previous": memory.showing_previous(case_id), "fake_ai": fake_ai.on()}
 
 
 @router.post("/api/cases/{case_id}/analysis/restore-previous")
@@ -355,14 +370,20 @@ def restore_previous(case_id: str):
     """[이전으로] 버튼: 다섯 칸을 바로 앞 결과로 되돌린다. AI를 부르지 않는다. 사람이 고른 도표·갑의 자리는 그대로 둔다."""
     _case(case_id)
     steps = []
+    showing_previous = not memory.showing_previous(case_id)
+    changed = False
     for name, key, _, _ in STEPS:
         if draft_compare.restore(case_id, key):
+            changed = True
             steps.append({"name": name, "key": key, "status": "되돌림", "compare": draft_compare.compare_saved(case_id, key),
-                          "message": "이전 결과로 돌아갔습니다.", "unjudged": _unjudged(case_id, key)})
+                          "message": "이전 결과를 표시합니다." if showing_previous else "새 결과를 다시 표시합니다.",
+                          "unjudged": _unjudged(case_id, key)})
         else:
             steps.append({"name": name, "key": key, "status": "그대로", "message": "이전 결과가 없습니다."})
+    if changed:
+        memory.set_showing_previous(case_id, showing_previous)
     memory.save_last_run(case_id, steps)
-    return {"steps": steps, "fake_ai": fake_ai.on()}
+    return {"steps": steps, "showing_previous": memory.showing_previous(case_id), "fake_ai": fake_ai.on()}
 
 
 @router.get("/api/analysis/mode")

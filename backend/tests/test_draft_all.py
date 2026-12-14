@@ -62,6 +62,15 @@ class DraftAllTest(unittest.TestCase):
         steps = self.client.post(f"{base}/restore-previous").json()["steps"]  # [이전으로]도 진행 보고를 바꾼다
         self.assertEqual(self.client.get(base).json()["last_run"], steps)
 
+    def test_shared_map_exposes_generated_draft_for_read_only_view(self):
+        self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": "교차로에서 직진하다 좌회전 차량과 충돌했습니다."})
+        self.assertEqual(self.client.post(self.url).status_code, 200)
+        token = self.client.post(f"/api/cases/{self.case_id}/share-links", json={"label": "검토자"}).json()["token"]
+        response = TestClient(app).get(f"/api/shared/{token}/analysis/map")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["causemap_ai"]["nodes"])
+        self.assertIn("scene", response.json())
+
     def test_one_failure_does_not_stop_the_other(self):
         self.client.put(f"/api/cases/{self.case_id}/input", json={"statement": "2026-12-05 교차로에서 부딪쳤습니다."})
         with mock.patch.object(timeband_agent, "run", side_effect=RuntimeError("secret-key-xyz")):

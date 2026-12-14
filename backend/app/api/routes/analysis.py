@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from pypdf import PdfReader
 from ...services import llm
-from ...db.store import get_case_input, get_created_case, save_case_input, save_node_review
+from ...db.store import get_case_input, get_created_case, save_case_input, save_node_review, remove_node_review
 from ...services.created_case import case_view
 from ...services.chart_analysis import accident_text_candidates, analyze, validate_chart_no, validate_facts
 from ...services.document_analysis import EXTRACTABLE_FIELDS, document_draft, validated_fields
@@ -167,6 +167,18 @@ def created_node_confirm(case_id: str, node_id: str):
     if not node:
         raise HTTPException(404, "현재 사고 경위에 해당하는 노드가 없습니다")
     save_node_review(case_id, node_id, node["fingerprint"])
+    return next(row for row in case_view(record)["causemap"]["nodes"] if row["id"] == node_id)
+
+
+@router.delete("/api/cases/{case_id}/causemap/nodes/{node_id}/confirm")
+def created_node_unconfirm(case_id: str, node_id: str):
+    record = get_created_case(case_id)
+    if not record:
+        raise HTTPException(404, "사건이 없습니다")
+    node = next((row for row in case_view(record)["causemap"]["nodes"] if row["id"] == node_id), None)
+    if not node:
+        raise HTTPException(404, "현재 사고 경위에 해당하는 노드가 없습니다")
+    remove_node_review(case_id, node_id)
     return next(row for row in case_view(record)["causemap"]["nodes"] if row["id"] == node_id)
 
 
