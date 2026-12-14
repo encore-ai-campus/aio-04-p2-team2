@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { FileRow as FileItem, UploadIcon, confirmDialog, fileMeta } from '../../components/ui.jsx'
+import { beginApiLoading } from '../../components/apiLoading.js'
 
 // 업로드 공통 코드: 자료 추천 칸(ChartAnalysis)도 같이 쓴다.
 const MB = 1024 * 1024
@@ -14,18 +15,21 @@ export const checkFile = file => {
 }
 // fetch는 올리는 진행률을 알 수 없어 XMLHttpRequest로 보낸다.
 export const sendFile = (url, method, file, headers, onProgress) => new Promise((resolve, reject) => {
+  const finishLoading = beginApiLoading()
   const xhr = new XMLHttpRequest()
   xhr.open(method, url)
   const all = { 'X-File-Name': encodeURIComponent(file.name), 'Content-Type': 'application/octet-stream', ...headers }
   Object.entries(all).forEach(([key, value]) => xhr.setRequestHeader(key, value))
   xhr.upload.onprogress = e => e.lengthComputable && onProgress(Math.round(e.loaded / e.total * 100))
-  xhr.onerror = () => reject(new Error('파일을 올리지 못했습니다. 다시 시도해 주세요.'))
+  xhr.onerror = () => { finishLoading(); reject(new Error('파일을 올리지 못했습니다. 다시 시도해 주세요.')) }
+  xhr.onabort = () => { finishLoading(); reject(new Error('파일 업로드가 취소되었습니다.')) }
   xhr.onload = () => {
+    finishLoading()
     let result = {}
     try { result = JSON.parse(xhr.responseText) } catch { /* 본문 없음 */ }
     xhr.status >= 200 && xhr.status < 300 ? resolve(result) : reject(new Error(result.detail || '파일을 저장하지 못했습니다.'))
   }
-  xhr.send(file)
+  try { xhr.send(file) } catch (error) { finishLoading(); reject(error) }
 })
 export const sendChange = async (url, options, fallback) => {
   const response = await fetch(url, options).catch(() => { throw new Error('네트워크 오류입니다. 다시 시도해 주세요.') })

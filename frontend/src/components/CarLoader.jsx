@@ -2,7 +2,7 @@ import { useEffect, useId, useReducer } from 'react'
 import { createPortal } from 'react-dom'
 
 // 기다리는 동안 보여 주는 차 모양 로딩바. 어디에서 쓰든 항상 창의 정가운데에 하나만 뜬다.
-// 화면에 글은 없고, 화면 읽기 프로그램에만 이름(label)을 알려 준다.
+// 작업 이름(label)을 화면과 화면 읽기 프로그램에 함께 보여 준다.
 // progress(0~100)를 주면 그만큼 차가 나아가고, 없으면 차가 길을 따라 반복해서 달린다.
 
 // 여러 곳이 동시에 기다려도 가운데에는 먼저 시작한 로딩바 하나만 그린다.
@@ -40,11 +40,16 @@ export default function CarLoader({ progress, label = '불러오는 중' }) {
   const value = known ? Math.max(0, Math.min(100, Math.round(progress))) : undefined
   // body에 바로 붙여, 부모 칸의 위치·스크롤·transform과 상관없이 창 기준으로 가운데에 놓는다.
   return createPortal(<div className="page-loader">
-    <div className={`car-loader${known ? ' known' : ''}`} role="progressbar" aria-label={label}
-      aria-valuemin={known ? 0 : undefined} aria-valuemax={known ? 100 : undefined} aria-valuenow={value}
+    <div className={`car-loader${known ? ' known' : ''}`} role="status" aria-live="polite"
       style={known ? { '--car-progress': value / 100 } : undefined}>
-      <div className="car-loader-lane"><span className="car-loader-runner"><Car /></span></div>
-      <div className="car-loader-road"><span className="car-loader-fill" /></div>
+      <strong className="car-loader-title">잠시만 기다려 주세요</strong>
+      <span className="car-loader-label">{label}</span>
+      <div className="car-loader-track" role="progressbar" aria-label={label}
+        aria-valuemin={known ? 0 : undefined} aria-valuemax={known ? 100 : undefined} aria-valuenow={value}>
+        <div className="car-loader-lane"><span className="car-loader-runner"><Car /></span></div>
+        <div className="car-loader-road"><span className="car-loader-fill" /></div>
+      </div>
+      {known && <span className="car-loader-percent">{value}%</span>}
     </div>
   </div>, document.body)
 }
