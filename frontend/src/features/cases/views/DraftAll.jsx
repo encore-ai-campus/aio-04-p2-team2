@@ -32,14 +32,13 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
   const send = async path => {
     if (sending.current) return
     sending.current = true
-    setBusy(true); setOperation(path); setError('')
+    setError('')
     try {
-      // [사건 자료와 맞음/다름]으로 판정한 줄이 있으면 먼저 묻는다(다른 칸에서 방금 판정했을 수 있어 누를 때 센다)
-      const judged = await fetch(`/api/cases/${caseId}/analysis`).then(r => r.json()).then(r => r.judged || 0).catch(() => 0)
-      if (judged && !await confirmDialog({
-        title: path === 'draft-all' ? 'AI 결과를 다시 만들까요?' : '이전 결과로 되돌릴까요?',
-        body: `[사건 자료와 맞음/다름]으로 판정한 줄 ${judged}개가 있습니다. 글이 바뀌는 줄은 판정이 풀립니다. ${path === 'draft-all' ? '[이전으로]로 되돌릴 수 있습니다.' : '[다시 만들기]로 다시 만들 수 있습니다.'}`,
-        action: path === 'draft-all' ? '다시 만들기' : '되돌리기' })) return
+      if (!await confirmDialog({
+        title: path === 'draft-all' ? (made ? 'AI 결과를 다시 만들까요?' : 'AI 결과를 만들까요?') : '이전 결과로 되돌릴까요?',
+        body: `결과가 바뀌면 기존에 [사건 자료와 맞음/다름]으로 판정한 줄의 판정이 풀릴 수 있습니다. 확인할 판정이 없다면 풀릴 판정도 없습니다. ${path === 'draft-all' ? '[이전으로]로 되돌릴 수 있습니다.' : '[다시 만들기]로 다시 만들 수 있습니다.'}`,
+        action: path === 'draft-all' ? (made ? '다시 만들기' : '만들기') : '되돌리기' })) return
+      setBusy(true); setOperation(path)
       const response = await fetch(`/api/cases/${caseId}/analysis/${path}`, { method: 'POST' })
       const result = await response.json()
       if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다.')
@@ -77,7 +76,7 @@ export default function DraftAll({ caseId, hasStatement = true, onDone }) {
     </li>)}</ul>}
     {steps && (() => {  // 판정이 풀린 줄 안내
       const lost = steps.filter(step => step.unjudged > 0)
-      if (!lost.length) return null
+      if (!lost.length) return <p className="sub" role="status">풀린 판정 없음</p>
       return <p className="warn" role="status">판정이 풀린 줄 {lost.reduce((sum, step) => sum + step.unjudged, 0)}개({lost.map(step => `${step.name} ${step.unjudged}`).join(', ')}) · 바뀐 글 옆의 이전 글을 보고 다시 판정해 주세요.</p>
     })()}
   </section>
